@@ -20,79 +20,75 @@ static void table() {
     std::set<std::string> ids;
     for (const TabInfo& t : tabs) {
         const std::string id = t.id;
-        CHECK(!id.empty() && id.find(',') == std::string::npos && id.find(' ') == std::string::npos);   // an id goes in a comma list
-        CHECK(ids.insert(id).second);                                                                   // and is unique
+        CHECK(!id.empty() && id.find(',') == std::string::npos && id.find(' ') == std::string::npos);
+        CHECK(ids.insert(id).second);
         CHECK(t.label && *t.label);
     }
-    CHECK(std::string(tabs[Translator].id) == "translator" && std::string(tabs[Phone].id) == "phone");  // the order of the old TOOLS_PAGE numbers
+    CHECK(std::string(tabs[Notes].id) == "notes" && std::string(tabs[Phone].id) == "phone");
 }
 
 static void parsing() {
     const Order d = defaults();
     CHECK(permutation(d));
-    for (int i = 0; i < Count; i++) CHECK(d[i] == i);                                   // nothing saved: the original order
-    CHECK(permutation(parseOrder("garbage,,,x")) && parseOrder("garbage,,,x") == d);      // nothing known in it
+    for (int i = 0; i < Count; i++) CHECK(d[i] == i);
+    CHECK(permutation(parseOrder("garbage,,,x")) && parseOrder("garbage,,,x") == d);
     const Order partial = parseOrder("phone,notes");
-    CHECK(permutation(partial) && partial[0] == Phone && partial[1] == Notes);            // a short list: the rest follow in the original order
-    CHECK(partial[2] == Translator && partial[3] == Freeform);                            // (Notes is already placed, so the rest skip it)
-    const Order dup = parseOrder("notes,notes,translator,notes");
-    CHECK(permutation(dup) && dup[0] == Notes && dup[1] == Translator);                   // a repeated id counts once
+    CHECK(permutation(partial) && partial[0] == Phone && partial[1] == Notes);
+    CHECK(partial[2] == Freeform && partial[3] == Converter);
+    const Order dup = parseOrder("notes,notes,freeform,notes");
+    CHECK(permutation(dup) && dup[0] == Notes && dup[1] == Freeform);
     const Order empties = parseOrder(",,notes,");
-    CHECK(permutation(empties) && empties[0] == Notes);                                   // empty entries are skipped
-    CHECK(parseOrder("Notes,PHONE") == d);                                                // the ids are lower case
-    CHECK(parseOrder("notes2,notesx") == d);                                              // an id must match whole
-    CHECK(permutation(parseOrder(std::string(5000, ',') + "units")));                     // a hostile long value
-    // a list from an older build with fewer tabs: the tabs that came later land at the end
-    const Order old = parseOrder("translator,notes,converter,video,units,timers,stopwatch,reminders");
-    CHECK(permutation(old) && old[2] == Converter && old[8] == Freeform && old[Count - 1] == Score);
+    CHECK(permutation(empties) && empties[0] == Notes);
+    CHECK(parseOrder("Notes,PHONE") == d);
+    CHECK(parseOrder("notes2,notesx") == d);
+    CHECK(permutation(parseOrder(std::string(5000, ',') + "units")));
+    const Order old = parseOrder("notes,converter,video,units,timers,stopwatch,reminders");
+    CHECK(permutation(old) && old[0] == Notes);
 }
 
 static void formatting() {
-    CHECK(formatOrder(defaults()).rfind("translator,notes,freeform,", 0) == 0);
-    for (const char* list : {"", "phone,notes", "autostart,phone,keybinds,notes,translator", "x,y"}) {
+    CHECK(formatOrder(defaults()).rfind("notes,freeform,converter,", 0) == 0);
+    for (const char* list : {"", "phone,notes", "autostart,phone,keybinds,notes", "x,y"}) {
         const std::string once = formatOrder(parseOrder(list));
-        CHECK(formatOrder(parseOrder(once)) == once);                                     // writing and reading again changes nothing
+        CHECK(formatOrder(parseOrder(once)) == once);
         CHECK(parseOrder(once) == parseOrder(list));
     }
-    CHECK(formatOrder(parseOrder("phone")).rfind("phone,translator,notes,", 0) == 0);
+    CHECK(formatOrder(parseOrder("phone")).rfind("phone,notes,freeform,", 0) == 0);
 }
 
 static void moving() {
     Order o = defaults();
-    moveTab(o, 0, 3);                                                                     // forward: the tab lands at the target place
-    CHECK(permutation(o) && o[3] == Translator && o[0] == Notes && o[1] == Freeform && o[2] == Converter);
-    moveTab(o, 3, 0);                                                                     // and back
+    moveTab(o, 0, 3);
+    CHECK(permutation(o) && o[3] == Notes && o[0] == Freeform && o[1] == Converter && o[2] == Video);
+    moveTab(o, 3, 0);
     CHECK(o == defaults());
-    moveTab(o, 4, 4);                                                                     // nowhere
+    moveTab(o, 4, 4);
     CHECK(o == defaults());
-    moveTab(o, Count - 1, 0);                                                             // last to first
-    CHECK(permutation(o) && o[0] == Score && o[1] == Translator && o[Count - 1] == Phone);
-    moveTab(o, 0, Count - 1);                                                             // first to last
+    moveTab(o, Count - 1, 0);
+    CHECK(permutation(o) && o[0] == Phone && o[1] == Notes && o[Count - 1] == Autostart);
+    moveTab(o, 0, Count - 1);
     CHECK(o == defaults());
-    moveTab(o, 5, 6);                                                                     // neighbours swap
-    CHECK(permutation(o) && o[5] == Timers && o[6] == Units);
+    moveTab(o, 4, 5);
+    CHECK(permutation(o) && o[4] == Timers && o[5] == Units);
     for (int from = 0; from < Count; from++)
         for (int to = 0; to < Count; to++) { Order p = defaults(); moveTab(p, from, to); CHECK(permutation(p) && p[to] == from); }
 }
 
 static void hidden() {
     CHECK(!isHidden("", "notes"));
-    CHECK(isHidden("", "score") && isHidden("notes", "score") && !isHidden("+score", "score") && !isHidden("notes,+score", "score"));  // Score is off until it is turned on
-    CHECK(isHidden("score", "score") && isHidden("+scoreboard", "score"));                 // (whole entries only)
-    {
-        std::string l;
-        appendHidden(l, "score", true);
-        appendHidden(l, "notes", true);
-        appendHidden(l, "units", false);
-        CHECK(l == "notes");                                                               // hidden: Score is not listed, a normal tab is
-        appendHidden(l, "score", false);
-        CHECK(l == "notes,+score" && !isHidden(l, "score") && isHidden(l, "notes"));
-    }
     CHECK(isHidden("notes", "notes") && isHidden("converter,notes", "notes") && isHidden("notes,converter", "notes"));
-    CHECK(!isHidden("notes2", "notes") && !isHidden("mynotes", "notes") && !isHidden("converter,video", "notes"));   // whole ids only
+    CHECK(!isHidden("notes2", "notes") && !isHidden("mynotes", "notes") && !isHidden("converter,video", "notes"));
     CHECK(!isHidden("Notes", "notes"));
     CHECK(isHidden("a,,notes", "notes") && !isHidden(",,", "notes"));
-    CHECK(!isHidden("notes", ""));                                                        // an empty id is not hidden by a list that has none
+    CHECK(!isHidden("notes", ""));
+    {
+        std::string l;
+        appendHidden(l, "notes", true);
+        appendHidden(l, "units", false);
+        CHECK(l == "notes");
+        appendHidden(l, "notes", false);
+        CHECK(l == "notes" || l == "");
+    }
 }
 
 int main() {

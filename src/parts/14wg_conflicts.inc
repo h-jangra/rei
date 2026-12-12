@@ -187,7 +187,13 @@ void conflictsStartupCheck(App& app) {
 
 void cfCloseThem(App& app) {
     for (const CfItem& it : app.cf.items) runDetached({"pkill", "-x", it.comm.c_str()});
-    runDetached({"notify-send", "-a", "rei", "-i", "dialog-warning", i18n::tr("Programs closed"), i18n::tr("If they come back, take them out of your startup apps.")});
+    NotifyRequest r{};
+    r.app = "rei";
+    r.icon = "dialog-warning";
+    r.summary = i18n::tr("Programs closed");
+    r.body = i18n::tr("If they come back, take them out of your startup apps.");
+    r.urgency = 1;
+    onNotifyRequest(nullptr, &r);
     closeConflicts(app);
 }
 

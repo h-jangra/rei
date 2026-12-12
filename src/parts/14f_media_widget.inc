@@ -305,7 +305,7 @@ void mediaWTick(App& app, std::chrono::steady_clock::time_point now, int& timeou
     if (!X.open() || !X.configured) return;
     auto want = [&](int ms) { timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms); };
     bool redraw = false;
-    const std::string key = app.musicTitle + "\x1f" + app.musicArtist + "\x1f" + app.cfg.lyricsProvider;
+    const std::string key = app.musicTitle + "\x1f" + app.musicArtist;
     if (key != X.trackKey) {
         X.trackKey = key;
         X.lines.clear();
@@ -315,7 +315,7 @@ void mediaWTick(App& app, std::chrono::steady_clock::time_point now, int& timeou
         redraw = true;
         if (!app.musicTitle.empty() && !app.musicArtist.empty()) {
             pollMedia(app);
-            lyricsSvcRequest(app.musicTitle, app.musicArtist, app.media.length, app.cfg.lyricsProvider);
+            lyricsSvcRequest(app.musicTitle, app.musicArtist, app.media.length);
             X.lyricsStatus = "loading";
             X.nextPoll = now + std::chrono::seconds(1);
         } else X.lyricsStatus = "idle";

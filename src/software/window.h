@@ -1126,6 +1126,10 @@ void tick() {
     if (g.queryPending && now - g.queryAt > std::chrono::milliseconds(280)) startSearch();
     if (g_focusReload && now - g_lastReload > std::chrono::seconds(25)) { g_focusReload = false; g_lastReload = now; if (!g.jobRunning) loadAll(); }
     g_focusReload = false;
+    if (g.autoUpdatePending && !g.jobRunning) {
+        g.autoUpdatePending = false;
+        updateAll(g.useAur);
+    }
     if (g.repeatKey && now >= g.repeatAt) {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
@@ -1207,6 +1211,8 @@ int run() {
     if (pipe2(wakePipe, O_CLOEXEC | O_NONBLOCK) < 0) return 1;
     g_wakeFd = wakePipe[1];
     loadAll();
+    if (std::getenv("REI_SOFTWARE_UPDATES")) g.tab = Tab::Updates;
+    if (std::getenv("REI_SOFTWARE_AUTOUPDATE") && std::getenv("REI_SOFTWARE_UPDATES")) g.autoUpdatePending = true;
 
     std::signal(SIGTERM, onTermSignal);
     std::signal(SIGINT, onTermSignal);

@@ -566,7 +566,6 @@ std::vector<Page> makePages() {
         {Slider, "updatesMinShow", "Show in the bar from", "The bar shows the updates widget only when at least this many updates are pending. 0 keeps it always visible.", {}, 0, 200, 5, ""},
         {Info, "updSummary", "Pending updates", ""},
         {Action, "updCheck", "Check now", "Look for updates right away.", {}, 0, 100, 1, "Check"},
-        {Choice, "lyricsProvider", "Lyrics source", "Where synced lyrics come from. Auto tries every free source in turn and keeps the first answer.", {{"auto", "Auto"}, {"lrclib", "LRCLIB"}, {"betterlyrics", "BetterLyrics"}, {"netease", "NetEase"}, {"kugou", "KuGou"}}},
         {Text, "webappAdd", "Add a webapp", "Type a site address and press Enter. It becomes an app in the launcher (needs Chromium)."},
         {Text, "searchEngine", "Web search address", "Where the launcher sends a web search. The text you type goes at the end."},
         {Toggle, "launcherFiles", "Search files", "The launcher also looks for files: the ones you used lately and, from three letters on, those whose name matches under your home folder. Type /recent for the latest ones.", {}},
@@ -579,8 +578,6 @@ std::vector<Page> makePages() {
         {Text, "prefixWeb", "Web", "Type this first to search the web."},
         {Text, "prefixKeybind", "Keybinds", "Type this first to search keybinds."},
         {Text, "prefixTranslate", "Translator", "Type this first to translate between English and Spanish."},
-        {Text, "scoreOdds", "Odds provider", "Score page: the Altenar integration name of the betting site whose odds the picks use (many sites run on Altenar). To find it, open the site, look in the network tab of your browser for a request to the Altenar server and copy its integration value. Empty: the picks use the model's own prices."},
-        {Text, "scoreSite", "Odds site address", "Score page: the web address of that betting site. Only needed to reserve a booking code; if the code is refused, fill it in."},
     }});
     p.push_back({"System", "cpu", {
         {Split, "sys:cursor", "Cursor theme", "The mouse pointer, for every app.", {}},
@@ -598,6 +595,7 @@ std::vector<Page> makePages() {
         {Split, "sys:app:music", "Music player", "Opens audio files.", {}},
         {Split, "sys:app:pdf", "PDF viewer", "Opens PDF documents.", {}},
         {Split, "sys:app:text", "Text editor", "Opens plain text files.", {}},
+        {Split, "sys:app:terminal", "Terminal", "Used to open commands that need a terminal.", {}},
         {Text, "screenshotDir", "Screenshots folder", "Where screenshots are saved. Empty: Pictures/Screenshots."},
         {Toggle, "screenshotCopy", "Copy screenshots", "Also put each screenshot in the clipboard, ready to paste."},
         {Toggle, "screenshotWindows", "Select windows in snip", "Highlight windows under the pointer and browse regular and special workspaces with W."},
@@ -618,10 +616,7 @@ std::vector<Page> makePages() {
         {Slider, "peripheralCritical", "Critical at", "The second, urgent notification.", {}, 1, 20, 1, "%"},
     }});
     p.push_back({"General", "settings", {
-        {Choice, "language", "Language", "UI language. This minimal build ships English only.", {{"en", "English"}}},
-        {Action, "langTemplate", "Translate", "Your language is missing or has mistakes? This opens its file in your text editor, ready to translate: the left side of each line is the English text, change only the right side. Save it and pick the language again to see it. With the system language in English the file is called translate-me.json; rename it to your language code (fr.json, ja.json...).", {}, 0, 100, 1, "Open file"},
         {Text, "preferredPlayer", "Preferred player", "The music player the bar and the player card follow first."},
-        {Text, "terminal", "Terminal", "Used to open apps and commands that need one."},
         {Choice, "clock24", "Clock format", "24-hour or 12-hour with am/pm, in the bar and on the lock screen.", {{"1", "24-hour"}, {"0", "12-hour"}}},
         {Toggle, "clockDate", "Show the date", "The date next to the time in a horizontal bar."},
         {Text, "worldClocks", "World clocks", "Time zones for the World tab of the clock popup, separated by commas: Europe/Madrid, Asia/Tokyo. Type - for none. The names are in /usr/share/zoneinfo."},
@@ -713,7 +708,7 @@ std::vector<Page> makePages() {
         {Action, "avatarReset", "Default avatar", "Go back to the picture of your Quickshell config, or ~/.face.", {}, 0, 100, 1, "Reset"},
     }, false, true});
     for (auto& pg : p) {
-        if (pg.name == "General") sections(pg, {{"language", "Language"}, {"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
+        if (pg.name == "General") sections(pg, {{"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
         else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}});
         else if (pg.name == "Hyprland") sections(pg, {{"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"borderColor", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
@@ -722,7 +717,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
-        else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"lyricsProvider", "Lyrics"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"scoreOdds", "Score"}});
+        else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
         for (auto& r : pg.rows) if (r.kind == Split && (r.key.compare(0, 4, "sys:") == 0 || r.key == "fontFamily")) r.splitW = 280;
@@ -941,7 +936,6 @@ void loadConfig() {
     g.val.insert({"aiCodexResets", "0"});
     g.val.insert({"aiCodexWindow", "5h"});
     g.val.insert({"aiCodexResetFormat", "countdown"});
-    g.val.insert({"lyricsProvider", "auto"});
     g.val.insert({"updatesEnable", "1"});
     for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"hotCornerWidth", "6"}, {"hotCornerHeight", "6"}, {"hotCornerVisible", "0"}, {"hotCornerHover", "0"}}) g.val.insert(d);
     g.val.insert({"cornerTL", "none"});
@@ -1566,7 +1560,15 @@ void loadSystem() {
         for (const std::string& l : sec[name]) {
             const size_t eq = l.find('=');
             if (eq == std::string::npos) continue;
-            g.val[std::string(name) == "get-apps" ? "sys:app:" + l.substr(0, eq) : "sys:" + l.substr(0, eq)] = l.substr(eq + 1);
+            const std::string k = l.substr(0, eq);
+            const std::string v = l.substr(eq + 1);
+            if (name == std::string("get-apps") && k == "terminal_prog") {
+                g.val["terminal"] = v;
+            } else if (name == std::string("get-apps")) {
+                g.val["sys:app:" + k] = v;
+            } else {
+                g.val["sys:" + k] = v;
+            }
         }
     const std::string power = sec["get-power"].empty() ? "" : sec["get-power"][0];
     g.val["sys:power"] = power;
@@ -1714,7 +1716,17 @@ void sysSend(const std::string& key, const std::string& value) {
     else if (key == "sys:icons") cmd = sysCmd("system_appearance.py", "--set icons " + shq(v("icons", "Adwaita")));
     else if (key == "sys:font" || key == "sys:fontSize") cmd = sysCmd("system_appearance.py", "--set font ui " + shq(v("font", "Sans")) + " " + shq(v("fontSize", "11")));
     else if (key == "sys:mono" || key == "sys:monoSize") cmd = sysCmd("system_appearance.py", "--set font mono " + shq(v("mono", "Monospace")) + " " + shq(v("monoSize", "11")));
-    else if (key.compare(0, 8, "sys:app:") == 0) cmd = sysCmd("system_session.py", "--apps-set " + key.substr(8) + " " + shq(value));
+    else if (key.compare(0, 8, "sys:app:") == 0) {
+        cmd = sysCmd("system_session.py", "--apps-set " + key.substr(8) + " " + shq(value));
+        if (key == "sys:app:terminal") {
+            const std::string out = runCapture(cmd);
+            std::string prog = out;
+            while (!prog.empty() && (prog.back() == '\n' || prog.back() == '\r' || prog.back() == ' ' || prog.back() == '\t')) prog.pop_back();
+            if (!prog.empty()) g.val["terminal"] = prog;
+            g.dirty = true;
+            return;
+        }
+    }
     else if (key == "sys:sink" || key == "sys:source") cmd = sysCmd("system_session.py", "--audio-set " + shq(value));
     else if (key == "sys:micMute") cmd = sysCmd("system_session.py", "--mic-mute " + std::string(value == "1" ? "1" : "0"));
     else if (key == "sys:power") cmd = sysCmd("system_session.py", "--power-set " + shq(value));
@@ -4404,7 +4416,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             double tw = 0, h2 = 0;
             measure(shown, 14, false, 0, tw, h2);
             if (!focus && shown.empty()) {  // an empty field shows an example, faded
-                const char* sample = r.key == "scoreOdds" ? "altenar" : r.key == "scoreSite" ? "https://altenar.com" : "";
+                const char* sample = "";
                 if (*sample) text(cr, std::string(i18n::tr("e.g.")) + " " + sample, f.x + 14, f.y + (f.h - h2) / 2, 14, false, onSurface, 0, 0.4);
             }
             const double tx = fieldTextX(f.x, f.w, shown, focus ? g.caret : 0);
@@ -5456,9 +5468,13 @@ void runDotsUpdate() {
 }
 
 void runSystemUpdate() {
-    const std::string term = g.val.count("terminal") && !g.val["terminal"].empty() ? g.val["terminal"] : "kitty";
-    const bool aur = g.val["updatesAur"] == "1", flatpak = g.val["updatesFlatpak"] == "1";
-    spawn({term, "-e", "bash", scriptPath("system-update.sh"), aur ? "1" : "0", flatpak ? "1" : "0"});
+    char exe[4096];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    std::string path = n > 0 ? std::string(exe, n) : "";
+    const size_t pos = path.rfind('/');
+    if (pos != std::string::npos) path = path.substr(0, pos + 1) + "rei-software";
+    else path = "rei-software";
+    spawn({path, "--updates", "--update"});
     g.running = false;
 }
 

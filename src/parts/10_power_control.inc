@@ -527,21 +527,7 @@ void ccDrawDashboard(App& app, cairo_t* cr, PangoLayout* layout) {
         cairo_fill(cr);
     }
     toggle(CcAwake, "cup-hot", app.cfg.keepAwake != 0);
-    const bool nightAuto = C.night.compare(0, 4, "auto") == 0;
-    toggle(CcNight, "moon", C.night == "on" || C.night == "autoon");
-    if (nightAuto) {
-        const Rect r = rectOf(CcNight);
-        const bool act = C.night == "autoon";
-        PangoFontDescription* f = pango_font_description_from_string("Sans Bold 7");
-        pango_layout_set_font_description(layout, f);
-        pango_layout_set_text(layout, "AUTO", -1);
-        int aw = 0, ah = 0;
-        pango_layout_get_pixel_size(layout, &aw, &ah);
-        cairo_move_to(cr, r.x + (r.w - aw) / 2.0, r.y + r.h - ah - 9);
-        setSource(cr, act ? onPrimary : onSurf, 0.85);
-        pango_cairo_show_layout(cr, layout);
-        pango_font_description_free(f);
-    }
+    toggle(CcNight, "moon", C.night == "on");
     toggle(CcRec, app.recording ? "stop-circle" : "videocamera-record", app.recording);
     toggle(CcShot, "camera", false);
     if (C.night == "absent") { const Rect r = rectOf(CcNight); circle(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, app.color("surface_container_high"), 0.5); }
@@ -810,8 +796,11 @@ void openSoftware();
 pid_t mediaSend(App& app, std::initializer_list<const char*> args);
 void setDoNotDisturb(App& app, bool on);
 void runSystemUpdate(const App& app) {
-    const std::string script = assetsDir() + "/../scripts/system-update.sh";
-    runDetached({app.cfg.terminal.c_str(), "-e", "bash", script.c_str(), app.cfg.updatesAur ? "1" : "0", app.cfg.updatesFlatpak ? "1" : "0"});
+    char exe[4096];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    std::string path = n > 0 ? std::string(exe, n) : "";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-software";
+    runDetached({path.c_str(), "--updates", "--update"});
 }
 
 std::string focusedOutputName();  // (bar_popup_placement.inc)
@@ -985,7 +974,12 @@ void ccClick(App& app) {
         case CcBtPower: ccToggleRadio(app, false); break;
         case CcWifi: if (C.wifi != "absent") ccOpenRadio(app, CcPageWifi); return;
         case CcBt: if (C.bt != "absent") ccOpenRadio(app, CcPageBt); return;
-        case CcNight: if (C.night != "absent") { ccRunScript("toggle", "night"); } break;
+        case CcNight:
+            if (C.night != "absent") {
+                C.night = (C.night == "on") ? "off" : "on";  // optimistic; real status follows
+                ccRunScript("toggle", "night");
+            }
+            break;
         case CcPrev: mediaSend(app, {"previous"}); break;
         case CcPlay: mediaSend(app, {"play-pause"}); break;
         case CcNext: mediaSend(app, {"next"}); break;

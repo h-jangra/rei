@@ -15,7 +15,7 @@ Usage:
   system_session.py --greeter-get | --greeter-set 0|1   the rei login screen (greetd): read it, or install / undo it (pkexec asks for the password)
   system_session.py --bundle                   everything the System page lists and reads, in one process:
                                                "@@name" lines, each followed by that command's lines
-KIND is one of: browser mail files video music image pdf text
+KIND is one of: browser mail files video music image pdf text terminal
 """
 import glob
 import os
@@ -38,6 +38,7 @@ KINDS = {
     "image": (["image/png", "image/jpeg", "image/webp", "image/gif"], "image/png"),
     "pdf": (["application/pdf"], "application/pdf"),
     "text": (["text/plain"], "text/plain"),
+    "terminal": (["application/x.terminal-emulator"], "application/x.terminal-emulator"),
 }
 
 
@@ -55,7 +56,7 @@ def desktop_entries():
             did = os.path.basename(path)
             if did in out:
                 continue
-            name, mimes, hidden = "", "", False
+            name, mimes, hidden, cats = "", "", False, ""
             try:
                 with open(path, errors="ignore") as f:
                     in_entry = False
@@ -67,12 +68,14 @@ def desktop_entries():
                             name = line[5:]
                         elif in_entry and line.startswith("MimeType="):
                             mimes = line[9:]
+                        elif in_entry and line.startswith("Categories="):
+                            cats = line[11:]
                         elif in_entry and line in ("NoDisplay=true", "Hidden=true"):
                             hidden = True
             except OSError:
                 continue
             if not hidden:
-                out[did] = (name or did, set(m for m in mimes.split(";") if m))
+                out[did] = (name or did, set(m for m in mimes.split(";") if m), set(c.strip() for c in cats.split(";") if c.strip()))
     return out
 
 
@@ -325,14 +328,22 @@ def apps_get():
     files_sync()  # (what was chosen before this existed gets its service file the first time the page is read)
     chooser_sync()
     for kind, (_, key) in KINDS.items():
-        print(f"{kind}={default_for(key)}")
+        val = default_for(key)
+        print(f"{kind}={val}")
+        if kind == "terminal" and val:
+            prog = exec_program(val)
+            if prog:
+                print(f"terminal_prog={prog}")
 
 
 def apps_list(kind):
     if kind not in KINDS:
         return
-    key = KINDS[kind][1]
-    rows = [(name.lower(), did, name) for did, (name, mimes) in desktop_entries().items() if key in mimes]
+    if kind == "terminal":
+        rows = [(name.lower(), did, name) for did, (name, mimes, cats) in desktop_entries().items() if "TerminalEmulator" in cats]
+    else:
+        key = KINDS[kind][1]
+        rows = [(name.lower(), did, name) for did, (name, mimes, cats) in desktop_entries().items() if key in mimes]
     for _, did, name in sorted(rows):
         print(f"{did}|{name}")
 
@@ -345,6 +356,28 @@ def apps_set(kind, desktop):
     if kind == "files":
         files_sync()
         chooser_sync()
+    if kind == "terminal":
+        # keep C++/scripts launchers in sync: store the Exec command name in rei config
+        prog = exec_program(desktop)
+        if prog:
+            cfg_path = os.path.join(CONFIG, "rei", "config.json")
+            try:
+                import json
+                try:
+                    with open(cfg_path) as f:
+                        data = json.load(f)
+                except Exception:
+                    data = {}
+                if not isinstance(data, dict):
+                    data = {}
+                data["terminal"] = prog
+                os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
+                with open(cfg_path, "w") as f:
+                    json.dump(data, f, indent=2)
+                    f.write("\n")
+            except Exception:
+                pass
+            print(prog)
 
 
 # ---- audio

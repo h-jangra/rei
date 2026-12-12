@@ -534,7 +534,8 @@ Rect imeCaretFor(const std::string& value, size_t at, Rect field, double px) {
     return {field.x + std::min(width, std::max(0.0, field.w)), field.y + (field.h - px) / 2, 2, px};
 }
 
-#include "tools/page_translator.inc"
+#include "tools/translator_util.inc"
+#include "tools/translator_editor.inc"
 #include "tools/page_converter.inc"
 #include "tools/page_notes.inc"
 #include "tools/page_freeform.inc"
@@ -543,7 +544,6 @@ Rect imeCaretFor(const std::string& value, size_t at, Rect field, double px) {
 #include "tools/textbox.inc"
 #include "tools/page_units.inc"
 #include "tools/page_phone.inc"
-#include "tools/page_score.inc"
 // Workers get their own data snapshots and never touch page or Wayland state.
 template<class F>
 auto sampleInBackground(F read) {
@@ -623,7 +623,6 @@ int buildPages() {
     const char* env = std::getenv("TOOLS_PAGE");
     const int requested = env ? std::clamp(std::atoi(env), 0, Count - 1) : -1;
     g.ownedPages.resize(Count);
-    g.ownedPages[Translator] = std::make_unique<TranslatorPage>();
     g.ownedPages[Notes] = std::make_unique<NotesPage>();
     g.ownedPages[Freeform] = std::make_unique<FreeformPage>();
     g.ownedPages[Converter] = std::make_unique<ConverterPage>();
@@ -635,7 +634,6 @@ int buildPages() {
     g.ownedPages[Keybinds] = std::make_unique<KeybindsPage>();
     g.ownedPages[Autostart] = std::make_unique<AutostartPage>();
     g.ownedPages[Phone] = std::make_unique<PhonePage>();
-    g.ownedPages[Score] = std::make_unique<ScorePage>();
     filterToolsPages();
     return requested < 0 ? -1 : visiblePage(g.ownedPages[requested].get());
 }

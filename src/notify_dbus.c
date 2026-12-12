@@ -1,6 +1,7 @@
 #include "notify_dbus.h"
 
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -146,7 +147,7 @@ int notifyd_start(sd_bus** out, const NotifyHandlers* handlers) {
     if (r < 0) return r;
     r = sd_bus_add_object_vtable(bus, NULL, NOTIFY_PATH, NOTIFY_IFACE, kVtable, NULL);
     if (r < 0) goto fail;
-    r = sd_bus_request_name(bus, NOTIFY_IFACE, 0);
+    r = sd_bus_request_name(bus, NOTIFY_IFACE, SD_BUS_NAME_QUEUE);
     if (r < 0) goto fail;
     *out = bus;
     return 0;

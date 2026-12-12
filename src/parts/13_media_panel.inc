@@ -10,8 +10,8 @@ constexpr int kMediaPollMs = 500, kMediaFrameMs = 33;
 void closeMediaPanel(App& app);
 void drawMediaPanel(App& app);
 void lyricsSvcGet(std::vector<LyricLine>& lines, std::string& status, uint64_t* version);
-void lyricsSvcRequest(const std::string& title, const std::string& artist, double duration, const std::string& provider);
-void lyricsSvcEnsure(const std::string& title, const std::string& artist, double duration, const std::string& provider);
+void lyricsSvcRequest(const std::string& title, const std::string& artist, double duration);
+void lyricsSvcEnsure(const std::string& title, const std::string& artist, double duration);
 uint64_t lyricsSvcVersion();
 
 Color mixColor(const Color& a, const Color& b, double p) {
@@ -427,7 +427,7 @@ void mediaStepEqSpring(MediaPanel& M, std::chrono::steady_clock::time_point now)
 void mediaUpdateLyrics(App& app, std::chrono::steady_clock::time_point now) {
     MediaPanel& M = app.media;
     if (!M.lyricsMode && M.lyricT < 0.01) return;
-    if (M.lyricsMode && !app.musicTitle.empty() && !app.musicArtist.empty()) lyricsSvcEnsure(app.musicTitle, app.musicArtist, M.length, app.cfg.lyricsProvider);
+    if (M.lyricsMode && !app.musicTitle.empty() && !app.musicArtist.empty()) lyricsSvcEnsure(app.musicTitle, app.musicArtist, M.length);
     if (const uint64_t v = lyricsSvcVersion(); v != M.lyricSeen) {
         M.lyricSeen = v;
         lyricsSvcGet(M.lyrics, M.lyricStatus, nullptr);
@@ -1182,7 +1182,7 @@ void mediaPanelClick(App& app) {
         M.lyricLast = std::chrono::steady_clock::now();
         M.lyricMoving = true;
     } else if (M.lyricsMode && M.rLyricsRetry.contains(lx, ly)) {
-        lyricsSvcRequest(app.musicTitle, app.musicArtist, M.length, app.cfg.lyricsProvider);
+        lyricsSvcRequest(app.musicTitle, app.musicArtist, M.length);
     } else if (M.rPrev.contains(lx, ly)) { mediaSend(app, {"previous"}); }
     else if (M.rNext.contains(lx, ly)) { mediaSend(app, {"next"}); }
     else if (M.rPlay.contains(lx, ly)) {

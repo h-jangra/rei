@@ -31,7 +31,8 @@ bool lyParse(const std::string& text, std::vector<LyricLine>& out) {
     return ok && !out.empty();
 }
 
-void lyricsSvcRequest(const std::string& title, const std::string& artist, double duration, const std::string& provider) {
+void lyricsSvcRequest(const std::string& title, const std::string& artist, double duration) {
+    const std::string provider = "auto";
     g_lyReqKey = title + "\x1f" + artist + "\x1f" + provider;
     const uint64_t serial = ++g_lySerial;
     {
@@ -83,9 +84,10 @@ void lyricsSvcGet(std::vector<LyricLine>& lines, std::string& status, uint64_t* 
     if (version) *version = g_lyVersion.load();
 }
 
-void lyricsSvcEnsure(const std::string& title, const std::string& artist, double duration, const std::string& provider) {
+void lyricsSvcEnsure(const std::string& title, const std::string& artist, double duration) {
+    const std::string provider = "auto";
     if (g_lyReqKey == title + "\x1f" + artist + "\x1f" + provider) return;
-    lyricsSvcRequest(title, artist, duration, provider);
+    lyricsSvcRequest(title, artist, duration);
 }
 
 uint64_t lyricsSvcVersion() { return g_lyVersion.load(); }

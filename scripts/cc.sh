@@ -48,21 +48,13 @@ night_tool() {
     fi
 }
 
-# Night light: off | on | auto. Auto turns it on between nightFrom and nightTo (config.json, default 19:00-06:30).
+# Night light: off | on.
 state_file="${XDG_STATE_HOME:-$HOME/.local/state}/rei/night-mode"
 cfg="${XDG_DATA_HOME:-$HOME/.local/share}/rei/config.json"
 [ -f "$cfg" ] || cfg="$(dirname "$0")/../config.json"   # (the old place, until the shell has copied it over)
-night_mode() { local m; m="$(cat "$state_file" 2>/dev/null)"; case "$m" in on|auto) echo "$m" ;; *) echo off ;; esac; }
-cfg_str() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$cfg" 2>/dev/null | head -n1; }
+night_mode() { local m; m="$(cat "$state_file" 2>/dev/null)"; [ "$m" = on ] && echo on || echo off; }
 cfg_int() { sed -n "s/.*\"$1\": *\([0-9]*\).*/\1/p" "$cfg" 2>/dev/null | head -n1; }
-night_want() {   # prints on/off for the current mode
-    local mode from to t f e; mode="$(night_mode)"
-    [ "$mode" = auto ] || { [ "$mode" = on ] && echo on || echo off; return; }
-    from="$(cfg_str nightFrom)"; from="${from:-19:00}"; to="$(cfg_str nightTo)"; to="${to:-06:30}"
-    t=$((10#$(date +%H) * 60 + 10#$(date +%M))); f=$((10#${from%:*} * 60 + 10#${from#*:})); e=$((10#${to%:*} * 60 + 10#${to#*:}))
-    if [ "$f" -lt "$e" ]; then { [ "$t" -ge "$f" ] && [ "$t" -lt "$e" ]; } && echo on || echo off
-    else { [ "$t" -ge "$f" ] || [ "$t" -lt "$e" ]; } && echo on || echo off; fi
-}
+night_want() { night_mode; }
 night_apply() {
     local tool temp; tool="$(night_tool)"; [ -n "$tool" ] || return 0
     temp="$(cfg_int nightTemp)"; temp="${temp:-4000}"
@@ -72,6 +64,7 @@ night_apply() {
         else setsid wlsunset -t "$temp" -T "$((temp + 1))" >/dev/null 2>&1 & fi
     else
         pkill -x "$tool" 2>/dev/null
+        pkill -9 -x "$tool" 2>/dev/null
     fi
 }
 
@@ -104,9 +97,7 @@ status() (
         fi
     fi
     if tool="$(night_tool)" && [ -n "$tool" ]; then
-        local mode; mode="$(night_mode)"
         if pgrep -x "$tool" >/dev/null 2>&1; then night=on; else night=off; fi
-        [ "$mode" = auto ] && night="auto$night"   # autoon / autooff: auto mode, and whether the filter is active right now
     fi
     printf 'wifi=%s\nwifiName=%s\nbt=%s\nbtName=%s\nnight=%s\n' "$wifi" "$wname" "$bt" "$bname" "$night" > "$dir/cc.txt.tmp"
     mv -f "$dir/cc.txt.tmp" "$dir/cc.txt"
@@ -139,12 +130,14 @@ case "${1:-}" in
                     command -v rfkill >/dev/null 2>&1 && rfkill unblock bluetooth 2>/dev/null
                     timeout 3 bluetoothctl power on >/dev/null 2>&1
                 fi ;;
-            night)   # off -> on -> auto -> off
+            night)
                 mkdir -p "$(dirname "$state_file")"
-                next=off   # (decided before the file is truncated)
-                case "$(night_mode)" in off) next=on ;; on) next=auto ;; esac
+                next=on
+                [ "$(night_want)" = on ] && next=off
                 echo "$next" > "$state_file"
-                night_apply ;;
+                night_apply
+                status
+                exit 0 ;;
         esac
         sleep 0.4
         status ;;

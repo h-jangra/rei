@@ -675,10 +675,12 @@ void pointerAxisStep(App* app, bool down) {
 // moves in proportion to the fingers and a small opposite value when they lift no longer jumps a whole step back.
 // The value is applied at the end of its frame, when the frame's axis_source (sent in any order) is known.
 constexpr double kAxisStep = 15.0;
-void onPointerAxis(void* d, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) {
+void onPointerFrame(void*, wl_pointer*);  // v4 fallback uses it before its definition
+void onPointerAxis(void* d, wl_pointer* pointer, uint32_t, uint32_t axis, wl_fixed_t value) {
     auto* app = static_cast<App*>(d);
     if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) app->axisPending += wl_fixed_to_double(value);
     else if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) app->axisPendingH += wl_fixed_to_double(value);
+    if (wl_pointer_get_version(pointer) < 5) onPointerFrame(d, pointer);  // v4: no frame event, apply now
 }
 void onPointerFrame(void* d, wl_pointer*) {
     auto* app = static_cast<App*>(d);

@@ -193,6 +193,7 @@ struct App {
     std::string toast;
     Clock::time_point toastAt{};
     Clock::time_point start = Clock::now();
+    bool autoUpdatePending = false;
 
     std::mutex postMutex;
     std::vector<std::function<void()>> posted;
@@ -206,7 +207,12 @@ int g_wakeFd = -1;
 }  // namespace
 
 int main(int argc, char** argv) {
-    (void)argc; (void)argv;
     setlocale(LC_ALL, "");
+    for (int i = 1; i < argc; i++) {
+        const std::string a = argv[i] ? argv[i] : "";
+        if (a == "--updates" || a == "updates") setenv("REI_SOFTWARE_UPDATES", "1", 1);
+        if (a == "--update" || a == "--update-all" || a == "--auto-update") setenv("REI_SOFTWARE_AUTOUPDATE", "1", 1);
+        if (a == "--tab" && i + 1 < argc && std::string(argv[i + 1]) == "updates") setenv("REI_SOFTWARE_UPDATES", "1", 1);
+    }
     return run();
 }

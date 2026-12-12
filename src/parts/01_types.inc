@@ -291,11 +291,6 @@ inline bool validGroupColor(const std::string& r) {
 }
 inline bool validModuleList(const std::string& s) { return s.find_first_not_of("abcdefghijklmnopqrstuvwxyz,") == std::string::npos; }
 inline const char* const kWallpaperTransitions[] = {"none", "fade", "wipe", "circle", "slide", "blinds", "diamond", "split", "ripple", "dissolve", "glitch"};
-inline const char* const kLyricsProviders[] = {"auto", "lrclib", "betterlyrics", "netease", "kugou"};
-inline bool validLyricsProvider(const std::string& v) {
-    for (const char* k : kLyricsProviders) if (v == k) return true;
-    return false;
-}
 inline bool validWallpaperTransition(const std::string& v) {
     if (v == "random") return true;
     for (const char* k : kWallpaperTransitions) if (v == k) return true;
@@ -418,8 +413,6 @@ struct Config {
     std::string worldClocks = "America/New_York,Europe/Madrid,Asia/Tokyo";
     std::string terminal = "kitty";
     std::string weatherCity;
-    std::string scoreSite;  // web address of that betting site (for the booking code), like https://example.com
-    std::string scoreOdds;  // Altenar integration name of the betting site whose odds the Score page uses (empty: the model's own prices)
     int clock24 = 1;
     std::string language;
     std::string sideWidgetStyles;
@@ -460,7 +453,6 @@ struct Config {
     int weatherInterval = 10;
     std::string weatherUnit = "celsius";
     std::string prefixes[9] = {"/", ">", ";", ":", "=", "$", "?", "<", "."};
-    std::string lyricsProvider = "auto";
     std::string searchEngine = "https://www.google.com/search?q=";
     // The MPRIS player the bar and the media panel follow first; any other player is the fallback when it is not running.
     std::string preferredPlayer;
