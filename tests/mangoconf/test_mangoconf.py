@@ -1,0 +1,178 @@
+"""Tests of scripts/mangoconf.py and of the foot template of scripts/templates.py, in a temp XDG tree.
+
+No MangoWC and no foot needed: `mango` is a stub on PATH (it prints "[ERROR]: stub refusal" when
+MANGOCONF_STUB_FAIL=1, which is how mangoconf.py reads a refusal), and the foot themes are tiny fake files.
+Run: python3 tests/mangoconf/test_mangoconf.py
+"""
+import atexit
+import importlib.util
+import os
+import shutil
+import stat
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..", "..")
+TMP = tempfile.mkdtemp(prefix="mangoconf-test-")
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
+
+# The footprinted theme files live in a fake FOOT_THEMES; templates.py reads its env at import time.
+THEMES = os.path.join(TMP, "foot-themes")
+os.makedirs(THEMES)
+for name, text in {
+    "nord": "[colors-dark]\nbackground=2e3440\n",  # dark only, like the real nord theme
+    "dracula": "[colors-dark]\nbackground=282a36\n[colors-light]\nbackground=fffbeb\n",
+    "catppuccin-mocha": "[colors-dark]\nbackground=1e1e2e\n",
+    "catppuccin-latte": "[colors-light]\nbackground=eff1f5\n",
+}.items():
+    with open(os.path.join(THEMES, name), "w", encoding="utf-8") as f:
+        f.write(text)
+os.environ["END4PC_FOOT_THEMES"] = THEMES
+os.environ["END4PC_FOOT_CONF"] = os.path.join(TMP, "foot.ini")
+os.environ["XDG_CONFIG_HOME"] = os.path.join(TMP, "config")
+os.environ["XDG_STATE_HOME"] = os.path.join(TMP, "state")
+os.environ.pop("MANGO_INSTANCE_SIGNATURE", None)
+
+
+def load(name, *parts):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, *parts))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+mc = load("mangoconf", "scripts", "mangoconf.py")
+tpl = load("templates", "scripts", "templates.py")
+
+BIN = os.path.join(TMP, "bin")
+os.makedirs(BIN)
+with open(os.path.join(BIN, "mango"), "w", encoding="utf-8") as f:
+    f.write('#!/bin/sh\n[ "$MANGOCONF_STUB_FAIL" = 1 ] && echo "[ERROR]: stub refusal"\nexit 0\n')
+os.chmod(os.path.join(BIN, "mango"), os.stat(os.path.join(BIN, "mango")).st_mode | stat.S_IXUSR)
+
+
+class MangoConfCase(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir=TMP)
+        self.cfgdir = os.path.join(self.dir, "mango")
+        self.statedir = os.path.join(self.dir, "state", "end4pC")
+        os.makedirs(self.cfgdir)
+        mc.CONFIG_DIR, mc.STATE_DIR = self.cfgdir, self.statedir
+        mc.BASELINE = os.path.join(self.statedir, "mango-baseline")
+        mc.STATUS = os.path.join(self.statedir, "mango-status.txt")
+        self._path = os.environ.get("PATH", "")
+        os.environ["PATH"] = BIN + os.pathsep + self._path
+        os.environ.pop("MANGOCONF_STUB_FAIL", None)
+
+    def tearDown(self):
+        os.environ["PATH"] = self._path
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def write(self, name, text):
+        with open(os.path.join(self.cfgdir, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def read(self, name):
+        with open(os.path.join(self.cfgdir, name), encoding="utf-8") as f:
+            return f.read()
+
+def call_main(*args):
+    import io
+    from contextlib import redirect_stdout
+    out = io.StringIO()
+    with redirect_stdout(out):
+        code = mc.main(list(args))
+    return code, out.getvalue()
+
+
+class PrecedenceTests(MangoConfCase):
+    def test_conf_wins_over_toml(self):  # MangoWC's own lookup order
+        self.write("config.conf", "gap_inner_horizontal=3\ngap_inner_vertical=3\n")
+        self.write("config.toml", "[global]\ngap_inner_horizontal = 7\ngap_inner_vertical = 7\n")
+        code, out = call_main("--dump", "gapsIn")
+        self.assertEqual((code, out.strip()), (0, "gapsIn=3"))
+        code, _ = call_main("--set", "cursorSize", "33")
+        self.assertEqual(code, 0)
+        self.assertIn("cursor_size=33", self.read("config.conf"))
+        self.assertNotIn("cursor_size", self.read("config.toml"))
+
+    def test_toml_used_when_no_conf(self):
+        self.write("config.toml", "[global]\ngap_inner_horizontal = 7\ngap_inner_vertical = 7\n")
+        code, out = call_main("--dump", "gapsIn")
+        self.assertEqual((code, out.strip()), (0, "gapsIn=7"))
+
+
+class DuplicateKeyTests(MangoConfCase):
+    def test_conf_duplicate_last_wins_and_set_replaces_all(self):
+        self.write("config.conf", "gap_inner_horizontal=3\ngap_inner_horizontal=9\n")
+        code, out = call_main("--dump", "gapsIn")
+        self.assertEqual(out.strip(), "gapsIn=9")
+        code, _ = call_main("--set", "gapsIn", "20")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.read("config.conf").count("gap_inner_horizontal=20"), 2)
+
+    def test_toml_duplicate_last_wins_and_set_replaces_all(self):
+        self.write("config.toml", "[global]\ngap_inner_horizontal = 3\ngap_inner_horizontal = 9\n")
+        code, out = call_main("--dump", "gapsIn")
+        self.assertEqual(out.strip(), "gapsIn=9")  # not the default (5): tomllib refuses duplicates, MangoWC takes the last
+        code, _ = call_main("--set", "gapsIn", "20")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.read("config.toml").count("gap_inner_horizontal = 20"), 2)
+
+
+class SetResetRestoreTests(MangoConfCase):
+    def test_set_reset_restore(self):
+        self.write("config.toml", "[global]\ncursor_size = 24\n")
+        code, _ = call_main("--set", "cursorSize", "40")
+        self.assertEqual(code, 0)
+        self.assertIn("cursor_size = 40", self.read("config.toml"))
+        code, _ = call_main("--reset", "cursorSize")
+        self.assertEqual(code, 0)
+        self.assertNotIn("cursor_size", self.read("config.toml"))
+        code, _ = call_main("--restore")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.read("config.toml"), "[global]\ncursor_size = 24\n")
+
+    def test_refused_change_leaves_config_untouched(self):
+        self.write("config.toml", "[global]\ncursor_size = 24\n")
+        os.environ["MANGOCONF_STUB_FAIL"] = "1"
+        code, out = call_main("--set", "cursorSize", "40")
+        self.assertEqual(code, 1)
+        self.assertIn("stub refusal", out)
+        self.assertEqual(self.read("config.toml"), "[global]\ncursor_size = 24\n")
+        self.assertTrue(mc.read(mc.STATUS).startswith("error: "))
+
+
+class FootThemeTests(unittest.TestCase):
+    def test_dark_only_theme_has_no_light_file(self):
+        self.assertEqual(tpl.foot_theme_file("nord", True), os.path.join(THEMES, "nord"))
+        self.assertEqual(tpl.foot_theme_file("nord", False), "")
+        self.assertEqual(tpl.foot_theme_file("onedark", False), "")
+
+    def test_both_section_theme(self):
+        self.assertEqual(tpl.foot_theme_file("dracula", False), os.path.join(THEMES, "dracula"))
+        self.assertEqual(tpl.foot_theme_colors(os.path.join(THEMES, "dracula"), False)["background"], "fffbeb")
+
+    def test_split_themes(self):
+        self.assertEqual(tpl.foot_theme_file("catppuccin", True), os.path.join(THEMES, "catppuccin-mocha"))
+        self.assertEqual(tpl.foot_theme_file("catppuccin", False), os.path.join(THEMES, "catppuccin-latte"))
+
+    def test_unmapped_and_malicious_ids(self):
+        self.assertEqual(tpl.foot_theme_file("everforest", True), "")
+        self.assertEqual(tpl.foot_theme_file("../../../etc/passwd", True), "")
+        self.assertEqual(tpl.foot_theme_file("a/b", True), "")
+
+    def test_light_nord_leaves_foot_ini_alone(self):
+        conf = os.path.join(TMP, "foot.ini")
+        with open(conf, "w", encoding="utf-8") as f:
+            f.write("[main]\nfont=Foo\n")
+        tpl.FOOT_CONF = conf
+        tpl.apply_foot({}, False, "nord")
+        with open(conf, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "[main]\nfont=Foo\n")
+        self.assertFalse(os.path.exists(conf + ".end4pC-backup"))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

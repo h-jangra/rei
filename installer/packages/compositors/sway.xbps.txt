@@ -1,0 +1,6 @@
+# sway: what goes with it. Installed when you pick sway in the "Compositors" step.
+# Void may ship plain sway rather than SwayFX: shadow/blur/rounded-corner lines in the config need SwayFX.
+sway
+xdg-desktop-portal-wlr
+swaybg
+swayidle

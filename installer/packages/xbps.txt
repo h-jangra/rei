@@ -1,0 +1,58 @@
+# Core packages for the Void Linux minimal shell build + runtime (xbps).
+# Optional app build deps are in apps-build.xbps.txt (installed only when those apps are selected).
+
+# --- build (core: end4pC, end4pC-settings, end4pC-tools, end4pC-lock, end4pC-greet)
+meson
+ninja
+gcc
+pkg-config
+wayland-devel
+wayland-protocols
+cairo-devel
+pango-devel
+gdk-pixbuf-devel
+librsvg-devel
+libxkbcommon-devel
+pam-devel
+elogind-devel
+fontconfig-devel
+libglvnd-devel
+
+# --- session/runtime (core)
+xdg-desktop-portal-gtk
+xdg-utils
+xdg-user-dirs
+dbus
+gnome-keyring
+libsecret
+
+# --- colours/themes (core look)
+matugen
+python3
+python3-Pillow
+
+# --- screenshots, clipboard, notifications (core shell features)
+grim
+slurp
+wl-clipboard
+cliphist
+jq
+libnotify
+
+# --- audio/media controls (core bar/media integration)
+pipewire
+wireplumber
+playerctl
+
+# --- network/bluetooth/power/brightness (core modules)
+NetworkManager
+bluez
+upower
+power-profiles-daemon
+brightnessctl
+
+# --- small tools used by core scripts
+curl
+glib
+dconf
+gsettings-desktop-schemas

@@ -1,0 +1,177 @@
+#!/bin/sh
+# end4pC login screen: greetd starts this as the greeter user (/etc/greetd/config.toml).
+# Spawns a private host compositor (mango, niri, Hyprland or sway) running end4pC-greet.
+# A start that never shows a frame is retried twice, then the text greeter (agreety)
+# takes this boot's login. Log: /var/lib/end4pC-greet/log/greet.log.
+umask 077
+# end4pC-greet next to this script's prefix: /usr/local/lib/end4pC -> /usr/local/bin;
+# END4PC_GREET names another binary.
+G=${END4PC_GREET:-$(dirname -- "$0")/../../bin/end4pC-greet}
+[ -x "$G" ] || G=$(command -v end4pC-greet 2>/dev/null || true)
+ST=/var/lib/end4pC-greet/state
+LG=/var/lib/end4pC-greet/log
+LOG=$LG/greet.log
+
+# 3, 4, 5: the terminal, kept for the text login and the host compositor; the rest goes to the log
+exec 3>&1 4>&2 5<&0
+if [ -d "$LG" ] && [ -w "$LG" ] && [ ! -L "$LOG" ]; then
+    [ -f "$LOG" ] && [ "$(wc -c <"$LOG")" -gt 262144 ] && mv -f "$LOG" "$LOG.1"
+    exec >>"$LOG" 2>&1
+    chmod 644 "$LOG" 2>/dev/null
+else
+    exec >/dev/null 2>&1
+fi
+
+say() {
+    echo "$(date '+%F %T.%3N') $*"
+    command -v logger >/dev/null 2>&1 && logger -t end4pC-greet -- "$*" 2>/dev/null
+    return 0
+}
+
+text() {
+    say "$1: the text login this time"
+    rm -f "$ST/fails"
+    [ -n "${own:-}" ] && rm -rf -- "$own"
+    exec 1>&3 2>&4 0<&5 3>&- 4>&- 5<&-
+    if command -v agreety >/dev/null 2>&1; then
+        printf '\n  end4pC: %s, the text login this time (%s)\n\n' "$1" "$LOG"
+        if command -v niri-session >/dev/null 2>&1; then exec agreety --cmd niri-session; fi
+        if command -v mango >/dev/null 2>&1; then exec agreety --cmd mango; fi
+        if command -v Hyprland >/dev/null 2>&1; then exec agreety --cmd Hyprland; fi
+        if command -v sway >/dev/null 2>&1; then exec agreety --cmd sway; fi
+        exec agreety --cmd /bin/sh
+    fi
+    # no text greeter either: greetd starts us again; a pause keeps its restarts from running out
+    sleep 10
+    exit 1
+}
+
+uptime_s() { cut -d. -f1 /proc/uptime 2>/dev/null || echo 0; }
+
+say "start (uptime $(uptime_s) s)"
+
+# Private runtime dir, never the logind one: at boot its tmpfs mount can be buried by a
+# later mount on /run/user, breaking socket paths. mktemp in /tmp is mode 700 and ours.
+run=$(mktemp -d "${TMPDIR:-/tmp}/end4pC-greet.XXXXXX") || text "no runtime folder"
+own=$run
+export XDG_RUNTIME_DIR="$run"
+status="$run/end4pC-greet.status"
+say "private XDG_RUNTIME_DIR $run (session dir was ${XDG_RUNTIME_DIR:-none})"
+bye() {
+    [ -n "$own" ] && rm -rf -- "$own"
+    exit "$1"
+}
+
+# Host: first found of mango, niri, Hyprland, sway (or $END4PC_GREET_HOST_COMPOSITOR).
+# The config extension matters: mango and Hyprland pick their parser by it.
+HOST=""; HOSTBIN=""
+for h in ${END4PC_GREET_HOST_COMPOSITOR:-mango niri hyprland sway}; do
+    case $h in
+    mango)    b=$(command -v mango 2>/dev/null) ;;
+    niri)     b=$(command -v niri 2>/dev/null) ;;
+    hyprland) b=$(command -v Hyprland 2>/dev/null) ;;
+    sway)     b=$(command -v sway 2>/dev/null) ;;
+    *)        b="" ;;
+    esac
+    if [ -n "$b" ]; then HOST=$h; HOSTBIN=$b; break; fi
+done
+[ -n "$HOST" ] || text "no mango, niri, Hyprland or sway"
+case $HOST in
+mango)    cfg="$run/host.toml" ;;
+niri)     cfg="$run/host.kdl" ;;
+hyprland) cfg="$run/host.lua" ;;
+sway)     cfg="$run/host.conf" ;;
+esac
+export END4PC_GREET_HOST=$HOST
+say "host $HOST ($HOSTBIN), greeter ${G:-missing}"
+
+fails=$(cat "$ST/fails" 2>/dev/null)
+case $fails in '' | *[!0-9]*) fails=0 ;; esac
+[ "$fails" -ge 2 ] && text "it did not come up $fails times in a row"
+[ -n "$G" ] && [ -x "$G" ] || text "no end4pC-greet binary"
+
+# Generated from the published look; a rejecting host gets the plain config.
+validate() {
+    local out rc
+    case $HOST in
+    mango)    out=$("$HOSTBIN" -p -c "$cfg" 2>&1) ;;
+    niri)     out=$("$HOSTBIN" validate -c "$cfg" 2>&1) ;;
+    hyprland) out=$("$HOSTBIN" --verify-config -c "$cfg" 2>&1) ;;
+    *)        out=$("$HOSTBIN" -C -c "$cfg" 2>&1) ;;  # sway
+    esac
+    rc=$?
+    [ $rc -ne 0 ] && say "$HOST config check failed: $(printf '%s' "$out" | head -n1)"
+    return $rc
+}
+if ! { "$G" host-config "$HOST" >"$cfg" && validate; }; then
+    say "the $HOST rejects the full config, the plain one"
+    { "$G" host-config "$HOST" --plain >"$cfg" && validate; } || text "the $HOST accepts no config"
+fi
+
+# A GPU driver that loads late: up to 10 s for a DRM card to appear.
+i=0
+while ! ls /dev/dri/card* >/dev/null 2>&1 && [ $i -lt 50 ]; do
+    sleep 0.2
+    i=$((i + 1))
+done
+
+# Power off, reboot, greetd stopping: not a failure, the host goes with us.
+stop=0 hp=""
+trap 'stop=1; [ -n "$hp" ] && kill "$hp" 2>/dev/null' TERM INT HUP
+
+try=1
+while :; do
+    rm -f "$status"
+    if [ "$HOST" = mango ]; then hv=$("$HOSTBIN" -v 2>/dev/null | head -n1); else hv=$("$HOSTBIN" --version 2>/dev/null | head -n1); fi
+    say "try $try: $hv, $("$G" --version 2>/dev/null)"
+    t0=$(uptime_s)
+    if [ "$HOST" = mango ]; then
+        "$HOSTBIN" -c "$cfg" -s "$G" <&5 3>&- 4>&- 5<&- &
+    else
+        "$HOSTBIN" -c "$cfg" <&5 3>&- 4>&- 5<&- &
+    fi
+    hp=$!
+    # Exit on the greeter's "session" status, not the host's voluntary quit: greetd
+    # starts the user session only once this script exits, and force-kills a greeter
+    # still around 5 s after start_session. Kill the host ourselves on "session".
+    while [ "$stop" = 0 ]; do
+        st1=""
+        if [ -f "$status" ]; then read -r st1 _ <"$status" 2>/dev/null || st1=""; fi
+        if [ "$st1" = session ]; then kill "$hp" 2>/dev/null; break; fi
+        hpst=""
+        read -r _p _c hpst _r <"/proc/$hp/stat" 2>/dev/null || break
+        [ "$hpst" = Z ] && break
+        sleep 0.05
+    done
+    wait "$hp" 2>/dev/null
+    hrc=$?
+    [ "$stop" = 1 ] && wait "$hp" 2>/dev/null
+    hp=""
+    lived=$(($(uptime_s) - t0))
+    set -- $(cat "$status" 2>/dev/null)
+    st=${1:-} ms=${2:-}
+    if [ "$st" = session ]; then
+        rm -f "$ST/fails"
+        say "a session starts (first frame after ${ms} ms)"
+        bye 0
+    fi
+    if [ "$stop" = 1 ]; then
+        say "stopped (shutdown or greetd)"
+        bye 0
+    fi
+    say "ended without a session: ${st:-never shown} (${ms:-no ms}), $HOST $hrc, after ${lived} s"
+    if [ "$st" != up ] && [ $try -lt 3 ]; then
+        sleep $try
+        try=$((try + 1))
+        continue
+    fi
+    break
+done
+# Shown and closed after a while (greetd restarts us): not a failure; never shown, or gone at once.
+if [ "$st" != up ] || [ "$lived" -lt 20 ]; then
+    fails=$((fails + 1))
+    echo "$fails" >"$ST/fails" 2>/dev/null
+    say "fail $fails in a row (${st:-never shown})"
+    [ "$lived" -lt 5 ] && sleep 3
+fi
+bye 1

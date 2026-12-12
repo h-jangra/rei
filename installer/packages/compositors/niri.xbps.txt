@@ -1,0 +1,5 @@
+# niri: the compositor and what it needs for X11 apps and screen sharing. Installed when you pick niri in the "Compositors" step.
+# Void repositories (xbps).
+niri
+xwayland-satellite
+xdg-desktop-portal-gnome
