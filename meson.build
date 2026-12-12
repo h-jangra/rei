@@ -1,8 +1,8 @@
 # buildtype debugoptimized (-O2 -g): the plain debug build (-O0) made every redraw several times slower
-project('end4pC', ['c', 'cpp'], default_options: ['cpp_std=c++20', 'warning_level=2', 'buildtype=debugoptimized'])
+project('rei', ['c', 'cpp'], default_options: ['cpp_std=c++20', 'warning_level=2', 'buildtype=debugoptimized'])
 
 fs = import('fs')
-add_project_arguments('-DEND4PC_VERSION="' + fs.read('VERSION').strip() + '"', language: ['c', 'cpp'])  # shown by `end4pC --version`; the label of the installed version
+add_project_arguments('-DREI_VERSION="' + fs.read('VERSION').strip() + '"', language: ['c', 'cpp'])  # shown by `rei --version`; the label of the installed version
 cc = meson.get_compiler('c')
 wayland_client = dependency('wayland-client')
 pangocairo = dependency('pangocairo')
@@ -57,17 +57,17 @@ wallpaper_egl_sources = []
 wallpaper_egl_args = []
 if wallpaper_egl_deps[0].found() and wallpaper_egl_deps[1].found() and wallpaper_egl_deps[2].found()
   wallpaper_egl_sources = files('src/wallpaper_egl.cpp')
-  wallpaper_egl_args = ['-DEND4PC_HAVE_WALLPAPER_EGL']
+  wallpaper_egl_args = ['-DREI_HAVE_WALLPAPER_EGL']
 else
   wallpaper_egl_deps = []
 endif
 
-executable('end4pC', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', wallpaper_egl_sources,
-  cpp_args: wallpaper_egl_args + (udev.found() ? ['-DEND4PC_HAVE_UDEV'] : []),
+executable('rei', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', wallpaper_egl_sources,
+  cpp_args: wallpaper_egl_args + (udev.found() ? ['-DREI_HAVE_UDEV'] : []),
   dependencies: [wlproto_dep, common_deps, sdbus, threads, udev] + wallpaper_egl_deps,
   install: true)
 
-executable('end4pC-settings', 'src/settings.cpp',
+executable('rei-settings', 'src/settings.cpp',
   cpp_args: wallpaper_egl_args,
   dependencies: [wlproto_dep, common_deps],
   install: true)
@@ -80,16 +80,16 @@ text_input = [
     command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
 ]
 gio = dependency('gio-2.0')
-executable('end4pC-tools', 'src/tools.cpp', text_input,
+executable('rei-tools', 'src/tools.cpp', text_input,
   dependencies: [wlproto_dep, common_deps, threads, gio],
   install: true)
 
-executable('end4pC-lock', 'src/lock.cpp',
+executable('rei-lock', 'src/lock.cpp',
   dependencies: [wlproto_dep, common_deps, pam, threads],
   install: true)
 
 # Test build: unlocks itself after 16 seconds. Never installed or bound to a key.
-executable('end4pC-lock-debug', 'src/lock.cpp',
+executable('rei-lock-debug', 'src/lock.cpp',
   build_by_default: false,
   cpp_args: ['-DLOCK_DEBUG=16'],
   dependencies: [wlproto_dep, common_deps, pam, threads],
@@ -97,7 +97,7 @@ executable('end4pC-lock-debug', 'src/lock.cpp',
 
 # The greetd login screen (src/greet.cpp): the lock screen's face on layer-shell surfaces of the
 # greet-session's host compositor. Authentication goes to greetd, never to PAM directly, so no pam dep.
-executable('end4pC-greet', 'src/greet.cpp',
+executable('rei-greet', 'src/greet.cpp',
   dependencies: [wlproto_dep, wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, xkb, threads],
   install: true)
 
@@ -154,103 +154,103 @@ test('media', executable('media-test', 'tests/media/test_media.cpp',
 # The separate programs of the shell are optional (meson_options.txt): `apps` says which ones are built.
 apps = get_option('apps')
 
-# Play3r: the music player. ffmpeg decodes, PipeWire plays, TagLib reads the tags (src/player/). It is built only when the three libraries are there:
-# a machine without them gets the rest of the shell (and no Play3r) instead of a failed build.
+# Player: the music player. ffmpeg decodes, PipeWire plays, TagLib reads the tags (src/player/). It is built only when the three libraries are there:
+# a machine without them gets the rest of the shell (and no Player) instead of a failed build.
 pipewire = dependency('libpipewire-0.3', required: false)
 avformat = dependency('libavformat', required: false)
 avcodec = dependency('libavcodec', required: false)
 avutil = dependency('libavutil', required: false)
 swresample = dependency('libswresample', required: false)
 taglib = dependency('taglib', required: false)
-if 'play3r' in apps and pipewire.found() and avformat.found() and avcodec.found() and avutil.found() and swresample.found() and taglib.found()
+if 'player' in apps and pipewire.found() and avformat.found() and avcodec.found() and avutil.found() and swresample.found() and taglib.found()
   player_audio = [pipewire, avformat, avcodec, avutil, swresample, taglib, threads]
 
-  executable('end4pC-play3r', 'src/player/player.cpp', 'src/player/engine.cpp', 'src/player/mpris.cpp',
+  executable('rei-player', 'src/player/player.cpp', 'src/player/engine.cpp', 'src/player/mpris.cpp',
     dependencies: [wlproto_dep, common_deps, sdbus, player_audio],
     install: true)
 
-  # The audio engine of Play3r without a sound card: `meson test -C build` (it plays a file of ~/Music through a fake output and skips without one)
+  # The audio engine of Player without a sound card: `meson test -C build` (it plays a file of ~/Music through a fake output and skips without one)
   test('player_engine', executable('player-engine-test', 'tests/player/test_engine.cpp', 'src/player/engine.cpp', dependencies: player_audio, install: false), timeout: 60)
-  # The editing of the queue of Play3r (moving, removing, favorites): plain C++, no libraries.
+  # The editing of the queue of Player (moving, removing, favorites): plain C++, no libraries.
   test('player_queue', executable('player-queue-test', 'tests/player/test_queue.cpp', install: false))
   test('player_download', executable('player-download-test', 'tests/player/test_download.cpp', install: false))
-elif 'play3r' in apps
-  message('Play3r (the music player) is not built: it needs libpipewire, ffmpeg (libavformat, libavcodec, libswresample) and taglib')
+elif 'player' in apps
+  message('Player (the music player) is not built: it needs libpipewire, ffmpeg (libavformat, libavcodec, libswresample) and taglib')
 endif
 
-if 'fil3s' in apps
-  # Fil3s: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
-  executable('end4pC-fil3s', 'src/files/fil3s.cpp',
+if 'files' in apps
+  # Files: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
+  executable('rei-files', 'src/files/files.cpp',
     dependencies: [wlproto_dep, common_deps, threads, gio],
     install: true)
   test('files-git', executable('files-git-test', 'tests/files/test_git.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 
-  # The file chooser of the system (src/portal_chooser.c): xdg-desktop-portal asks it for the dialogs of other programs and it opens Fil3s in --pick mode.
-  executable('end4pC-portal-filechooser', 'src/portal_chooser.c', dependencies: [sdbus], install: true)
+  # The file chooser of the system (src/portal_chooser.c): xdg-desktop-portal asks it for the dialogs of other programs and it opens Files in --pick mode.
+  executable('rei-portal-filechooser', 'src/portal_chooser.c', dependencies: [sdbus], install: true)
 endif
 
-if 't3xt' in apps
-  # T3xt: the text editor (src/editor/). Its own libraries are only the ones every window of the shell uses; the highlighter and the document are tested alone.
-  executable('end4pC-t3xt', 'src/editor/editor.cpp',
+if 'text' in apps
+  # Text: the text editor (src/editor/). Its own libraries are only the ones every window of the shell uses; the highlighter and the document are tested alone.
+  executable('rei-text', 'src/editor/editor.cpp',
     dependencies: [wlproto_dep, common_deps, threads],
     install: true)
   test('editor', executable('editor-test', 'tests/editor/test_editor.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
-if 'imag3s' in apps
-  # Imag3s: the image viewer with annotations (src/images/). The model of the edits (marks, undo, turn and mirror) is tested alone.
-  executable('end4pC-imag3s', 'src/images/images.cpp',
+if 'images' in apps
+  # Images: the image viewer with annotations (src/images/). The model of the edits (marks, undo, turn and mirror) is tested alone.
+  executable('rei-images', 'src/images/images.cpp',
     dependencies: [wlproto_dep, common_deps, threads, gio],
     install: true)
   test('images', executable('images-test', 'tests/images/test_images.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
-if 'calculat3' in apps
-  # Calculat3: the calculator (src/calc/). The maths (parser, functions, bases, number format) is in engine.h and is tested alone.
-  executable('end4pC-calculat3', 'src/calc/calculat3.cpp',
+if 'calculator' in apps
+  # Calculator: the calculator (src/calc/). The maths (parser, functions, bases, number format) is in engine.h and is tested alone.
+  executable('rei-calculator', 'src/calc/calculator.cpp',
     dependencies: [wlproto_dep, common_deps, threads],
     install: true)
   test('calc', executable('calc-test', 'tests/calc/test_calc.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
-if 'part3d' in apps
-  # Disk Manag3r: the disk manager (src/disks/). `lsblk` is read in a thread of its own; the reading and the rules of what may be written to are tested alone.
-  executable('end4pC-part3d', 'src/disks/part3d.cpp',
+if 'disks' in apps
+  # Disk Manager: the disk manager (src/disks/). `lsblk` is read in a thread of its own; the reading and the rules of what may be written to are tested alone.
+  executable('rei-disks', 'src/disks/disks.cpp',
     dependencies: [wlproto_dep, common_deps, threads],
     install: true)
-  # The program that runs as root to write an image to a drive (started with pkexec by Disk Manag3r); it checks the drive again by itself.
-  executable('end4pC-part3d-write', 'src/disks/bootwrite.cpp', install: true)
+  # The program that runs as root to write an image to a drive (started with pkexec by Disk Manager); it checks the drive again by itself.
+  executable('rei-disks-write', 'src/disks/bootwrite.cpp', install: true)
   test('disks', executable('disks-test', 'tests/disks/test_disks.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
-# View3r: the document viewer (src/pdf/). poppler reads and draws the pages in a thread of its own; where the pages go (zoom, turn, fit) is tested alone.
+# Viewer: the document viewer (src/pdf/). poppler reads and draws the pages in a thread of its own; where the pages go (zoom, turn, fit) is tested alone.
 poppler_glib = dependency('poppler-glib', required: false)
-if 'view3r' in apps and poppler_glib.found()
-  executable('end4pC-view3r', 'src/pdf/view3r.cpp',
+if 'viewer' in apps and poppler_glib.found()
+  executable('rei-viewer', 'src/pdf/viewer.cpp',
     dependencies: [wlproto_dep, common_deps, threads, poppler_glib],
     install: true)
   test('pdf', executable('pdf-test', 'tests/pdf/test_pdf.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
-# Vid3os: the video player (src/video/). libmpv decodes and renders in software into the shared-memory buffers; the controls are drawn over it.
+# Videos: the video player (src/video/). libmpv decodes and renders in software into the shared-memory buffers; the controls are drawn over it.
 mpv_lib = dependency('mpv', required: false)
-if 'vid3os' in apps and mpv_lib.found()
-  executable('end4pC-vid3os', 'src/video/vid3os.cpp',
+if 'videos' in apps and mpv_lib.found()
+  executable('rei-videos', 'src/video/videos.cpp',
     dependencies: [wlproto_dep, common_deps, threads, mpv_lib],
     install: true)
   test('video', executable('video-test', 'tests/video/test_video.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
-if 'softwar3' in apps
-  # Softwar3: the software store (src/software/). It asks flatpak, pacman and (when switched on) the AUR helper; the parsers of what they print are tested alone.
+if 'software' in apps
+  # Software: the software store (src/software/). It asks flatpak, pacman and (when switched on) the AUR helper; the parsers of what they print are tested alone.
   software_jxl = dependency('libjxl', required: false)
   software_args = []
   software_deps = [wlproto_dep, common_deps, threads]
   if software_jxl.found()
-    software_args += ['-DSOFTWAR3_HAVE_JXL']
+    software_args += ['-DSOFTWARE_HAVE_JXL']
     software_deps += [software_jxl]
   endif
-  executable('end4pC-softwar3', 'src/software/softwar3.cpp',
+  executable('rei-software', 'src/software/software.cpp',
     cpp_args: software_args, dependencies: software_deps, install: true)
   test('software', executable('software-test', 'tests/software/test_software.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif

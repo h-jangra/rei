@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-sway_colors_file="$HOME/.config/sway/end4pC-colors"
+sway_colors_file="$HOME/.config/sway/rei-colors"
 colors="$(<"$sway_colors_file")"
 
 export xbg="$(grep -m 1 'set $xbg ' <<< "$colors" | awk '{print $3}')"

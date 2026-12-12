@@ -7,7 +7,7 @@
 // Everything the compositor gets in surface coordinates (layer sizes, margins, input and blur regions, pointer positions) is
 // logical too and is left alone. Only the buffer's pixel count changes.
 //
-// Without the two globals (an older compositor, or END4PC_NO_FRACTIONAL=1) the scale stays 1 and no viewport is made: exactly the
+// Without the two globals (an older compositor, or REI_NO_FRACTIONAL=1) the scale stays 1 and no viewport is made: exactly the
 // old behaviour. Include after wayland-client.h, cairo.h and the two generated protocol headers.
 #pragma once
 
@@ -33,9 +33,9 @@ constexpr uint32_t kBase = 120;
 // anything about it) is already sharp instead of flashing soft once.
 inline uint32_t g_seed = kBase;
 
-// END4PC_NO_FRACTIONAL=1: do not bind the two globals, and draw at scale 1 as before.
+// REI_NO_FRACTIONAL=1: do not bind the two globals, and draw at scale 1 as before.
 inline bool disabled() {
-    static const bool off = [] { const char* e = std::getenv("END4PC_NO_FRACTIONAL"); return e && *e && std::strcmp(e, "0") != 0; }();
+    static const bool off = [] { const char* e = std::getenv("REI_NO_FRACTIONAL"); return e && *e && std::strcmp(e, "0") != 0; }();
     return off;
 }
 

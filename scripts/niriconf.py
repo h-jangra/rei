@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""niri options for the end4pC settings page (Settings -> Niri).
+"""niri options for the rei settings page (Settings -> Niri).
 
   niriconf.py --dump KEY...                 print "KEY=VALUE" for each option (what is set here, or the default)
   niriconf.py --set KEY VALUE [KEY VALUE]   save and apply (niri reloads its config by itself)
@@ -14,11 +14,11 @@
   niriconf.py --ensure-include              make sure ~/.config/niri/config.kdl includes the file (and that it exists)
   niriconf.py --status                      "ok", or "error: ..." for the last change
 
-The script owns ONE file, ~/.config/niri/end4pC-user.kdl, written atomically. Its second line holds the state as JSON, and the KDL
+The script owns ONE file, ~/.config/niri/rei-user.kdl, written atomically. Its second line holds the state as JSON, and the KDL
 under it is made from that, so the file is rewritten on every change: edit things from the settings page, not by hand.
-niri's config.kdl is only touched to add one include line at its end (a copy is kept as config.kdl.end4pC-backup6).
+niri's config.kdl is only touched to add one include line at its end (a copy is kept as config.kdl.rei-backup6).
 Every change is checked with `niri validate`; when niri would refuse it, the file goes back to what it was and the status says why.
-Before its first change a copy of the file is kept in ~/.local/state/end4pC/niri-baseline.
+Before its first change a copy of the file is kept in ~/.local/state/rei/niri-baseline.
 """
 import json
 import os
@@ -31,14 +31,14 @@ import tempfile
 HOME = os.path.expanduser("~")
 NIRI_DIR = os.path.join(HOME, ".config", "niri")
 CONFIG = os.path.join(NIRI_DIR, "config.kdl")
-USER_FILE = os.path.join(NIRI_DIR, "end4pC-user.kdl")
-INCLUDE_LINE = 'include "~/.config/niri/end4pC-user.kdl"'
-STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "end4pC")
+USER_FILE = os.path.join(NIRI_DIR, "rei-user.kdl")
+INCLUDE_LINE = 'include "~/.config/niri/rei-user.kdl"'
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "rei")
 BASELINE = os.path.join(STATE_DIR, "niri-baseline")
 STATUS = os.path.join(STATE_DIR, "niri-status.txt")
-LOOK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "niri", "end4pC-look.kdl")
-HEADER = "// end4pC: made by Settings -> Niri (scripts/niriconf.py). This file is rewritten on every change: edit it from there."
-SHELL_WINDOWS = r"^end4pC-(settings|tools)$"  # draw their own corners: the catch-all rounding leaves them alone
+LOOK_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "niri", "rei-look.kdl")
+HEADER = "// rei: made by Settings -> Niri (scripts/niriconf.py). This file is rewritten on every change: edit it from there."
+SHELL_WINDOWS = r"^rei-(settings|tools)$"  # draw their own corners: the catch-all rounding leaves them alone
 
 # key -> (kind, min, max); the kinds: int (clamped), bool, choice (the allowed values), color (#rrggbb or #rrggbbaa)
 KEYS = {
@@ -48,7 +48,7 @@ KEYS = {
     "ringWidth": ("int", 1, 10),
     "border": ("bool",),
     "borderWidth": ("int", 1, 10),
-    "borderActive": ("color",),    # the palette border colours of Settings (empty: the wallpaper ones of end4pC-colors.kdl)
+    "borderActive": ("color",),    # the palette border colours of Settings (empty: the wallpaper ones of rei-colors.kdl)
     "borderInactive": ("color",),
     "radius": ("int", 0, 40),
     "shadow": ("bool",),
@@ -94,7 +94,7 @@ def set_status(text):
 
 
 def look_defaults():
-    """What the shell's own niri/end4pC-look.kdl gives: the values shown while nothing is set here."""
+    """What the shell's own niri/rei-look.kdl gives: the values shown while nothing is set here."""
     d = {"gaps": 4, "strut": 1, "radius": 22, "ring": 0, "border": 1, "borderWidth": 1, "ringWidth": 4, "shadow": 0, "shadowSoftness": 30,
          "center": "never", "colWidth": 50, "follow": 0, "repeatDelay": 600, "repeatRate": 25, "accel": 0, "anim": "normal"}
     look = read(LOOK_FILE) or ""
@@ -250,7 +250,7 @@ def keep_baseline():
     if old is None:
         open(os.path.join(BASELINE, "absent"), "w").close()
     else:
-        write_atomic(os.path.join(BASELINE, "end4pC-user.kdl"), old)
+        write_atomic(os.path.join(BASELINE, "rei-user.kdl"), old)
 
 
 def touch_config():
@@ -267,12 +267,12 @@ def ensure_include():
     cfg = read(CONFIG)
     if cfg is None:
         return False, "no config.kdl found in ~/.config/niri"
-    if re.search(r'^\s*include\s+"[^"]*end4pC-user\.kdl"', cfg, re.M):
+    if re.search(r'^\s*include\s+"[^"]*rei-user\.kdl"', cfg, re.M):
         return True, ""
-    backup = CONFIG + ".end4pC-backup6"
+    backup = CONFIG + ".rei-backup6"
     if not os.path.exists(backup):
         shutil.copy2(CONFIG, backup)
-    write_atomic(CONFIG, cfg.rstrip("\n") + "\n\n// end4pC: what Settings -> Niri changes (it wins over the files included before it)\n" + INCLUDE_LINE + "\n")
+    write_atomic(CONFIG, cfg.rstrip("\n") + "\n\n// rei: what Settings -> Niri changes (it wins over the files included before it)\n" + INCLUDE_LINE + "\n")
     ok, why = validate()
     if not ok:
         write_atomic(CONFIG, cfg)  # not ours to break: put config.kdl back as it was
@@ -412,7 +412,7 @@ def cmd_windows():
     seen = []
     for w in wins:
         app = w.get("app_id") or ""
-        if app and not app.startswith("end4pC-") and APP_ID.match(app) and app not in seen:
+        if app and not app.startswith("rei-") and APP_ID.match(app) and app not in seen:
             seen.append(app)
     for app in sorted(seen):
         print(app)
@@ -423,7 +423,7 @@ def cmd_restore():
     if not os.path.isdir(BASELINE):
         print("nothing to restore")
         return 0
-    saved = read(os.path.join(BASELINE, "end4pC-user.kdl"))
+    saved = read(os.path.join(BASELINE, "rei-user.kdl"))
     write_atomic(USER_FILE, saved if saved is not None else render({"values": {}, "rules": {}}))
     ok, why = validate()
     if not ok:

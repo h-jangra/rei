@@ -5,7 +5,7 @@ void catcherConfigure(void* d, zwlr_layer_surface_v1* ls, uint32_t serial, uint3
     zwlr_layer_surface_v1_ack_configure(ls, serial);
     if (!app->catSurface || w == 0 || h == 0) return;
     const int stride = static_cast<int>(w) * 4, size = stride * static_cast<int>(h);
-    const int fd = memfd_create("end4pC-catcher", MFD_CLOEXEC);
+    const int fd = memfd_create("rei-catcher", MFD_CLOEXEC);
     if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); return; }
     wl_shm_pool* pool = wl_shm_create_pool(app->shm, fd, size);
     wl_buffer* buffer = wl_shm_pool_create_buffer(pool, 0, w, h, stride, WL_SHM_FORMAT_ARGB8888);
@@ -33,7 +33,7 @@ void syncCatcher(App& app) {
     }
     if (want && !app.catSurface && app.compositor && app.layerShell && app.shm) {
         app.catSurface = wl_compositor_create_surface(app.compositor);
-        app.catLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, app.catSurface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "end4pC-catcher");
+        app.catLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, app.catSurface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "rei-catcher");
         zwlr_layer_surface_v1_set_anchor(app.catLayer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
         zwlr_layer_surface_v1_set_size(app.catLayer, 0, 0);
         zwlr_layer_surface_v1_set_exclusive_zone(app.catLayer, -1);

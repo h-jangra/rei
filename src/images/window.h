@@ -1,11 +1,11 @@
-// What Imag3s does and its Wayland window: opening and loading pictures, the folder, the view, the edit, saving, the keys, the mouse, the loop.
+// What Images does and its Wayland window: opening and loading pictures, the folder, the view, the edit, saving, the keys, the mouse, the loop.
 // Included once by images.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
 void say(const std::string& msg) { g.toast = msg; g.toastAt = Clock::now(); g.dirty = true; }
 
-// The tool, the colour and the thickness of the drawing are kept between runs (~/.local/share/end4pC/imag3s.txt).
-std::string settingsPath() { return dataDir() + "/imag3s.txt"; }
+// The tool, the colour and the thickness of the drawing are kept between runs (~/.local/share/rei/images.txt).
+std::string settingsPath() { return dataDir() + "/images.txt"; }
 void saveSettings() {
     std::error_code ec;
     fs::create_directories(dataDir(), ec);
@@ -132,7 +132,7 @@ void startLoad(const std::string& path) {
 
 void updateTitle() {
     if (!g.toplevel) return;
-    const std::string t = (g.path.empty() ? std::string() : shortName() + " — ") + "Imag3s";
+    const std::string t = (g.path.empty() ? std::string() : shortName() + " — ") + "Images";
     xdg_toplevel_set_title(g.toplevel, t.c_str());
 }
 
@@ -210,7 +210,7 @@ void chooseFile() {
     filter += i18n::tr("Pictures");
     filter += " |";
     for (const std::string& e : g.extensions) filter += " *." + e + " *." + [&] { std::string u = e; for (char& c : u) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); return u; }();
-    startDialogThread({"zenity", "--file-selection", filter, "--title=Imag3s"}, false);
+    startDialogThread({"zenity", "--file-selection", filter, "--title=Images"}, false);
 }
 
 void copyPicture() {
@@ -263,7 +263,7 @@ bool saveTo(const std::string& out, bool overwrite) {
 void saveCopy() { if (g.image) saveTo(copyPathFor(g.path), false); }
 void saveCopyAs() {
     if (!g.image) return;
-    startDialogThread({"zenity", "--file-selection", "--save", "--confirm-overwrite", "--filename=" + copyPathFor(g.path), "--title=Imag3s"}, true);
+    startDialogThread({"zenity", "--file-selection", "--save", "--confirm-overwrite", "--filename=" + copyPathFor(g.path), "--title=Images"}, true);
 }
 
 // ---- switching away from edits ---------------------------------------------------------------------------------------------------------
@@ -609,7 +609,7 @@ Buffer* acquireBuffer(int width, int height, double scale) {
     if (!spare) return nullptr;
     spare->clear();
     auto& frame = spare->frame;
-    if (!hidpi::begin(frame, width, height, scale, "end4pC-imag3s")) return nullptr;
+    if (!hidpi::begin(frame, width, height, scale, "rei-images")) return nullptr;
     wl_shm_pool* pool = wl_shm_create_pool(g.shm, frame.fd, static_cast<int32_t>(frame.size));
     if (pool) {
         spare->buffer = wl_shm_pool_create_buffer(pool, 0, frame.pw, frame.ph, frame.stride, WL_SHM_FORMAT_ARGB8888);
@@ -715,10 +715,10 @@ const wl_registry_listener kRegistryListener = {onGlobal, [](void*, wl_registry*
 
 bool connectWayland() {
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-imag3s: no Wayland display\n"); return false; }
+    if (!g.display) { std::fprintf(stderr, "rei-images: no Wayland display\n"); return false; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
-    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-imag3s: missing Wayland globals\n"); return false; }
+    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "rei-images: missing Wayland globals\n"); return false; }
     wl_display_roundtrip(g.display);
     g.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; });
@@ -726,8 +726,8 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "Imag3s");
-    xdg_toplevel_set_app_id(g.toplevel, "end4pC-imag3s");
+    xdg_toplevel_set_title(g.toplevel, "Images");
+    xdg_toplevel_set_app_id(g.toplevel, "rei-images");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
     return true;

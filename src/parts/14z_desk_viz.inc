@@ -6,7 +6,7 @@ constexpr double kDvBarFill = 0.62, kDvGradientGain = 1.8, kDvAttack = 0.55, kDv
 
 std::string deskVizFile() {
     const char* home = std::getenv("HOME");
-    return std::string(home ? home : "") + "/.local/state/end4pC/visualizer.txt";
+    return std::string(home ? home : "") + "/.local/state/rei/visualizer.txt";
 }
 void deskVizSave(const App& app, bool on) {
     std::error_code ec;
@@ -53,7 +53,7 @@ bool allocDeskVizBuffers(App& app) {
     freeDeskVizBuffers(V);
     const int stride = PW * 4;
     const size_t one = static_cast<size_t>(stride) * PH;
-    const int fd = memfd_create("end4pC-deskviz", MFD_CLOEXEC);
+    const int fd = memfd_create("rei-deskviz", MFD_CLOEXEC);
     if (fd < 0 || ftruncate(fd, one * 2) < 0) { if (fd >= 0) close(fd); return false; }
     void* data = mmap(nullptr, one * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (data == MAP_FAILED) { close(fd); return false; }
@@ -508,7 +508,7 @@ void deskVizOpen(App& app) {
     V.covered = false;
     V.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, V.scale, V.surface, [&app] { deskVizDraw(app); });
-    V.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, V.surface, V.output, ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "end4pC-desk-viz");
+    V.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, V.surface, V.output, ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "rei-desk-viz");
     zwlr_layer_surface_v1_set_exclusive_zone(V.layer, 0);
     zwlr_layer_surface_v1_set_keyboard_interactivity(V.layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
     zwlr_layer_surface_v1_add_listener(V.layer, &kDeskVizListener, &app);

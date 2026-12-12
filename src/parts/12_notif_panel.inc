@@ -61,7 +61,7 @@ void drawNotifPanel(App& app) {
     if (P.rendering.defer([&app] { drawNotifPanel(app); })) return;
     const int W = kPanelSurfW, H = kPanelSurfH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "end4pC-notif-panel")) return;
+    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "rei-notif-panel")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
     popGroupBegin(cr);
 
@@ -392,7 +392,7 @@ void openNotifPanel(App& app, Bar* bar = nullptr) {
     P.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, P.scale, P.surface, [&app] { drawNotifPanel(app); });
     P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, placement.bar ? placement.bar->output : nullptr,
-                                                    ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-notif-panel");
+                                                    ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-notif-panel");
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP,
                        kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, kR = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
     zwlr_layer_surface_v1_set_anchor(P.layer, (P.anchoredBottom ? kB : kT) | (right ? kR : kL));
@@ -452,7 +452,7 @@ std::chrono::steady_clock::time_point notifPanelWake(const App& app) {
 
 void alarmStop();  // (14u_timers.inc)
 void deleteNotif(App& app, uint32_t id) {
-    if (const Notif* n = findNotif(app, id); n && n->desktopEntry == "end4pC-alarm") alarmStop();  // (closing the notification of an alarm silences it)
+    if (const Notif* n = findNotif(app, id); n && n->desktopEntry == "rei-alarm") alarmStop();  // (closing the notification of an alarm silences it)
     dismissNotif(app, id, 2);
     for (auto it = app.notifs.begin(); it != app.notifs.end(); ++it)
         if (it->id == id) {

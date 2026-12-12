@@ -197,7 +197,7 @@ void drawTrayMenu(App& app) {
     TrayMenu& T = app.tmenu;
     if (!T.open() || !T.configured) return;
     PopupFrame frame;
-    if (!popupFrameBegin(app, frame, "end4pC-tray-menu", T.cardW, T.cardH, kTmRadius, T.scale)) return;
+    if (!popupFrameBegin(app, frame, "rei-tray-menu", T.cardW, T.cardH, kTmRadius, T.scale)) return;
     cairo_t* cr = frame.cr;
 
     PangoLayout* layout = pango_cairo_create_layout(cr);
@@ -329,7 +329,7 @@ void openTrayMenu(App& app, int idx) {
     sd_bus_error err = SD_BUS_ERROR_NULL;
     sd_bus_message* rep = nullptr;
     if (sd_bus_call_method(app.bus, t.bus.c_str(), t.menu.c_str(), "com.canonical.dbusmenu", "GetLayout", &err, &rep, "iias", 0, -1, 0) < 0) {
-        std::fprintf(stderr, "end4pC: tray menu of %s: GetLayout failed: %s\n", t.bus.c_str(), err.message ? err.message : "?");
+        std::fprintf(stderr, "rei: tray menu of %s: GetLayout failed: %s\n", t.bus.c_str(), err.message ? err.message : "?");
         sd_bus_error_free(&err);
         return;
     }
@@ -346,7 +346,7 @@ void openTrayMenu(App& app, int idx) {
         nodes.push_back(sep);
         nodes.push_back(pin);
     }
-    if (!ok || nodes.size() < 2) { std::fprintf(stderr, "end4pC: tray menu of %s: unreadable layout (%zu nodes)\n", t.bus.c_str(), nodes.size()); return; }
+    if (!ok || nodes.size() < 2) { std::fprintf(stderr, "rei: tray menu of %s: unreadable layout (%zu nodes)\n", t.bus.c_str(), nodes.size()); return; }
 
     closeControlCenter(app); closePowerMenu(app); closeSelector(app); closeLauncher(app); closeNotifPanel(app); closeMediaPanel(app); closeClockPanel(app); closeAudioMenu(app); closeBtMenu(app);
     closeTrayMenu(app);
@@ -361,7 +361,7 @@ void openTrayMenu(App& app, int idx) {
 
     T.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, T.scale, T.surface, [&app] { drawTrayMenu(app); });
-    T.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, T.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-tray-menu");
+    T.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, T.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-tray-menu");
     placePopupBeside(app, T.layer, app.pointerX, app.pointerY, T.cardW, T.cardH, mainBar(app));
     zwlr_layer_surface_v1_set_exclusive_zone(T.layer, -1);
     zwlr_layer_surface_v1_set_keyboard_interactivity(T.layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
@@ -466,7 +466,7 @@ double dmTargetWidth(double inner, int index, int focus) {
 std::map<std::string, std::array<Color, 3>> dmSchemeColors() {
     std::map<std::string, std::array<Color, 3>> out;
     const char* x = std::getenv("XDG_CACHE_HOME");
-    std::ifstream f((x && *x ? std::string(x) : homeDir() + "/.cache") + "/end4pC/schemes.txt");
+    std::ifstream f((x && *x ? std::string(x) : homeDir() + "/.cache") + "/rei/schemes.txt");
     std::string line;
     std::getline(f, line);
     while (std::getline(f, line)) {
@@ -521,7 +521,7 @@ void drawDesktopMenu(App& app) {
     dmStepSprings();
     const int W = D.surfW, H = D.surfH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&D.rendering, app.cfg.renderOptimizations, app.shm, W, H, D.scale.factor(), "end4pC-desktop-menu")) return;
+    if (!frame.begin(&D.rendering, app.cfg.renderOptimizations, app.shm, W, H, D.scale.factor(), "rei-desktop-menu")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
     const bool grown = D.anim.phase != kPopOpen;
     const double rev = std::max(0.0, D.anim.reveal);
@@ -783,7 +783,7 @@ void drawDesktopMenu(App& app) {
             static time_t stamp = -1;
             struct stat st {};
             const char* xc = std::getenv("XDG_CACHE_HOME");
-            const std::string file = (xc && *xc ? std::string(xc) : homeDir() + "/.cache") + "/end4pC/schemes.txt";
+            const std::string file = (xc && *xc ? std::string(xc) : homeDir() + "/.cache") + "/rei/schemes.txt";
             const time_t m = stat(file.c_str(), &st) == 0 ? st.st_mtime : 0;
             if (m != stamp) { stamp = m; colors = dmSchemeColors(); }
             const double tileW = (wIn - 4 * 6) / 5.0;
@@ -1034,7 +1034,7 @@ void openDesktopMenu(App& app, Bar* bar) {
     D.oy = std::clamp(app.pointerY - surfaceTop, D.card.y, D.card.y + kDmCardH);
     D.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, D.scale, D.surface, [&app] { drawDesktopMenu(app); });
-    D.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, D.surface, bar->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-desktop-menu");
+    D.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, D.surface, bar->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-desktop-menu");
     constexpr uint32_t kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
     zwlr_layer_surface_v1_set_anchor(D.layer, kT | kL);
     zwlr_layer_surface_v1_set_margin(D.layer, static_cast<int>(surfaceTop), 0, 0, static_cast<int>(surfaceLeft));

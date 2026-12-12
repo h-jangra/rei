@@ -1,4 +1,4 @@
-// Task manager: the window `end4pC-tools tasks` (a window of its own, not a tab of Tools). The programs of the user grouped by app, with CPU,
+// Task manager: the window `rei-tools tasks` (a window of its own, not a tab of Tools). The programs of the user grouped by app, with CPU,
 // memory and disk of each, live graphs of the machine, and End task / Force kill. Everything comes from /proc: no helper and no root.
 // Included by src/tools.cpp (inside its anonymous namespace).
 
@@ -431,7 +431,7 @@ struct TasksPage : ToolPage, TkProcessSample {
             askCount = selPid == 0 ? static_cast<int>(a.procs.size()) : 1;
             askName = a.name;
             if (selPid != 0) for (const TkProc& p : a.procs) if (p.pid == selPid) askName = p.comm + "  " + std::to_string(p.pid);
-            static const char* critical[] = {"Hyprland", "end4pC", "end4pC-tools", "systemd", "dbus-daemon", "dbus-broker", "pipewire", "wireplumber", "sway", "niri", "Xwayland"};
+            static const char* critical[] = {"Hyprland", "rei", "rei-tools", "systemd", "dbus-daemon", "dbus-broker", "pipewire", "wireplumber", "sway", "niri", "Xwayland"};
             askCritical = false;
             const std::string prog = tkBase(a.key);
             for (const char* c : critical) if (prog == c) askCritical = true;

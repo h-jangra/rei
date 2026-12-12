@@ -1,4 +1,4 @@
-// The disk reading of Disk Manag3r: what `lsblk` prints becomes the disks, their partitions and the bar, and the rules of what may be written to.
+// The disk reading of Disk Manager: what `lsblk` prints becomes the disks, their partitions and the bar, and the rules of what may be written to.
 #include <cstdio>
 #include <cstdlib>
 
@@ -23,7 +23,7 @@ static const char* kSample =
 
 // A plain file of `size` bytes standing for an image or a drive: pattern bytes, with the ISO 9660 mark and the partition mark when asked.
 static int makeFile(uint64_t size, bool iso, bool hybrid, unsigned char seed = 7) {
-    char name[] = "/tmp/part3d-test-XXXXXX";
+    char name[] = "/tmp/disks-test-XXXXXX";
     const int fd = mkstemp(name);
     unlink(name);
     std::vector<unsigned char> data(size);

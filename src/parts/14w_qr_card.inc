@@ -40,7 +40,7 @@ void drawQrCard(App& app) {
     const QrGeom G = qrGeom();
     const int W = static_cast<int>(kQrW), H = static_cast<int>(std::ceil(kQrH));
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, S.scale.factor(), "end4pC-qr")) return;
+    if (!hidpi::begin(hf, W, H, S.scale.factor(), "rei-qr")) return;
     cairo_surface_t* surf = hf.surface;
     cairo_t* cr = mkcr(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -131,7 +131,7 @@ void openQrCard(App& app, const std::string& text) {
     closeQrCard(app);
     std::filesystem::create_directories(capCacheDir());
     const std::string file = capCacheDir() + "/qr-card.png";
-    if (!qrWrite(file, text, 1, 0)) { runDetached({"notify-send", "-a", "end4pC", "QR code", "qrencode is not installed or the text is too long"}); return; }
+    if (!qrWrite(file, text, 1, 0)) { runDetached({"notify-send", "-a", "rei", "QR code", "qrencode is not installed or the text is too long"}); return; }
     S.image = cairo_image_surface_create_from_png(file.c_str());
     if (cairo_surface_status(S.image) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(S.image); S.image = nullptr; return; }
     S.modules = cairo_image_surface_get_width(S.image);
@@ -141,7 +141,7 @@ void openQrCard(App& app, const std::string& text) {
     const Bar* bar = mainBar(app);
     S.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, S.scale, S.surface, [&app] { drawQrCard(app); });
-    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-qr");
+    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-qr");
     zwlr_layer_surface_v1_set_anchor(S.layer, 0);  // (no anchor: centred on the screen)
     zwlr_layer_surface_v1_set_size(S.layer, static_cast<uint32_t>(kQrW), static_cast<uint32_t>(std::ceil(kQrH)));
     zwlr_layer_surface_v1_set_exclusive_zone(S.layer, -1);
@@ -170,13 +170,13 @@ void qrButton(App& app, uint32_t button, bool pressed) {
     if (hit == 1) {
         const std::string big = capCacheDir() + "/qr-copy.png";
         if (qrWrite(big, text, 10, 4)) {
-            runDetached({"sh", "-c", "wl-copy -t image/png < \"$1\"; rm -f \"$1\"; notify-send -a end4pC 'QR code' 'Image copied'", "sh", big.c_str()});
+            runDetached({"sh", "-c", "wl-copy -t image/png < \"$1\"; rm -f \"$1\"; notify-send -a rei 'QR code' 'Image copied'", "sh", big.c_str()});
         }
     } else {
         const std::string dir = homeDir() + "/Pictures";
         std::filesystem::create_directories(dir);
         const std::string out = dir + "/qr-" + std::to_string(std::time(nullptr)) + ".png";
-        if (qrWrite(out, text, 10, 4)) runDetached({"notify-send", "-a", "end4pC", "QR code", ("Saved to " + out).c_str()});
+        if (qrWrite(out, text, 10, 4)) runDetached({"notify-send", "-a", "rei", "QR code", ("Saved to " + out).c_str()});
     }
     closeQrCard(app);
 }

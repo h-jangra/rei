@@ -8,8 +8,8 @@
 #   video_wallpaper.sh covered        print 1 when every screen has a fullscreen window, else 0
 # The shell keeps drawing its own wallpaper (the still) underneath; mpvpaper covers it.
 set -u
-state="${XDG_STATE_HOME:-$HOME/.local/state}/end4pC"
-cache="${XDG_CACHE_HOME:-$HOME/.cache}/end4pC/video-stills"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/rei"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/rei/video-stills"
 remembered="$state/video-wallpaper.txt"
 # No sound, loops, the picture fills the screen. load-scripts=no keeps the user's mpv scripts out of it.
 opts="no-audio loop hwdec=auto panscan=1.0 load-scripts=no"

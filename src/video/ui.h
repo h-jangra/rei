@@ -1,4 +1,4 @@
-// What Vid3os draws: the video, and the controls over it. Included once by vid3os.cpp, inside its anonymous namespace.
+// What Videos draws: the video, and the controls over it. Included once by videos.cpp, inside its anonymous namespace.
 #pragma once
 
 bool hot(const Rect& r, int id) {
@@ -78,8 +78,8 @@ void drawControls(cairo_t* cr, int W, int H, bool overVideo) {
     cairo_fill(cr);
     icon(cr, "play-stream", x + 10, y + 10, 24, color("on_primary_container"));
     x += 44 + 10;
-    const double nameW = textWidth("Vid3os", 20, true);
-    text(cr, "Vid3os", x, y + (44 - textHeight("Vid3os", 20, true)) / 2, 20, true, ink);
+    const double nameW = textWidth("Videos", 20, true);
+    text(cr, "Videos", x, y + (44 - textHeight("Videos", 20, true)) / 2, 20, true, ink);
     x += nameW + 18;
     double rx = W - kPad - 44;
     flatButton(cr, {rx, y, 44, 44}, BtnClose, "close-circle", ink);

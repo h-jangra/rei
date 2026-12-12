@@ -6,12 +6,12 @@
   templates.py --all      writes all of them (a dots installer can call this once the palette exists)
   templates.py --manifest prints, as JSON, every template: its config switch, the files it writes and what else it touches
 
-The folders follow XDG_* (and each file can be moved with END4PC_KITTY_THEME, END4PC_KITTY_CONF, END4PC_FOOT_THEMES, END4PC_FOOT_CONF,
-END4PC_GTK3_CSS, END4PC_GTK4_CSS, END4PC_KDE_SCHEME_DIR), so an installer can point every template where its own layout wants it.
+The folders follow XDG_* (and each file can be moved with REI_KITTY_THEME, REI_KITTY_CONF, REI_FOOT_THEMES, REI_FOOT_CONF,
+REI_GTK3_CSS, REI_GTK4_CSS, REI_KDE_SCHEME_DIR), so an installer can point every template where its own layout wants it.
 
 Each template is one function in TEMPLATES, switched on by a `template<Name>` key of config.json. To add one: write the function, add it to
 TEMPLATES, and add its switch to the Templates chip of the Settings (src/settings.cpp). The palette comes from the colors.json the shell
-generates (~/.local/state/end4pC/generated/colors.json), so every template follows the wallpaper, the mode and the themes.
+generates (~/.local/state/rei/generated/colors.json), so every template follows the wallpaper, the mode and the themes.
 """
 import json
 import math
@@ -130,8 +130,8 @@ def status_colors(p, dark):
 
 # Where the original end4-pC (Quickshell) setup keeps the kitty colours, and where its kitty.conf includes them from: the same file,
 # so a machine that already has that setup keeps working, and a new one gets the folder and the include line.
-KITTY_THEME = os.environ.get("END4PC_KITTY_THEME") or STATE + "/quickshell/user/generated/terminal/kitty-theme.conf"
-KITTY_CONF = os.environ.get("END4PC_KITTY_CONF") or CONFIG + "/kitty/kitty.conf"
+KITTY_THEME = os.environ.get("REI_KITTY_THEME") or STATE + "/quickshell/user/generated/terminal/kitty-theme.conf"
+KITTY_CONF = os.environ.get("REI_KITTY_CONF") or CONFIG + "/kitty/kitty.conf"
 KITTY_SEQUENCES = os.path.join(os.path.dirname(KITTY_THEME), "sequences.txt")  # the colours as escape sequences: the original setup's fish config prints this file at every shell start
 KITTY_INCLUDE = "include ~/.local/state/quickshell/user/generated/terminal/kitty-theme.conf"
 
@@ -195,7 +195,7 @@ def apply_kitty(p, dark, theme=""):
         pass
     if "kitty-theme.conf" not in text:
         with open(KITTY_CONF, "a", encoding="utf-8") as f:
-            f.write(("\n" if text and not text.endswith("\n") else "") + "\n# Colours of the shell (end4pC > Settings > Appearance > Templates)\n" + KITTY_INCLUDE + "\n")
+            f.write(("\n" if text and not text.endswith("\n") else "") + "\n# Colours of the shell (rei > Settings > Appearance > Templates)\n" + KITTY_INCLUDE + "\n")
     # running kitties take the colours at once: through remote control when it is on, else the signal that makes them read their config
     try:
         pids = subprocess.run(["pgrep", "-x", "kitty"], capture_output=True, text=True).stdout.split()
@@ -223,11 +223,11 @@ def shutil_which(name):
 # foot reads its theme from an include= line in foot.ini ([main]), and it ships its own themes — so the template writes no theme
 # file of its own: it points foot.ini's include= line at the shipped theme that matches the shell's theme (the ids of schemes/
 # mapped to foot's file names, with the dark/light file where foot splits them). A theme foot has no file for (Everforest, your
-# own schemes in ~/.local/share/end4pC/themes) leaves foot.ini alone, as does a wallpaper palette with no named theme. The file
-# you had is kept once as foot.ini.end4pC-backup. Open foot windows get the new theme's colours at once through OSC sequences read
+# own schemes in ~/.local/share/rei/themes) leaves foot.ini alone, as does a wallpaper palette with no named theme. The file
+# you had is kept once as foot.ini.rei-backup. Open foot windows get the new theme's colours at once through OSC sequences read
 # from that theme file, and SIGUSR1/SIGUSR2 switches them to the section of the current mode.
-FOOT_THEMES = os.environ.get("END4PC_FOOT_THEMES") or "/usr/share/foot/themes"
-FOOT_CONF = os.environ.get("END4PC_FOOT_CONF") or CONFIG + "/foot/foot.ini"
+FOOT_THEMES = os.environ.get("REI_FOOT_THEMES") or "/usr/share/foot/themes"
+FOOT_CONF = os.environ.get("REI_FOOT_CONF") or CONFIG + "/foot/foot.ini"
 
 # shell theme id -> (dark, light) file names in FOOT_THEMES; "" for a mode foot ships no (light) section for — pointing foot at the
 # dark-only file in light mode would leave it dark, so those modes leave foot.ini alone like an unmapped theme
@@ -304,8 +304,8 @@ def apply_foot(p, dark, theme=""):
                 new.insert(main + 1, include)
             changed = True
         if changed:
-            if text and not os.path.exists(FOOT_CONF + ".end4pC-backup"):
-                with open(FOOT_CONF + ".end4pC-backup", "w", encoding="utf-8") as f:
+            if text and not os.path.exists(FOOT_CONF + ".rei-backup"):
+                with open(FOOT_CONF + ".rei-backup", "w", encoding="utf-8") as f:
                     f.write(text)
             with open(FOOT_CONF, "w", encoding="utf-8") as f:
                 f.write("\n".join(new) + ("\n" if text.endswith("\n") or not text else ""))
@@ -344,19 +344,19 @@ def apply_foot(p, dark, theme=""):
 
 # ---------------------------------------------------------------- shared by gtk and kde
 
-MARK = "Generated by end4pC"  # a file with this line is ours: anything else is backed up once before it is replaced
+MARK = "Generated by rei"  # a file with this line is ours: anything else is backed up once before it is replaced
 
 
 def write_ours(path, text, comment):
-    """Writes `text` to `path`; a file that was not made by this script is first copied to <path>.end4pC-backup (only once)."""
+    """Writes `text` to `path`; a file that was not made by this script is first copied to <path>.rei-backup (only once)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     try:
         with open(path, encoding="utf-8") as f:
             old = f.read()
     except OSError:
         old = None
-    if old is not None and MARK not in old and not os.path.exists(path + ".end4pC-backup"):
-        with open(path + ".end4pC-backup", "w", encoding="utf-8") as f:
+    if old is not None and MARK not in old and not os.path.exists(path + ".rei-backup"):
+        with open(path + ".rei-backup", "w", encoding="utf-8") as f:
             f.write(old)
     with open(path, "w", encoding="utf-8") as f:
         f.write(comment.replace("%s", MARK) + text)
@@ -364,8 +364,8 @@ def write_ours(path, text, comment):
 
 # ---------------------------------------------------------------- gtk
 
-GTK3_CSS = os.environ.get("END4PC_GTK3_CSS") or CONFIG + "/gtk-3.0/gtk.css"
-GTK4_CSS = os.environ.get("END4PC_GTK4_CSS") or CONFIG + "/gtk-4.0/gtk.css"
+GTK3_CSS = os.environ.get("REI_GTK3_CSS") or CONFIG + "/gtk-3.0/gtk.css"
+GTK4_CSS = os.environ.get("REI_GTK4_CSS") or CONFIG + "/gtk-4.0/gtk.css"
 
 
 def apply_gtk(p, dark, theme=""):
@@ -399,8 +399,8 @@ def apply_gtk(p, dark, theme=""):
 
 # ---------------------------------------------------------------- kde
 
-KDE_SCHEME_DIR = os.environ.get("END4PC_KDE_SCHEME_DIR") or DATA + "/color-schemes"
-KDE_NAME = "End4pC"  # (the scheme alternates between End4pC and End4pC2: Plasma does nothing when the scheme that is asked for is the one in use)
+KDE_SCHEME_DIR = os.environ.get("REI_KDE_SCHEME_DIR") or DATA + "/color-schemes"
+KDE_NAME = "Rei"  # (the scheme alternates between Rei and Rei2: Plasma does nothing when the scheme that is asked for is the one in use)
 
 
 def kde_current():
@@ -443,7 +443,7 @@ def apply_kde(p, dark, theme=""):
     text += section("Colors:View", p["background"], p["surface_container_low"])
     text += section("Colors:Window", p["surface_container"], p["surface_container_high"])
     name = KDE_NAME + "2" if kde_current() == KDE_NAME else KDE_NAME  # the one that is not in use now: applying it makes every app follow
-    text += "[General]\nColorScheme=%s\nName=End4pC %s%s\nshadeSortColumn=true\n\n[KDE]\ncontrast=4\n\n" % (name, "dark" if dark else "light", " 2" if name != KDE_NAME else "")
+    text += "[General]\nColorScheme=%s\nName=Rei %s%s\nshadeSortColumn=true\n\n[KDE]\ncontrast=4\n\n" % (name, "dark" if dark else "light", " 2" if name != KDE_NAME else "")
     text += "[WM]\nactiveBackground=%s\nactiveBlend=%s\nactiveForeground=%s\ninactiveBackground=%s\ninactiveBlend=%s\ninactiveForeground=%s\n" % (
         argb(p["surface_container"]), triple(p["on_surface"]), p["on_surface"], argb(p["surface_container_low"]), triple(p["on_surface_variant"]), p["on_surface_variant"])
     path = KDE_SCHEME_DIR + "/" + name + ".colors"
@@ -451,7 +451,7 @@ def apply_kde(p, dark, theme=""):
     with open(path, "w", encoding="utf-8") as f:  # (the name is ours: a file with this name is always ours, nothing to back up)
         f.write(text)
     # take it: Plasma reads the scheme by its name; applying it again makes the running apps follow the new colours
-    if shutil_which("plasma-apply-colorscheme") and not os.environ.get("END4PC_NO_APPLY"):
+    if shutil_which("plasma-apply-colorscheme") and not os.environ.get("REI_NO_APPLY"):
         subprocess.run(["plasma-apply-colorscheme", name], capture_output=True)
 
 
@@ -459,8 +459,8 @@ def apply_kde(p, dark, theme=""):
 # What each template is, for Settings and for an installer: id -> (config switch, what it writes, what else it touches).
 MANIFEST = {
     "kitty": {"switch": "templateKitty", "writes": [KITTY_THEME, KITTY_SEQUENCES], "touches": [KITTY_CONF + " (one include line, if missing)", "running kitty windows"]},
-    "foot": {"switch": "templateFoot", "writes": [FOOT_CONF], "touches": ["its include= line pointed at foot's shipped theme for the shell's theme (in " + FOOT_THEMES + "; the old file kept once as .end4pC-backup)", "running foot windows"]},
-    "gtk": {"switch": "templateGtk", "writes": [GTK3_CSS, GTK4_CSS], "touches": ["the old file, copied once to <file>.end4pC-backup"]},
+    "foot": {"switch": "templateFoot", "writes": [FOOT_CONF], "touches": ["its include= line pointed at foot's shipped theme for the shell's theme (in " + FOOT_THEMES + "; the old file kept once as .rei-backup)", "running foot windows"]},
+    "gtk": {"switch": "templateGtk", "writes": [GTK3_CSS, GTK4_CSS], "touches": ["the old file, copied once to <file>.rei-backup"]},
     "kde": {"switch": "templateKde", "writes": [KDE_SCHEME_DIR + "/" + KDE_NAME + ".colors", KDE_SCHEME_DIR + "/" + KDE_NAME + "2.colors (they alternate)"], "touches": ["plasma-apply-colorscheme " + KDE_NAME + " / " + KDE_NAME + "2"]},
 }
 TEMPLATES = {"kitty": apply_kitty, "foot": apply_foot, "gtk": apply_gtk, "kde": apply_kde}
@@ -472,8 +472,8 @@ def main():
     if args == ["--manifest"]:
         print(json.dumps(MANIFEST, indent=2))
         return 0
-    cfg = read_json(DATA + "/end4pC/config.json")
-    palette = read_json(STATE + "/end4pC/generated/colors.json")
+    cfg = read_json(DATA + "/rei/config.json")
+    palette = read_json(STATE + "/rei/generated/colors.json")
     if "primary" not in palette:
         return 1
     dark = cfg.get("colorMode", "dark") != "light"

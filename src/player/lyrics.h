@@ -1,4 +1,4 @@
-// The look of the lyrics tab of Play3r: eight styles (the user picks one with the button of the tab, the choice is kept between runs).
+// The look of the lyrics tab of Player: eight styles (the user picks one with the button of the tab, the choice is kept between runs).
 // Included once by ui.h, inside the anonymous namespace of player.cpp.
 #pragma once
 #include <array>

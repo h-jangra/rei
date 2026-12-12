@@ -139,7 +139,7 @@ void capPickWindow(App& app, int index) {
     const auto& window = c.windows[index];
     if (window.id.empty()) { capWindowFailed(app, window); return; }
     int ready[2];
-    const int image = memfd_create("end4pC-window-shot", MFD_CLOEXEC);
+    const int image = memfd_create("rei-window-shot", MFD_CLOEXEC);
     if (image < 0) { capWindowFailed(app, window); return; }
     if (pipe2(ready, O_CLOEXEC | O_NONBLOCK) < 0) {
         close(image);

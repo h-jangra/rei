@@ -26,7 +26,7 @@ exec {
     $sway/title-glyphs
 
     # The shell: bar, launcher, notifications, widgets, wallpaper, dock, polkit, OSD... (under its watchdog, which restarts it after a crash)
-    env QT_QPA_PLATFORM='wayland;xcb' QT_QPA_PLATFORMTHEME=kde XDG_MENU_PREFIX=plasma- ELECTRON_OZONE_PLATFORM_HINT=auto $HOME/.config/end4pC/scripts/watchdog.sh
+    env QT_QPA_PLATFORM='wayland;xcb' QT_QPA_PLATFORMTHEME=kde XDG_MENU_PREFIX=plasma- ELECTRON_OZONE_PLATFORM_HINT=auto $HOME/.config/rei/scripts/watchdog.sh
 }
 
 # vim:set ft=conf:

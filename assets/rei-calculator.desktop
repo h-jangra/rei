@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+GenericName=Calculator
+Comment=A calculator with scientific, programming and unit modes
+# @DIR@ is the folder of the shell (~/.config/rei); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
+Exec=rei-calculator
+Icon=@DIR@/assets/calculator.svg
+Terminal=false
+Categories=Utility;Calculator;
+StartupWMClass=rei-calculator
+Keywords=calculator;calculate;math;scientific;convert;

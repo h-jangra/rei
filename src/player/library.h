@@ -1,4 +1,4 @@
-// The queue, the lyrics and the settings of Play3r. Included once by player.cpp, inside its anonymous namespace (after draw.h).
+// The queue, the lyrics and the settings of Player. Included once by player.cpp, inside its anonymous namespace (after draw.h).
 #pragma once
 
 struct LyricWord { double from = 0, to = 0; int bytes = 0; };  // a word (or syllable) of a line: when it starts and ends, and how many bytes of the text it is
@@ -131,7 +131,7 @@ struct Saved {
     std::string downloadDir;  // where the Downloader tab saves (empty: ~/Music)
     int downloadFormat = 0, downloadQuality = 1;  // MP3, and 192 kbps
 };
-std::string savedPath() { return dataDir() + "/play3r.txt"; }
+std::string savedPath() { return dataDir() + "/player.txt"; }
 Saved loadSaved() {
     Saved s;
     std::istringstream in(readFile(savedPath()));
@@ -163,11 +163,11 @@ void saveSaved(const Saved& s) {
 std::string artFile(const std::string& path, const player::TrackInfo& info, uint64_t serial) {
     namespace fs = std::filesystem;
     std::error_code ec;
-    if (serial >= 3) for (const char* ext : {".jpg", ".png"}) fs::remove(cacheDir() + "/play3r/cover-" + std::to_string(serial - 3) + ext, ec);
+    if (serial >= 3) for (const char* ext : {".jpg", ".png"}) fs::remove(cacheDir() + "/player/cover-" + std::to_string(serial - 3) + ext, ec);
     if (!info.cover.empty()) {
-        fs::create_directories(cacheDir() + "/play3r", ec);
+        fs::create_directories(cacheDir() + "/player", ec);
         const bool png = info.cover.size() > 4 && info.cover[1] == 'P' && info.cover[2] == 'N';
-        const std::string file = cacheDir() + "/play3r/cover-" + std::to_string(serial) + (png ? ".png" : ".jpg");
+        const std::string file = cacheDir() + "/player/cover-" + std::to_string(serial) + (png ? ".png" : ".jpg");
         std::ofstream out(file, std::ios::binary);
         out.write(reinterpret_cast<const char*>(info.cover.data()), static_cast<std::streamsize>(info.cover.size()));
         return out ? "file://" + file : "";
@@ -313,12 +313,12 @@ struct Scanner {
     }
 } g_scanner;
 
-// ---- the playlists: M3U files in ~/.local/share/end4pC/play3r/playlists ----------------------------------------------------------------------
+// ---- the playlists: M3U files in ~/.local/share/rei/player/playlists ----------------------------------------------------------------------
 struct PlaylistInfo {
     std::string name, path;
     int count = 0;
 };
-std::string playlistsDir() { return dataDir() + "/play3r/playlists"; }
+std::string playlistsDir() { return dataDir() + "/player/playlists"; }
 std::string cleanPlaylistName(std::string name) {
     std::string out;
     for (const unsigned char c : name) if (c >= 0x20 && c != '/' && c != '\\' && c != 0x7f) out += static_cast<char>(c);
@@ -365,4 +365,4 @@ std::vector<PlaylistInfo> listPlaylists() {
     std::sort(out.begin(), out.end(), [](const PlaylistInfo& a, const PlaylistInfo& b) { return strcasecmp(a.name.c_str(), b.name.c_str()) < 0; });
     return out;
 }
-std::string lastQueuePath() { return dataDir() + "/play3r/queue.m3u"; }
+std::string lastQueuePath() { return dataDir() + "/player/queue.m3u"; }

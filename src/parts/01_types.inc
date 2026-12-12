@@ -114,7 +114,7 @@ struct Bar {
     std::vector<GroupSpan> groups;  // the cells behind the widgets (cfg.groupStyle)
     std::vector<bool> vizMirror;
     std::shared_ptr<WpJob> wpJob;
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef REI_HAVE_WALLPAPER_EGL
     std::unique_ptr<wallpaper::EglTransition> wpTransition;
 #endif
     cairo_surface_t* animFrom = nullptr;
@@ -322,7 +322,7 @@ struct Config {
     int unlockKeyring = 1;
     int lockPlayer = 1;  // the lock screen shows what is playing, with its controls
     std::string lockScreens;
-    int lockVideo = 0;             // the lock screen plays the video wallpaper (end4pC-lock decodes it with ffmpeg)
+    int lockVideo = 0;             // the lock screen plays the video wallpaper (rei-lock decodes it with ffmpeg)
     int videoPauseFullscreen = 1;  // the video wallpaper stops under a fullscreen window
     int videoPauseBattery = 1;     // ...and while the laptop runs on battery
     std::string frameColor = "black";
@@ -617,7 +617,7 @@ struct Launcher {
     PopAnim prev;
     std::string prevId, prevText;
     bool prevImage = false;
-    cairo_surface_t* prevImg = nullptr;  // the picture decoded for the preview (cached in ~/.cache/end4pC/clip/<id>-big.png)
+    cairo_surface_t* prevImg = nullptr;  // the picture decoded for the preview (cached in ~/.cache/rei/clip/<id>-big.png)
     std::string prevImgId;
     Elastic prevBand;  // rubber band + the fading scroll mark, like Settings
     double prevScroll = 0, prevMax = 0;  // the text preview scrolls (pixels, and how far it can go)
@@ -658,7 +658,9 @@ struct PolkitDlg {
     std::vector<PolkitReq> queue;
     uint32_t uid = 0;
     std::string user;
-    int fd = -1;
+    int fd = -1;      // read end from polkit-agent-helper-1 stdout
+    int wfd = -1;     // write end to polkit-agent-helper-1 stdin
+    pid_t helperPid = 0;
     std::string rbuf;
     bool gotAnything = false;
     bool prompting = false, busy = false, echo = false;
@@ -755,7 +757,7 @@ struct ControlCenter {
     hidpi::FrameSlot frames[3];
     cairo_surface_t* animatedContent = nullptr;
     double animatedScale = 0;
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef REI_HAVE_WALLPAPER_EGL
     std::unique_ptr<wallpaper::EglTransition> gpu;
     bool gpuFailed = false;
 #endif
@@ -1139,7 +1141,7 @@ struct DriveInfo {
 };
 struct PrivacyBar {
     std::string mic, cam, screen;  // the apps using each (empty: none)
-    bool test = false;             // a preview made by hand (end4pC privacy test)
+    bool test = false;             // a preview made by hand (rei privacy test)
     std::array<std::string, 3> observed;
     std::string pending;
     int fd = -1;
@@ -1821,7 +1823,7 @@ struct App {
     wp_viewporter* viewporter = nullptr;                 // these two: sharp drawing at fractional scales (src/hidpi.h)
     wp_fractional_scale_manager_v1* fscaleMgr = nullptr;
     bool scaleChanged = false;                           // a bar surface was given a new scale: the main loop redraws them
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef REI_HAVE_WALLPAPER_EGL
     std::unique_ptr<wallpaper::EglRenderer> wallpaperEgl;
 #endif
     bool wallpaperScaleChanged = false;                  // the same for a wallpaper surface

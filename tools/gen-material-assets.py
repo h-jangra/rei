@@ -10,7 +10,7 @@ Reads the variable font "Material Symbols Rounded" (Google, Apache-2.0; the Arch
   fonts/MaterialSymbolsRounded-Fill.ttf      the same with FILL 1 (the active / hover look)
   icons/material-map.tsv                     "icon name used by the code <TAB> Material Symbols name <TAB> code point (hex)"
 
-The families are renamed ("End4pC Material Symbols" and "... Fill") so they never clash with a copy installed in the system.
+The families are renamed ("Rei Material Symbols" and "... Fill") so they never clash with a copy installed in the system.
 This script is only for developers (it needs python-fonttools); the generated files are committed and shipped.
 
 MAP below is the source of truth for the icon names that are NOT already a Material Symbols name (the shell's own icons are the
@@ -28,7 +28,7 @@ FONT = "/usr/share/fonts/ttf-material-symbols-variable/MaterialSymbolsRounded[FI
 
 # Solar name (as the code asks for it) -> Material Symbols name.
 MAP = {
-    # the programs of their own (Play3r, Fil3s, T3xt, Imag3s, Calculat3, View3r, Disk Manag3r, Vid3os, Softwar3) and the Score tab
+    # the programs of their own (Player, Files, Text, Images, Calculator, Viewer, Disk Manager, Videos, Software) and the Score tab
     "palette": "palette", "stars": "auto_awesome", "star": "star", "box-minimalistic": "inventory_2", "add-folder": "create_new_folder", "album": "album", "archive-down": "unarchive", "archive-down-minimlistic": "unarchive", "archive-up": "archive",
     "arrow-right": "arrow_forward", "bag-smile": "shopping_bag", "bookmark": "bookmark", "clipboard-add": "content_paste", "clipboard-text": "content_paste",
     "code-file": "code", "document-add": "note_add", "document-text": "description", "documents": "article", "file": "draft", "file-text": "description",
@@ -216,7 +216,7 @@ def main():
         return 0
     codes = sorted({cp for _, cp in got.values()})
     os.makedirs(f"{ROOT}/assets/fonts", exist_ok=True)
-    for fill, tag, fam in ((0, "Outline", "End4pC Material Symbols"), (1, "Fill", "End4pC Material Symbols Fill")):
+    for fill, tag, fam in ((0, "Outline", "Rei Material Symbols"), (1, "Fill", "Rei Material Symbols Fill")):
         f = subset(instance(a.font, fill, fam), codes, fam)
         out = f"{ROOT}/assets/fonts/MaterialSymbolsRounded-{tag}.ttf"
         f.save(out)

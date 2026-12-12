@@ -88,10 +88,10 @@ show_marks no
 
 # vim:set ft=conf:
 
-# >> end4pC's own windows (Settings, Tools): floating, centred, no title bar (they draw their own rounded corners)
+# >> rei's own windows (Settings, Tools): floating, centred, no title bar (they draw their own rounded corners)
 for_window {
-    [app_id="^end4pC-settings$"] floating enable, border pixel 0, resize set 1000 720, move position center
-    [app_id="^end4pC-tools$"] floating enable, border pixel 0, resize set 1240 740, move position center
+    [app_id="^rei-settings$"] floating enable, border pixel 0, resize set 1000 720, move position center
+    [app_id="^rei-tools$"] floating enable, border pixel 0, resize set 1240 740, move position center
 }
 
 # >> Blur for kitty (it is translucent: background_opacity in kitty.conf). Only kitty is blurred, so the GPU cost stays small; to blur every

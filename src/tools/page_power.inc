@@ -188,7 +188,7 @@ void pwPrefill(PwDev& v) {
     for (const auto& p : pts) v.series.push(p.second);
 }
 
-// A preview with made-up devices, to see the tabs on a machine without a battery: TASKS_FAKE_POWER=1 end4pC-tools tasks
+// A preview with made-up devices, to see the tabs on a machine without a battery: TASKS_FAKE_POWER=1 rei-tools tasks
 void pwFake(PwData& d) {
     d.last = Clock::now();
     d.lastProfile = d.last;

@@ -1,6 +1,6 @@
-// The dashboard Fil3s shows in place of the files when the folder is the root of a git repository: who and where it is, what is waiting to be
+// The dashboard Files shows in place of the files when the folder is the root of a git repository: who and where it is, what is waiting to be
 // committed, the last commits, the people, a calendar of activity, the branches, and buttons for pull, push, fetch, a new branch, a terminal and the
-// web page of the remote. Included once by fil3s.cpp, inside its anonymous namespace (after ui.h).
+// web page of the remote. Included once by files.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
 constexpr double kDashGap = 12, kDashRadius = 24, kDashPad = 18, kDashBar = 14;  // kDashBar: room kept for the scroll bar

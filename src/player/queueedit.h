@@ -1,4 +1,4 @@
-// Editing the queue of Play3r: where a position ends up when a song is moved or removed, and the list of favorites. No window and no audio here, so the
+// Editing the queue of Player: where a position ends up when a song is moved or removed, and the list of favorites. No window and no audio here, so the
 // tests (tests/player/test_queue.cpp) can run it alone.
 #pragma once
 #include <algorithm>

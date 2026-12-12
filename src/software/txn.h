@@ -1,5 +1,5 @@
 // What a running "pacman -Syu" tells, read line by line: the packages of the transaction, the phase it is in (checking, downloading, installing, hooks), how much
-// is downloaded and installed, so the dialog of Softwar3 can show steps, counters and one row per package. It only reads text (tested alone in
+// is downloaded and installed, so the dialog of Software can show steps, counters and one row per package. It only reads text (tested alone in
 // tests/software); if the output is not pacman's (flatpak, an AUR helper) nothing is found and the dialog shows the log instead.
 #pragma once
 

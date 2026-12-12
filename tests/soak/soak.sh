@@ -7,16 +7,16 @@
 set -u
 dur=${1:-480}; warm=${WARMUP:-90}
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-exe="$root/build/end4pC"
-out="${SOAK_DIR:-${TMPDIR:-/tmp}/end4pC-soak}"; mkdir -p "$out"
-cfg="${XDG_DATA_HOME:-$HOME/.local/share}/end4pC/config.json"
+exe="$root/build/rei"
+out="${SOAK_DIR:-${TMPDIR:-/tmp}/rei-soak}"; mkdir -p "$out"
+cfg="${XDG_DATA_HOME:-$HOME/.local/share}/rei/config.json"
 cp "$cfg" "$out/config.before.json"
 log="$out/stderr.txt"; csv="$out/samples.csv"; : > "$log"; echo "t,rss_kb,fds,threads,children" > "$csv"
 
 # Restart the shell with its stderr in a file
-pkill -x end4pC; for _ in $(seq 40); do pgrep -x end4pC >/dev/null || break; sleep 0.1; done
+pkill -x rei; for _ in $(seq 40); do pgrep -x rei >/dev/null || break; sleep 0.1; done
 setsid "$exe" >/dev/null 2>>"$log" & sleep 4
-pid=$(pgrep -x end4pC | head -n1); [ -n "$pid" ] || { echo "the shell did not start"; exit 1; }
+pid=$(pgrep -x rei | head -n1); [ -n "$pid" ] || { echo "the shell did not start"; exit 1; }
 echo "shell pid $pid, $dur s"
 
 sample() {

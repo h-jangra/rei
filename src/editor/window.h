@@ -1,4 +1,4 @@
-// What T3xt does and its Wayland window: the documents, the keys, the mouse, find and replace, files, the clipboard, the loop.
+// What Text does and its Wayland window: the documents, the keys, the mouse, find and replace, files, the clipboard, the loop.
 // Included once by editor.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
@@ -18,7 +18,7 @@ std::string pasteFromClipboard() {
 }
 
 // ---- the settings kept between runs ----------------------------------------------------------------------------------------------------
-std::string settingsPath() { return dataDir() + "/t3xt.txt"; }
+std::string settingsPath() { return dataDir() + "/text.txt"; }
 void loadSettings() {
     std::ifstream f(settingsPath());
     std::string line;
@@ -36,7 +36,7 @@ void saveSettings() {
 }
 
 // ---- the session: the files that were open are open again next time (like Geany) --------------------------------------------------------
-std::string sessionPath() { return dataDir() + "/t3xt-session.txt"; }
+std::string sessionPath() { return dataDir() + "/text-session.txt"; }
 void saveSession() {
     std::error_code ec;
     fs::create_directories(dataDir(), ec);
@@ -85,7 +85,7 @@ void restoreSession() {
 }
 
 // One window only, like Geany: a second launch hands its files to the first one (over a socket in the runtime folder) and exits.
-std::string socketPath() { return runtimeDir() + "/end4pC-t3xt.sock"; }
+std::string socketPath() { return runtimeDir() + "/rei-text.sock"; }
 int g_listenFd = -1;
 bool handOffToRunning(int argc, char** argv) {
     const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
@@ -250,7 +250,7 @@ void startFileDialog(const fs::path& start, const std::shared_ptr<t3::Doc>& targ
     const auto executable = fs::read_symlink("/proc/self/exe", ec);
     std::vector<std::string> native;
     if (!ec) {
-        native = {(executable.parent_path() / "end4pC-fil3s").string(), "--pick", "--title", title};
+        native = {(executable.parent_path() / "rei-files").string(), "--pick", "--title", title};
         if (saving) {
             native.push_back("--save");
             native.push_back(start.filename().string());
@@ -768,7 +768,7 @@ Buffer* acquireBuffer(int width, int height, double scale) {
     if (!spare) return nullptr;
     spare->clear();
     auto& frame = spare->frame;
-    if (!hidpi::begin(frame, width, height, scale, "end4pC-t3xt")) return nullptr;
+    if (!hidpi::begin(frame, width, height, scale, "rei-text")) return nullptr;
     wl_shm_pool* pool = wl_shm_create_pool(g.shm, frame.fd, static_cast<int32_t>(frame.size));
     if (pool) {
         spare->buffer = wl_shm_pool_create_buffer(pool, 0, frame.pw, frame.ph, frame.stride, WL_SHM_FORMAT_ARGB8888);
@@ -874,10 +874,10 @@ const wl_registry_listener kRegistryListener = {onGlobal, [](void*, wl_registry*
 
 bool connectWayland() {
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-t3xt: no Wayland display\n"); return false; }
+    if (!g.display) { std::fprintf(stderr, "rei-text: no Wayland display\n"); return false; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
-    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-t3xt: missing Wayland globals\n"); return false; }
+    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "rei-text: missing Wayland globals\n"); return false; }
     wl_display_roundtrip(g.display);
     g.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; });
@@ -885,8 +885,8 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "T3xt");
-    xdg_toplevel_set_app_id(g.toplevel, "end4pC-t3xt");
+    xdg_toplevel_set_title(g.toplevel, "Text");
+    xdg_toplevel_set_app_id(g.toplevel, "rei-text");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
     return true;

@@ -1,4 +1,4 @@
-# end4pC-greet (greetd login screen)
+# rei-greet (greetd login screen)
 
 A greetd greeter styled after the `material-you-dark` SDDM theme: blurred, dimmed wallpaper, a
 stacked HH/MM clock with a date pill on the left, and on the right a QUICK SETTINGS tile
@@ -13,15 +13,15 @@ runs inside a private host compositor (mango, niri, Hyprland or sway) spawned pe
 
 ```sh
 meson setup build   # once
-ninja -C build end4pC-greet
-./build/end4pC-greet --demo        # over your session; password "end4pC", Esc leaves
-./build/end4pC-greet --shot /tmp/shots   # the states as PNGs, no Wayland
-./build/end4pC-greet --sync        # publish colours/wallpaper to /var/lib/end4pC-greet/look (after install)
+ninja -C build rei-greet
+./build/rei-greet --demo        # over your session; password "rei", Esc leaves
+./build/rei-greet --shot /tmp/shots   # the states as PNGs, no Wayland
+./build/rei-greet --sync        # publish colours/wallpaper to /var/lib/rei-greet/look (after install)
 ```
 
 `matugen/apply.sh` calls `--sync` after every wallpaper/theme change, so the login screen
-follows the desktop. The greeter itself only reads `/var/lib/end4pC-greet/look/`
-(`look.json` + the copied wallpaper; `END4PC_GREET_LOOK` overrides the directory).
+follows the desktop. The greeter itself only reads `/var/lib/rei-greet/look/`
+(`look.json` + the copied wallpaper; `REI_GREET_LOOK` overrides the directory).
 
 ## Install
 
@@ -31,9 +31,9 @@ installer/greetd/install-system.sh               # sudo once; takes over at the 
 installer/greetd/install-system.sh --no-enable   # install only, keep the current login manager
 ```
 
-It installs `/usr/local/bin/end4pC-greet` and `/usr/local/lib/end4pC/greet-session`,
-creates `/var/lib/end4pC-greet/{look,state,log}`, backs up `/etc/greetd/config.toml`
-to `config.toml.end4pC-orig`, and makes greetd the login manager from the next boot
+It installs `/usr/local/bin/rei-greet` and `/usr/local/lib/rei/greet-session`,
+creates `/var/lib/rei-greet/{look,state,log}`, backs up `/etc/greetd/config.toml`
+to `config.toml.rei-orig`, and makes greetd the login manager from the next boot
 (systemd/OpenRC/runit; on runit the switch is deferred to a stage-1 hook so the running
 session is never disturbed). Swift undo:
 
@@ -47,12 +47,12 @@ A start that never shows a frame is retried, and after two in a row `greet-sessi
 back to the text greeter (agreety) for that boot by itself. Manual recovery:
 Ctrl+Alt+F3, log in on the text console, then
 `sudo installer/greetd/install-system.sh --uninit` and reboot. Log:
-`/var/lib/end4pC-greet/log/greet.log`.
+`/var/lib/rei-greet/log/greet.log`.
 
 ## Notes / v1 limits
 
 - Host compositor: the first found of mango, niri, Hyprland, sway; set
-  `END4PC_GREET_HOST_COMPOSITOR=niri` (etc.) to pick one when several are installed.
+  `REI_GREET_HOST_COMPOSITOR=niri` (etc.) to pick one when several are installed.
   Mango and sway are the proven paths; niri and Hyprland are new and not yet
   smoke-tested on a real login boot (their configs validate offline, and a host
   that will not come up falls back to the text login).
@@ -62,4 +62,4 @@ Ctrl+Alt+F3, log in on the text console, then
 - No weather, player, video wallpaper, fingerprint or per-monitor wallpapers (the lock
   screen keeps those; greetd's PAM stack handles the session side). English strings.
 - Rollback from yami-greet: `--uninit` restores the exact greetd config that was there
-  (`config.toml.end4pC-orig`) and re-enables the login manager it replaced.
+  (`config.toml.rei-orig`) and re-enables the login manager it replaced.

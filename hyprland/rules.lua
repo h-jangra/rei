@@ -1,5 +1,5 @@
--- end4pC window rules: the ones made in Settings > Hyprland > Rules. A plain text table, one rule per line, fields separated by a tab
--- (~/.config/hypr/windowrules.tsv, written by Settings). Loaded by hyprland/end4pC.lua; `hyprctl reload` applies a change.
+-- rei window rules: the ones made in Settings > Hyprland > Rules. A plain text table, one rule per line, fields separated by a tab
+-- (~/.config/hypr/windowrules.tsv, written by Settings). Loaded by hyprland/rei.lua; `hyprctl reload` applies a change.
 -- Fields: id, class, title, workspace, silent, monitor, mode (0 as it comes, 1 floating, 2 tiled), center, size (WxH), opacity (10-100), pin, blur (0 as it comes, 1 off, 2 on).
 -- Hyprland matches the whole text: a plain class is exact and case blind, a plain title is a part of the title; anything with regex
 -- characters is used as the regular expression it is.
@@ -31,7 +31,7 @@ for line in f:lines() do
         if cls ~= "" then match.class = plain(cls) and ("(?i:" .. cls .. ")") or cls end
         if title ~= "" then match.title = plain(title) and (".*(?i:" .. title .. ").*") or title end
         if next(match) then
-            local rule = {name = "end4pC-user-" .. unescape(p[1]), match = match}
+            local rule = {name = "rei-user-" .. unescape(p[1]), match = match}
             local ws = tonumber(p[4]) or 0
             if ws > 0 then rule.workspace = tostring(ws) .. (p[5] == "1" and " silent" or "") end
             local mon = unescape(p[6])
@@ -45,7 +45,7 @@ for line in f:lines() do
             if p[11] == "1" then rule.pin = true end
             if p[12] == "1" then rule.no_blur = true elseif p[12] == "2" then rule.no_blur = false end
             local ok, err = pcall(hl.window_rule, rule)
-            if not ok then print("end4pC rules: " .. tostring(err)) end
+            if not ok then print("rei rules: " .. tostring(err)) end
         end
     end
 end

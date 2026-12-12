@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# end4pC device batteries. Asks upower for every battery that is not the laptop's (mouse, keyboard, headset, ...) and
-# writes them to ~/.cache/end4pC/peripherals.txt, one per line:  name|percent|state|kind|id
+# rei device batteries. Asks upower for every battery that is not the laptop's (mouse, keyboard, headset, ...) and
+# writes them to ~/.cache/rei/peripherals.txt, one per line:  name|percent|state|kind|id
 #   peripherals.sh [low% critical% notify(0|1)]
 # With notify=1 it sends one notification when a device drops to `low` and one when it drops to `critical`, and
 # does not repeat them until the device has been charged or is back above `low`.
 set -u
 low="${1:-20}"; crit="${2:-5}"; notify="${3:-1}"
-dir="${XDG_CACHE_HOME:-$HOME/.cache}/end4pC"
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/rei"
 mkdir -p "$dir"
 exec 9>"$dir/peripherals.lock"
 flock -n 9 || exit 0

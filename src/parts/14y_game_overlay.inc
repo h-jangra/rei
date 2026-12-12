@@ -41,7 +41,7 @@ bool allocGameBuffers(App& app) {
     freeGameBuffers(G);
     const int stride = PW * 4;
     const size_t one = static_cast<size_t>(stride) * PH;
-    const int fd = memfd_create("end4pC-game", 0);
+    const int fd = memfd_create("rei-game", 0);
     if (fd < 0 || ftruncate(fd, one * 2) < 0) { if (fd >= 0) close(fd); return false; }
     void* data = mmap(nullptr, one * 2, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (data == MAP_FAILED) { close(fd); return false; }
@@ -524,7 +524,7 @@ void drawCrosshair(App& app) {
     if (!G.crossSurface || !G.crossConfigured) return;
     const int S = kGameCross;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, S, S, G.crossScale.factor(), "end4pC-cross")) return;
+    if (!hidpi::begin(hf, S, S, G.crossScale.factor(), "rei-cross")) return;
     cairo_surface_t* surf = hf.surface;
     cairo_t* cr = mkcr(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -583,7 +583,7 @@ void openCrosshair(App& app) {
     const Bar* bar = mainBar(app);
     G.crossSurface = wl_compositor_create_surface(app.compositor);
     attachScale(app, G.crossScale, G.crossSurface, [&app] { drawCrosshair(app); });
-    G.crossLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, G.crossSurface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-crosshair");
+    G.crossLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, G.crossSurface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-crosshair");
     zwlr_layer_surface_v1_set_anchor(G.crossLayer, 0);  // (no anchor: the middle of the screen)
     zwlr_layer_surface_v1_set_size(G.crossLayer, kGameCross, kGameCross);
     zwlr_layer_surface_v1_set_exclusive_zone(G.crossLayer, -1);
@@ -660,7 +660,7 @@ void openGame(App& app) {
     G.closing = false;
     G.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, G.scale, G.surface, [&app] { app.game.needFull = true; drawGame(app); });
-    G.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, G.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-game-overlay");
+    G.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, G.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-game-overlay");
     zwlr_layer_surface_v1_set_anchor(G.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_size(G.layer, 0, 0);
     zwlr_layer_surface_v1_set_exclusive_zone(G.layer, -1);

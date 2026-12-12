@@ -512,7 +512,7 @@ void loadClipboardLines(Launcher& L) {
 
 std::string clipThumbPath(const std::string& id) {
     const char* c = std::getenv("XDG_CACHE_HOME");
-    return (c ? std::string(c) : homeDir() + "/.cache") + "/end4pC/clip/" + id + ".png";
+    return (c ? std::string(c) : homeDir() + "/.cache") + "/rei/clip/" + id + ".png";
 }
 
 void requestClipThumb(Launcher& L, const std::string& id) {
@@ -1574,8 +1574,8 @@ void presentLauncher(App& app) {
     const double scale = L.scale.factor();
     hidpi::Frame temporary;
     const bool reuse = app.cfg.renderOptimizations;
-    auto* slot = reuse ? hidpi::acquire(L.frames, app.shm, W, H, scale, "end4pC-launcher") : nullptr;
-    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "end4pC-launcher")) return;
+    auto* slot = reuse ? hidpi::acquire(L.frames, app.shm, W, H, scale, "rei-launcher") : nullptr;
+    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "rei-launcher")) return;
     auto& frame = slot ? slot->frame : temporary;
     {
         const LaunLayout want = launcherLayoutTarget(app);
@@ -1689,7 +1689,7 @@ void openLauncher(App& app) {
     popStart(L.anim);
     L.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, L.scale, L.surface, [&app] { drawLauncher(app); });
-    L.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, L.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-launcher");
+    L.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, L.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-launcher");
     zwlr_layer_surface_v1_set_anchor(L.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP);
     zwlr_layer_surface_v1_set_margin(L.layer, static_cast<int>(launcherTopMargin(app)), 0, 0, 0);
     zwlr_layer_surface_v1_set_size(L.layer, kLaunW, kLaunH);
@@ -1791,6 +1791,32 @@ bool launcherKey(App& app, uint32_t key) {
     const xkb_keycode_t code = key + 8;  // evdev -> xkb
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(app.xkbState, code);
     const bool ctrl = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
+    const bool shift = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
+    auto clipDeleteSelected = [&]() {
+        if (!launcherPreviewable(L)) return false;
+        const std::string line = L.results[L.selected].payload;
+        runDetached({"sh", "-c", "printf '%s\\n' \"$1\" | cliphist delete", "sh", line.c_str()});
+        L.clipLines.erase(std::remove(L.clipLines.begin(), L.clipLines.end(), line), L.clipLines.end());
+        auto pins = loadClipPins();
+        pins.erase(std::remove_if(pins.begin(), pins.end(), [&](const auto& pin2) { return pin2.first == clipId(line); }), pins.end());
+        saveClipPins(pins);
+        L.previewOpen = false;
+        updateLauncherResults(app, true);
+        drawLauncher(app);
+        return true;
+    };
+    auto clipWipeAll = [&]() {
+        if (L.text.empty() || L.text[0] != kPfxClipboard) return false;
+        runDetached({"sh", "-c", "cliphist wipe"});
+        L.clipLines.clear();
+        saveClipPins({});
+        L.previewOpen = false;
+        updateLauncherResults(app, true);
+        drawLauncher(app);
+        return true;
+    };
+    if (ctrl && shift && sym == XKB_KEY_Delete) { if (clipWipeAll()) return true; }
+    if (sym == XKB_KEY_Delete && launcherPreviewable(L)) { if (clipDeleteSelected()) return true; }
     if (L.previewOpen) {  // the preview: Space closes it, the arrows move it to the next entry, Enter copies; any other key closes it and acts as usual
         if (sym == XKB_KEY_space) { launcherPreviewClose(app); return true; }
         if (!L.prevImage && (sym == XKB_KEY_Page_Down || sym == XKB_KEY_Page_Up)) {  // (the long text scrolls)
@@ -1829,7 +1855,6 @@ bool launcherKey(App& app, uint32_t key) {
         else if (ctrl && low == XKB_KEY_x) k = textsel::Key::Cut;
         else if (ctrl && low == XKB_KEY_v) k = textsel::Key::Paste;
         if (k != textsel::Key::None) {
-            const bool shift = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
             textsel::Field f(L.text, L.cursor, L.anchor);
             textsel::Result r = textsel::handleKey(f, k, ctrl, shift);
             if (r.wantCopy) clipboard::copy(r.copyText);

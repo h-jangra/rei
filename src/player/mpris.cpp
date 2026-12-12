@@ -1,4 +1,4 @@
-// MPRIS for Play3r. See mpris.h.
+// MPRIS for Player. See mpris.h.
 #include "mpris.h"
 
 #include <poll.h>
@@ -34,8 +34,8 @@ int rootRaise(sd_bus_message* m, void*, sd_bus_error*) { if (g_impl->control.rai
 int rootQuit(sd_bus_message* m, void*, sd_bus_error*) { if (g_impl->control.quit) g_impl->control.quit(); return sd_bus_reply_method_return(m, nullptr); }
 int getTrue(sd_bus*, const char*, const char*, const char*, sd_bus_message* reply, void*, sd_bus_error*) { return sd_bus_message_append(reply, "b", 1); }
 int getFalse(sd_bus*, const char*, const char*, const char*, sd_bus_message* reply, void*, sd_bus_error*) { return sd_bus_message_append(reply, "b", 0); }
-int getIdentity(sd_bus*, const char*, const char*, const char*, sd_bus_message* reply, void*, sd_bus_error*) { return sd_bus_message_append(reply, "s", "Play3r"); }
-int getDesktopEntry(sd_bus*, const char*, const char*, const char*, sd_bus_message* reply, void*, sd_bus_error*) { return sd_bus_message_append(reply, "s", "end4pC-play3r"); }
+int getIdentity(sd_bus*, const char*, const char*, const char*, sd_bus_message* reply, void*, sd_bus_error*) { return sd_bus_message_append(reply, "s", "Player"); }
+int getDesktopEntry(sd_bus*, const char*, const char*, const char*, sd_bus_message* reply, void*, sd_bus_error*) { return sd_bus_message_append(reply, "s", "rei-player"); }
 int getSchemes(sd_bus*, const char*, const char*, const char*, sd_bus_message* reply, void*, sd_bus_error*) { return sd_bus_message_append(reply, "as", 1, "file"); }
 int getMimes(sd_bus*, const char*, const char*, const char*, sd_bus_message* reply, void*, sd_bus_error*) {
     return sd_bus_message_append(reply, "as", 6, "audio/mpeg", "audio/flac", "audio/ogg", "audio/mp4", "audio/x-wav", "audio/opus");
@@ -122,7 +122,7 @@ int pMetadata(sd_bus*, const char*, const char*, const char*, sd_bus_message* re
     int r = sd_bus_message_open_container(reply, 'a', "{sv}");
     if (r < 0) return r;
     char trackId[64];
-    std::snprintf(trackId, sizeof trackId, "/org/play3r/track/%llu", static_cast<unsigned long long>(s.trackId));
+    std::snprintf(trackId, sizeof trackId, "/org/player/track/%llu", static_cast<unsigned long long>(s.trackId));
     auto entry = [&](const char* key, const char* type, auto&&... value) {
         sd_bus_message_open_container(reply, 'e', "sv");
         sd_bus_message_append(reply, "s", key);
@@ -193,7 +193,7 @@ bool Service::start(const Control& control) {
     if (sd_bus_add_object_vtable(s.bus, &s.rootSlot, kPath, kRoot, kRootVtable, nullptr) < 0 ||
         sd_bus_add_object_vtable(s.bus, &s.playerSlot, kPath, kPlayer, kPlayerVtable, nullptr) < 0) return false;
     // A second copy of the program would not own this name: the first one keeps it (the lock of the program stops a second copy anyway).
-    if (sd_bus_request_name(s.bus, "org.mpris.MediaPlayer2.play3r", 0) < 0) return false;
+    if (sd_bus_request_name(s.bus, "org.mpris.MediaPlayer2.player", 0) < 0) return false;
     return true;
 }
 

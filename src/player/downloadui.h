@@ -1,4 +1,4 @@
-// What the Downloader tab of Play3r draws. Included once by ui.h, inside the anonymous namespace of player.cpp.
+// What the Downloader tab of Player draws. Included once by ui.h, inside the anonymous namespace of player.cpp.
 #pragma once
 
 // A filter chip of Material 3: 32 high, a rounded rectangle; the chosen one is tonal and has a check.

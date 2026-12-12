@@ -1,4 +1,4 @@
-// The editing of the queue of Play3r: moving and removing songs keep the playing one and the history pointing at the right songs, and the favorites toggle.
+// The editing of the queue of Player: moving and removing songs keep the playing one and the history pointing at the right songs, and the favorites toggle.
 #include "../../src/player/queueedit.h"
 
 #include <cstdio>

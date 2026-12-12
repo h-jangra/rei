@@ -125,7 +125,7 @@ struct VideoPage final : ToolPage {
 
     void discardOutput() {
         exporter.stop();
-        if (!outPath.empty() && unlink(outPath.c_str()) != 0 && errno != ENOENT) std::fprintf(stderr, "end4pC-tools: cannot remove %s\n", outPath.c_str());
+        if (!outPath.empty() && unlink(outPath.c_str()) != 0 && errno != ENOENT) std::fprintf(stderr, "rei-tools: cannot remove %s\n", outPath.c_str());
     }
 
     void cancelExport() {
@@ -158,7 +158,7 @@ struct VideoPage final : ToolPage {
             outSize = vid::fileSize(outPath);
             return;
         }
-        if (unlink(outPath.c_str()) != 0 && errno != ENOENT) std::fprintf(stderr, "end4pC-tools: cannot remove %s\n", outPath.c_str());
+        if (unlink(outPath.c_str()) != 0 && errno != ENOENT) std::fprintf(stderr, "rei-tools: cannot remove %s\n", outPath.c_str());
         run = Run::Failed;
         if (exporter.code == 127) errLine = i18n::tr("ffmpeg not found");
         else if (errLine.empty()) errLine = i18n::tr("Export failed");

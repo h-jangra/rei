@@ -7,7 +7,7 @@
 #include <systemd/sd-login.h>
 #include <unistd.h>
 
-#define AGENT_PATH "/org/end4pC/PolkitAgent"
+#define AGENT_PATH "/org/rei/PolkitAgent"
 #define AGENT_IFACE "org.freedesktop.PolicyKit1.AuthenticationAgent"
 
 static PolkitHandlers g_handlers;

@@ -34,7 +34,7 @@ void drawPowerMenu(App& app) {
     if (P.rendering.defer([&app] { drawPowerMenu(app); })) return;
     const int W = P.w, H = P.h;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "end4pC-power")) return;
+    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "rei-power")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
 
     // A scrim over everything (the compositor blurs what is behind it, see the layer rule), then the row.
@@ -154,7 +154,7 @@ void openPowerMenu(App& app) {
     popStartQuick(P.anim, 0.16, 0.11);
     P.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, P.scale, P.surface, [&app] { drawPowerMenu(app); });
-    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-power");
+    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-power");
     zwlr_layer_surface_v1_set_anchor(P.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_size(P.layer, 0, 0);
     zwlr_layer_surface_v1_set_exclusive_zone(P.layer, -1);
@@ -285,7 +285,7 @@ std::string ccFileRead(const std::string& path) {
 }
 std::string ccCacheDir() {
     const char* x = std::getenv("XDG_CACHE_HOME");
-    return (x && *x ? std::string(x) : homeDir() + "/.cache") + "/end4pC";
+    return (x && *x ? std::string(x) : homeDir() + "/.cache") + "/rei";
 }
 void runUpdatesTerminal(App& app);
 
@@ -648,7 +648,7 @@ void ccUpdateBlur(App& app, double rev, double gox, double goy) {
     });
 }
 
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef REI_HAVE_WALLPAPER_EGL
 bool ccPresentGpu(App& app, double scale, double rev, double gox, double goy) {
     ControlCenter& C = app.cc;
     const int W = kCcSurfW, H = kCcSurfH;
@@ -695,18 +695,18 @@ void ccPresent(App& app) {
     const double rev = std::max(0.0, C.anim.reveal);
     double gox = 0, goy = 0;
     popGrowOrigin(app, C.cardX, C.cardY, kCcW, kCcH, C.along, gox, goy);
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef REI_HAVE_WALLPAPER_EGL
     if (app.cfg.renderOptimizations && !C.gpuFailed) {
         if (ccPresentGpu(app, scale, rev, gox, goy)) return;
         C.gpu.reset();
         C.gpuFailed = true;
-        std::fprintf(stderr, "end4pC: Control Center EGL composition unavailable, using shared memory\n");
+        std::fprintf(stderr, "rei: Control Center EGL composition unavailable, using shared memory\n");
     }
 #endif
     hidpi::Frame temporary;
     const bool reuse = app.cfg.renderOptimizations;
-    auto* slot = reuse ? hidpi::acquire(C.frames, app.shm, W, H, scale, "end4pC-control") : nullptr;
-    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "end4pC-control")) return;
+    auto* slot = reuse ? hidpi::acquire(C.frames, app.shm, W, H, scale, "rei-control") : nullptr;
+    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "rei-control")) return;
     auto& frame = slot ? slot->frame : temporary;
     if (rev == 1) {
         ccPaintContent(app, frame.surface);
@@ -748,7 +748,7 @@ void drawControlCenter(App& app) {
     if (!C.open() || !C.configured) return;
     C.signature = ccSignature(app);
     C.contentDirty = C.redrawPending = true;
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef REI_HAVE_WALLPAPER_EGL
     // EGL may dispatch Wayland internally. Swap from the tick after the main
     // loop has completed or cancelled its prepared read.
     if (app.cfg.renderOptimizations && !C.gpuFailed) return;
@@ -760,7 +760,7 @@ void closeControlCenter(App& app) {
     ControlCenter& C = app.cc;
     if (!C.open()) return;
     if (C.frameCallback) wl_callback_destroy(C.frameCallback);
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef REI_HAVE_WALLPAPER_EGL
     C.gpu.reset();
 #endif
     for (auto& slot : C.frames) slot.clear();
@@ -798,15 +798,15 @@ void showOsd(App& app, int kind);
 void toggleSettings();
 void toggleTools();
 void toggleTasks();
-void togglePlay3r(const std::string& argument);
-void openFil3s(const std::string& argument);
-void openT3xt(const std::string& argument);
-void openImag3s(const std::string& argument);
-void openCalculat3(const std::string& argument);
-void openView3r(const std::string& argument);
-void openPart3d();
-void openVid3os(const std::string& argument);
-void openSoftwar3();
+void togglePlayer(const std::string& argument);
+void openFiles(const std::string& argument);
+void openText(const std::string& argument);
+void openImages(const std::string& argument);
+void openCalculator(const std::string& argument);
+void openViewer(const std::string& argument);
+void openDisks();
+void openVideos(const std::string& argument);
+void openSoftware();
 pid_t mediaSend(App& app, std::initializer_list<const char*> args);
 void setDoNotDisturb(App& app, bool on);
 void runSystemUpdate(const App& app) {
@@ -844,7 +844,7 @@ void openControlCenter(App& app, bool fromAvatar = false, const std::string& con
     wl_output* selectedOutput = placement.bar ? placement.bar->output : nullptr;
     for (const auto& candidate : app.outputs)
         if (candidate->connector == output) { selectedOutput = candidate->output; break; }
-    C.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, C.surface, selectedOutput, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-control");
+    C.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, C.surface, selectedOutput, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-control");
     const bool vertical = sideBar(app), bottom = app.cfg.barPosition == "bottom", right = app.cfg.barPosition == "right";
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, kR = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
     const int room = static_cast<int>(kCcRoom);

@@ -513,40 +513,40 @@ void handleClient(App& app, int listenFd) {
         toggleSettings();
         reply = "ok";
     }
-    else if (cmd == "play3r" || cmd.rfind("play3r ", 0) == 0) {
-        togglePlay3r(cmd.size() > 7 ? cmd.substr(7) : "");
+    else if (cmd == "player" || cmd.rfind("player ", 0) == 0) {
+        togglePlayer(cmd.size() > 7 ? cmd.substr(7) : "");
         reply = "ok";
     }
-    else if (cmd == "fil3s" || cmd.rfind("fil3s ", 0) == 0) {
-        openFil3s(cmd.size() > 6 ? cmd.substr(6) : "");
+    else if (cmd == "files" || cmd.rfind("files ", 0) == 0) {
+        openFiles(cmd.size() > 6 ? cmd.substr(6) : "");
         reply = "ok";
     }
-    else if (cmd == "t3xt" || cmd.rfind("t3xt ", 0) == 0) {
-        openT3xt(cmd.size() > 5 ? cmd.substr(5) : "");
+    else if (cmd == "text" || cmd.rfind("text ", 0) == 0) {
+        openText(cmd.size() > 5 ? cmd.substr(5) : "");
         reply = "ok";
     }
-    else if (cmd == "softwar3" || cmd.rfind("softwar3 ", 0) == 0) {
-        openSoftwar3();
+    else if (cmd == "software" || cmd.rfind("software ", 0) == 0) {
+        openSoftware();
         reply = "ok";
     }
-    else if (cmd == "vid3os" || cmd.rfind("vid3os ", 0) == 0) {
-        openVid3os(cmd.size() > 7 ? cmd.substr(7) : "");
+    else if (cmd == "videos" || cmd.rfind("videos ", 0) == 0) {
+        openVideos(cmd.size() > 7 ? cmd.substr(7) : "");
         reply = "ok";
     }
-    else if (cmd == "imag3s" || cmd.rfind("imag3s ", 0) == 0) {
-        openImag3s(cmd.size() > 7 ? cmd.substr(7) : "");
+    else if (cmd == "images" || cmd.rfind("images ", 0) == 0) {
+        openImages(cmd.size() > 7 ? cmd.substr(7) : "");
         reply = "ok";
     }
-    else if (cmd == "calculat3" || cmd.rfind("calculat3 ", 0) == 0) {
-        openCalculat3(cmd.size() > 10 ? cmd.substr(10) : "");
+    else if (cmd == "calculator" || cmd.rfind("calculator ", 0) == 0) {
+        openCalculator(cmd.size() > 10 ? cmd.substr(10) : "");
         reply = "ok";
     }
-    else if (cmd == "view3r" || cmd.rfind("view3r ", 0) == 0) {
-        openView3r(cmd.size() > 7 ? cmd.substr(7) : "");
+    else if (cmd == "viewer" || cmd.rfind("viewer ", 0) == 0) {
+        openViewer(cmd.size() > 7 ? cmd.substr(7) : "");
         reply = "ok";
     }
-    else if (cmd == "part3d" || cmd.rfind("part3d ", 0) == 0) {
-        openPart3d();
+    else if (cmd == "disks" || cmd.rfind("disks ", 0) == 0) {
+        openDisks();
         reply = "ok";
     }
     else if (cmd == "tools" || cmd.rfind("tools ", 0) == 0) {
@@ -677,7 +677,7 @@ void handleClient(App& app, int listenFd) {
 bool videoWallpaperOn() { return access((stateDir() + "/video-wallpaper.txt").c_str(), F_OK) == 0; }
 bool lockScreenUp() {
     const char* rt = std::getenv("XDG_RUNTIME_DIR");
-    std::ifstream f(std::string(rt ? rt : "/tmp") + "/end4pC-locked");
+    std::ifstream f(std::string(rt ? rt : "/tmp") + "/rei-locked");
     int pid = 0;
     return (f >> pid) && pid > 0 && kill(pid, 0) == 0;
 }

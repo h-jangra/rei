@@ -5,7 +5,9 @@
 BUILD := build
 PREFIX ?= /usr/local
 DESTDIR ?=
-ALL_APPS := play3r,fil3s,t3xt,imag3s,calculat3,part3d,view3r,vid3os,softwar3
+# Installing to $(PREFIX) and writing build/meson-logs needs root unless staging with DESTDIR.
+SUDO := $(if $(DESTDIR),,$(shell [ "$$(id -u)" -eq 0 ] || echo sudo))
+ALL_APPS := player,files,text,images,calculator,disks,viewer,videos,software
 
 ifeq ($(APPS),all)
 APPS_OPT := -Dapps=$(ALL_APPS)
@@ -46,15 +48,16 @@ test:
 	meson test -C "$(BUILD)" --print-errorlogs
 
 install: build
-	meson install -C "$(BUILD)" $(if $(DESTDIR),--destdir "$(DESTDIR)")
+	$(SUDO) meson install -C "$(BUILD)" --no-rebuild $(if $(DESTDIR),--destdir "$(DESTDIR)")
 	./scripts/install-desktop-entries.sh
+	@if [ -n "$(SUDO)" ] && [ -e "$(BUILD)/meson-logs/install-log.txt" ]; then $(SUDO) chown "$$(id -u):$$(id -g)" "$(BUILD)/meson-logs/install-log.txt"; fi
 	@echo "installed binaries to $(DESTDIR)$(PREFIX)/bin (no build/ symlinks)"
 
 uninstall:
-	@for b in end4pC end4pC-settings end4pC-tools end4pC-lock end4pC-greet end4pC-play3r end4pC-fil3s end4pC-t3xt end4pC-imag3s end4pC-calculat3 end4pC-view3r end4pC-part3d end4pC-part3d-write end4pC-vid3os end4pC-softwar3 end4pC-portal-filechooser; do \
-		rm -f "$(DESTDIR)$(PREFIX)/bin/$$b"; \
+	@for b in rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-disks rei-disks-write rei-videos rei-software rei-portal-filechooser; do \
+		$(SUDO) rm -f "$(DESTDIR)$(PREFIX)/bin/$$b"; \
 	done
-	rm -f "$${XDG_DATA_HOME:-$$HOME/.local/share}/applications"/end4pC-*.desktop
+	rm -f "$${XDG_DATA_HOME:-$$HOME/.local/share}/applications"/rei-*.desktop
 	@echo "removed installed binaries and menu entries (build/ and settings kept)"
 
 clean:

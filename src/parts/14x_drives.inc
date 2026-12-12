@@ -90,7 +90,7 @@ std::vector<DriveInfo> drivesParse(const std::string& text) {
     return out;
 }
 
-void drivesNotify(const std::string& title, const std::string& body) { runDetached({"notify-send", "-a", "end4pC", "-i", "drive-removable-media", i18n::tr(title.c_str()), body.c_str()}); }
+void drivesNotify(const std::string& title, const std::string& body) { runDetached({"notify-send", "-a", "rei", "-i", "drive-removable-media", i18n::tr(title.c_str()), body.c_str()}); }
 
 void drivesAsk(App& app) {
     const std::string f = drivesFile();
@@ -150,7 +150,7 @@ void drivesRead(App& app) {
 struct DriveEvents {
     bool active = false;
     int mounts = -1;
-#ifdef END4PC_HAVE_UDEV
+#ifdef REI_HAVE_UDEV
     udev* context = nullptr;
     udev_monitor* monitor = nullptr;
 #endif
@@ -158,7 +158,7 @@ struct DriveEvents {
     void stop() {
         if (mounts >= 0) close(mounts);
         mounts = -1;
-#ifdef END4PC_HAVE_UDEV
+#ifdef REI_HAVE_UDEV
         monitor = udev_monitor_unref(monitor);
         context = udev_unref(context);
 #endif
@@ -172,7 +172,7 @@ struct DriveEvents {
         blocks.fd = mountTable.fd = -1;
         app.drives.watching = false;
         if (!want) { stop(); return; }
-#ifdef END4PC_HAVE_UDEV
+#ifdef REI_HAVE_UDEV
         context = udev_new();
         if (context) monitor = udev_monitor_new_from_netlink(context, "udev");
         if (monitor && udev_monitor_filter_add_match_subsystem_devtype(monitor, "block", nullptr) >= 0 &&
@@ -188,7 +188,7 @@ struct DriveEvents {
 
     void read(App& app, pollfd& blockFd, pollfd& mountFd, std::chrono::steady_clock::time_point now) {
         const short blocks = blockFd.revents, mountTable = mountFd.revents;
-#ifdef END4PC_HAVE_UDEV
+#ifdef REI_HAVE_UDEV
         if (blocks & POLLIN)
             while (udev_device* device = udev_monitor_receive_device(monitor)) udev_device_unref(device);
 #else
@@ -335,7 +335,7 @@ void drawDrivesMenu(App& app) {
     DrivesMenu& M = app.drivesMenu;
     if (!M.open() || !M.configured) return;
     PopupFrame frame;
-    if (!popupCanvasBegin(frame, "end4pC-drives-menu", M.cardW, M.cardH, M.scale)) return;
+    if (!popupCanvasBegin(frame, "rei-drives-menu", M.cardW, M.cardH, M.scale)) return;
     const double rev = std::max(0.0, M.anim.reveal);
     if (rev > 0.001) {
         cairo_identity_matrix(frame.cr);
@@ -416,7 +416,7 @@ void openDrivesMenu(App& app, Bar* bar) {
     drivesLayout(app);
     M.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, M.scale, M.surface, [&app] { drawDrivesMenu(app); });
-    M.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, M.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-drives-menu");
+    M.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, M.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-drives-menu");
     const PopOrigin origin = placePopupBeside(app, M.layer, M.ax, M.ay, M.cardW, M.cardH, bar);
     M.ox = origin.x;
     M.oy = origin.y;
@@ -482,13 +482,13 @@ void drivesAction(App& app, const DriveInfo& d, bool eject) {
     if (!eject && !d.mount.empty()) { runDetached({"xdg-open", d.mount.c_str()}); retractDrivesMenu(app); return; }
     static const char* kMount =
         "ok=0; err=''; for p in \"${@:3}\"; do if out=$(udisksctl mount -b \"$p\" 2>&1); then ok=1; else err=\"$out\"; fi; done; "
-        "if [ $ok = 1 ]; then notify-send -a end4pC -i drive-removable-media 'Drive mounted' \"$2\"; "
-        "else notify-send -a end4pC -i dialog-error 'Could not mount the drive' \"$(printf %s \"$err\" | head -c 200)\"; fi";
+        "if [ $ok = 1 ]; then notify-send -a rei -i drive-removable-media 'Drive mounted' \"$2\"; "
+        "else notify-send -a rei -i dialog-error 'Could not mount the drive' \"$(printf %s \"$err\" | head -c 200)\"; fi";
     static const char* kEject =
         "fail=''; for p in $(lsblk -nrp -o PATH,MOUNTPOINT \"$1\" | awk 'NF>1{print $1}'); do "
         "out=$(udisksctl unmount -b \"$p\" 2>&1) || { fail=\"$out\"; break; }; done; "
-        "if [ -n \"$fail\" ]; then notify-send -a end4pC -i dialog-error 'Could not eject the drive' \"$(printf %s \"$fail\" | head -c 200)\"; "
-        "else udisksctl power-off -b \"$1\" >/dev/null 2>&1; notify-send -a end4pC -i drive-removable-media 'Safe to remove' \"$2\"; fi";
+        "if [ -n \"$fail\" ]; then notify-send -a rei -i dialog-error 'Could not eject the drive' \"$(printf %s \"$fail\" | head -c 200)\"; "
+        "else udisksctl power-off -b \"$1\" >/dev/null 2>&1; notify-send -a rei -i drive-removable-media 'Safe to remove' \"$2\"; fi";
     if (eject) app.drives.ejecting.insert(d.parent);
     std::vector<const char*> args = {"bash", "-c", eject ? kEject : kMount, "bash", d.parent.c_str(), d.name.c_str()};
     if (!eject) for (const std::string& p : d.unmounted) args.push_back(p.c_str());

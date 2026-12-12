@@ -10,7 +10,7 @@ std::array<DeskWidget*, 9> deskList(App& app) { return {&app.todo, &app.weather,
 
 std::string deskFile(const DeskWidget& d) {
     const char* home = std::getenv("HOME");
-    return std::string(home ? home : "") + "/.local/state/end4pC/" + d.name + ".txt";
+    return std::string(home ? home : "") + "/.local/state/rei/" + d.name + ".txt";
 }
 
 void deskSave(const DeskWidget& d) {
@@ -58,7 +58,7 @@ bool deskFakeScreen(int& w, int& h) {
     if (fw == -2) {
         fw = -1;
         int a = 0, b = 0;
-        if (const char* e = std::getenv("END4PC_FAKE_SCREEN"); e && std::sscanf(e, "%dx%d", &a, &b) == 2 && a >= 400 && b >= 300) { fw = a; fh = b; }
+        if (const char* e = std::getenv("REI_FAKE_SCREEN"); e && std::sscanf(e, "%dx%d", &a, &b) == 2 && a >= 400 && b >= 300) { fw = a; fh = b; }
     }
     w = fw;
     h = fh;
@@ -172,7 +172,7 @@ void deskDraw(App& app, DeskWidget& d, bool force) {
     const int gapNow = deskGap(app);
     const double ox = big ? d.ml : kDeskRoom, oy = big ? d.mt : deskTopRoom(d);
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, SW, SH, d.scale.factor(), "end4pC-widget")) return;
+    if (!hidpi::begin(hf, SW, SH, d.scale.factor(), "rei-widget")) return;
     cairo_surface_t* surface = hf.surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -448,7 +448,7 @@ void deskOpen(App& app, DeskWidget& d) {
     deskFit(app, d);
     d.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, d.scale, d.surface, [&app, w = &d] { deskDraw(app, *w, true); });
-    const std::string ns = std::string("end4pC-widget-") + d.name;
+    const std::string ns = std::string("rei-widget-") + d.name;
     const Bar* home = widgetBar(app);
     d.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, d.surface, home ? home->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_BOTTOM, ns.c_str());
     zwlr_layer_surface_v1_set_anchor(d.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);

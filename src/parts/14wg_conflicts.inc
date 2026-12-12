@@ -58,7 +58,7 @@ void drawConflicts(App& app) {
     const CfGeom G = cfGeom(S.items.size());
     const int W = static_cast<int>(kCfgW), H = static_cast<int>(std::ceil(G.h));
     hidpi::Frame shmf;
-    if (!hidpi::begin(shmf, W, H, S.scale.factor(), "end4pC-conflicts")) return;
+    if (!hidpi::begin(shmf, W, H, S.scale.factor(), "rei-conflicts")) return;
     cairo_surface_t* surf = shmf.surface;
     cairo_t* cr = mkcr(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -83,7 +83,7 @@ void drawConflicts(App& app) {
     pango_font_description_free(fd2);
     pango_layout_set_width(B, static_cast<int>((kCfgW - 2 * kCfgPad) * PANGO_SCALE));
     pango_layout_set_alignment(B, PANGO_ALIGN_CENTER);
-    pango_layout_set_text(B, i18n::tr("These run next to end4pC and can fight with it for the notifications, the wallpaper or the bar."), -1);
+    pango_layout_set_text(B, i18n::tr("These run next to rei and can fight with it for the notifications, the wallpaper or the bar."), -1);
     setSource(cr, app.color("on_surface_variant"));
     cairo_move_to(cr, kCfgPad, ty + 40);
     pango_cairo_show_layout(cr, B);
@@ -166,7 +166,7 @@ size_t openConflicts(App& app, bool all) {
     const Bar* bar = mainBar(app);
     S.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, S.scale, S.surface, [&app] { drawConflicts(app); });
-    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-conflicts");
+    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-conflicts");
     zwlr_layer_surface_v1_set_anchor(S.layer, 0);
     zwlr_layer_surface_v1_set_size(S.layer, static_cast<uint32_t>(kCfgW), static_cast<uint32_t>(std::ceil(G.h)));
     zwlr_layer_surface_v1_set_exclusive_zone(S.layer, -1);
@@ -179,7 +179,7 @@ size_t openConflicts(App& app, bool all) {
 // At the first start of a session: look once, and say nothing when nothing runs.
 void conflictsStartupCheck(App& app) {
     if (!app.cfg.conflictCheck) return;
-    const std::string marker = runtimeDir() + "/end4pC-conflicts-checked";
+    const std::string marker = runtimeDir() + "/rei-conflicts-checked";
     if (access(marker.c_str(), F_OK) == 0) return;
     if (FILE* m = std::fopen(marker.c_str(), "w")) std::fclose(m);
     openConflicts(app, false);
@@ -187,7 +187,7 @@ void conflictsStartupCheck(App& app) {
 
 void cfCloseThem(App& app) {
     for (const CfItem& it : app.cf.items) runDetached({"pkill", "-x", it.comm.c_str()});
-    runDetached({"notify-send", "-a", "end4pC", "-i", "dialog-warning", i18n::tr("Programs closed"), i18n::tr("If they come back, take them out of your startup apps.")});
+    runDetached({"notify-send", "-a", "rei", "-i", "dialog-warning", i18n::tr("Programs closed"), i18n::tr("If they come back, take them out of your startup apps.")});
     closeConflicts(app);
 }
 

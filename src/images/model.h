@@ -1,4 +1,4 @@
-// Imag3s: what an edit is. No window and no drawing in here (so it can be tested alone): the marks drawn over a picture, the undo and redo of them,
+// Images: what an edit is. No window and no drawing in here (so it can be tested alone): the marks drawn over a picture, the undo and redo of them,
 // and the turn / mirror of the picture, with the maths that takes a point of the picture to the screen and back.
 #pragma once
 #include <algorithm>

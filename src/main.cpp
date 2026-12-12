@@ -23,7 +23,7 @@
 #include <pango/pangocairo.h>
 #include "shellfont.h"
 #include <poll.h>
-#ifdef END4PC_HAVE_UDEV
+#ifdef REI_HAVE_UDEV
 #include <libudev.h>
 #endif
 #include <sys/prctl.h>
@@ -102,7 +102,7 @@
 #include "notify_dbus.h"
 #include "polkit_dbus.h"
 #include "tray_dbus.h"
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef REI_HAVE_WALLPAPER_EGL
 #include "wallpaper_egl.h"
 #endif
 
@@ -179,14 +179,14 @@ namespace {
 int runShellDetached() {
     sockaddr_un a;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    bool running = fd >= 0 && unixAddr(a, runtimeDir() + "/end4pC.sock") == 0 && connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0;
+    bool running = fd >= 0 && unixAddr(a, runtimeDir() + "/rei.sock") == 0 && connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0;
     if (running) {
         const char ask[] = "config\n";
         char buf[64];
         running = write(fd, ask, sizeof ask - 1) > 0 && read(fd, buf, sizeof buf) > 0;
     }
     if (fd >= 0) close(fd);
-    if (running) { std::fprintf(stderr, "end4pC is already running\n"); return 0; }
+    if (running) { std::fprintf(stderr, "rei is already running\n"); return 0; }
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     if (n <= 0) return 1;
@@ -206,13 +206,13 @@ int runShellDetached() {
 
 void printUsage() {
     std::puts(
-        "end4pC - a light Wayland shell for Hyprland, niri and sway\n"
+        "rei - a light Wayland shell for Hyprland, niri and sway\n"
         "\n"
-        "usage: end4pC                      start the shell (foreground; the session does this, see hyprland/end4pC.lua, niri/end4pC.kdl, sway/)\n"
-        "       end4pC run                  start it detached (does nothing if it is already running)\n"
-        "       end4pC <command> [args]     talk to the running shell\n"
-        "       end4pC --version            the installed version\n"
-        "       end4pC update [--check|-y|--rollback]   update to the latest published version (code and assets only, never your settings or dotfiles)\n"
+        "usage: rei                      start the shell (foreground; the session does this, see hyprland/rei.lua, niri/rei.kdl, sway/)\n"
+        "       rei run                  start it detached (does nothing if it is already running)\n"
+        "       rei <command> [args]     talk to the running shell\n"
+        "       rei --version            the installed version\n"
+        "       rei update [--check|-y|--rollback]   update to the latest published version (code and assets only, never your settings or dotfiles)\n"
         "\n"
         "The shell:\n"
         "  restart                          restart the shell          quit                   stop it\n"
@@ -231,15 +231,15 @@ void printUsage() {
         "  audiomenu [open|close|tab output|input|apps]                the volume popup\n"
         "  desktopmenu [open [x y]|close]   the desktop's right-click menu\n"
         "  settings                         the Settings window        tools                  the Tools window\n"
-        "  play3r [song or folder]          the music player (opens it, or closes it; with a path it plays it)\n"
-        "  fil3s [folder]                   the file manager (a new window, on the folder if given)\n"
-        "  t3xt [file]                      the text editor (a new window, with the file open if given)\n"
-        "  imag3s [picture]                 the image viewer (a new window, with the picture open if given)\n"
-        "  calculat3 [expression]           the calculator (a new window, floating in the middle; starts on the expression if given)\n"
-        "  part3d                           the disk manager (a new window, floating in the middle; also makes bootable USB drives from an ISO)\n"
-        "  view3r [file.pdf]                the PDF viewer (a new window, with the document open if given)\n"
-        "  vid3os [video]                   the video player (a new window, playing the video if given)\n"
-        "  softwar3                         the software store: Flatpak, pacman, XBPS and the AUR (a new window)\n"
+        "  player [song or folder]          the music player (opens it, or closes it; with a path it plays it)\n"
+        "  files [folder]                   the file manager (a new window, on the folder if given)\n"
+        "  text [file]                      the text editor (a new window, with the file open if given)\n"
+        "  images [picture]                 the image viewer (a new window, with the picture open if given)\n"
+        "  calculator [expression]           the calculator (a new window, floating in the middle; starts on the expression if given)\n"
+        "  disks                           the disk manager (a new window, floating in the middle; also makes bootable USB drives from an ISO)\n"
+        "  viewer [file.pdf]                the PDF viewer (a new window, with the document open if given)\n"
+        "  videos [video]                   the video player (a new window, playing the video if given)\n"
+        "  software                         the software store: Flatpak, pacman, XBPS and the AUR (a new window)\n"
         "  osd volume | osd brightness      show the on-screen display\n"
         "\n"
         "Desktop widgets:\n"
@@ -265,9 +265,9 @@ int clientMain(const std::string& cmd) {
     if (cmd == "help" || cmd == "-h" || cmd == "--help") { printUsage(); return 0; }
     sockaddr_un a;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0 || unixAddr(a, runtimeDir() + "/end4pC.sock") < 0 ||
+    if (fd < 0 || unixAddr(a, runtimeDir() + "/rei.sock") < 0 ||
         connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) < 0) {
-        std::fprintf(stderr, "end4pC is not running\n");
+        std::fprintf(stderr, "rei is not running\n");
         return 1;
     }
     std::string msg = cmd + "\n";
@@ -279,20 +279,20 @@ int clientMain(const std::string& cmd) {
     return 0;
 }
 
-// `end4pC update`: scripts/update.sh of the shell's folder (the binary lives in <folder>/build), with the rest of the arguments.
+// `rei update`: scripts/update.sh of the shell's folder (the binary lives in <folder>/build), with the rest of the arguments.
 int runUpdate(int argc, char** argv) {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    if (n <= 0) { std::fprintf(stderr, "end4pC: cannot tell where it is installed\n"); return 1; }
+    if (n <= 0) { std::fprintf(stderr, "rei: cannot tell where it is installed\n"); return 1; }
     exe[n] = 0;
     std::string dir = exe;
-    for (int up = 0; up < 2; up++) dir = dir.substr(0, dir.find_last_of('/'));  // .../build/end4pC -> the shell's folder
+    for (int up = 0; up < 2; up++) dir = dir.substr(0, dir.find_last_of('/'));  // .../build/rei -> the shell's folder
     const std::string script = dir + "/scripts/update.sh";
     std::vector<char*> args = {const_cast<char*>("bash"), const_cast<char*>(script.c_str())};
     for (int i = 0; i < argc; i++) args.push_back(argv[i]);
     args.push_back(nullptr);
     execvp("bash", args.data());
-    std::perror("end4pC update");
+    std::perror("rei update");
     return 1;
 }
 
@@ -303,7 +303,7 @@ int main(int argc, char** argv) {
     signal(SIGPIPE, SIG_IGN);
     if (argc > 1) {
         const std::string first = argv[1];
-        if (first == "--version" || first == "-v" || first == "version") { std::puts("end4pC " END4PC_VERSION); return 0; }
+        if (first == "--version" || first == "-v" || first == "version") { std::puts("rei " REI_VERSION); return 0; }
         if (first == "update" || first == "--update") return runUpdate(argc - 2, argv + 2);
         if (first == "selector" && argc > 2) {
             const std::string action = argv[2];
@@ -314,7 +314,7 @@ int main(int argc, char** argv) {
                 if (!connector.empty() && connector.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.:+") == std::string::npos)
                     return clientMain(first + " --monitor " + connector);
             }
-            std::fputs("usage: end4pC selector [toggle|open|close|--all|--monitor CONNECTOR]\n", stderr);
+            std::fputs("usage: rei selector [toggle|open|close|--all|--monitor CONNECTOR]\n", stderr);
             return 1;
         }
         std::string cmd = first;  // the whole command line: `set theme dracula` must arrive as one IPC message, not just "set"
@@ -324,12 +324,12 @@ int main(int argc, char** argv) {
     {
         sockaddr_un a;
         const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-        const bool running = fd >= 0 && unixAddr(a, runtimeDir() + "/end4pC.sock") == 0 && connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0;
+        const bool running = fd >= 0 && unixAddr(a, runtimeDir() + "/rei.sock") == 0 && connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0;
         if (fd >= 0) close(fd);
         if (running || isatty(STDOUT_FILENO)) {
             printUsage();
             std::puts(running ? "\n(the shell is already running: nothing was started)"
-                              : "\n(no command: the shell would start here in the foreground; the session does that for you. To start it by hand: end4pC run)");
+                              : "\n(no command: the shell would start here in the foreground; the session does that for you. To start it by hand: rei run)");
             return running ? 0 : 0;
         }
     }
@@ -411,7 +411,7 @@ int main(int argc, char** argv) {
     startPolkit(app);
     {  // the apps of Tools > Autostart: once per login, not each time the shell restarts (scripts/autostart.py waits for each app's window)
         const char* rt = std::getenv("XDG_RUNTIME_DIR");
-        const std::string marker = std::string(rt ? rt : "/tmp") + "/end4pC-autostarted";
+        const std::string marker = std::string(rt ? rt : "/tmp") + "/rei-autostarted";
         if (access(marker.c_str(), F_OK) != 0) {
             if (FILE* m = std::fopen(marker.c_str(), "w")) std::fclose(m);
             const std::string script = assetsDir() + "/../scripts/autostart.py";
@@ -420,14 +420,14 @@ int main(int argc, char** argv) {
     }
     if (app.cfg.lockOnStart) {
         const char* rt = std::getenv("XDG_RUNTIME_DIR");
-        const std::string marker = std::string(rt ? rt : "/tmp") + "/end4pC-started";
+        const std::string marker = std::string(rt ? rt : "/tmp") + "/rei-started";
         if (access(marker.c_str(), F_OK) != 0) {
             if (FILE* m = std::fopen(marker.c_str(), "w")) std::fclose(m);
             char exe[4096] = {};
             const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
             if (n > 0) {
                 std::string lock(exe, n);
-                lock = lock.substr(0, lock.rfind('/')) + "/end4pC-lock";
+                lock = lock.substr(0, lock.rfind('/')) + "/rei-lock";
                 runDetached({lock.c_str(), "--startup"});
             }
         }
@@ -447,7 +447,7 @@ int main(int argc, char** argv) {
     deskVizRestore(app);
     gameNotesGhostSync(app);
 
-    const std::string sockPath = runtimeDir() + "/end4pC.sock";
+    const std::string sockPath = runtimeDir() + "/rei.sock";
     int ipcFd = listenSocket(sockPath);
     if (ipcFd < 0) std::fprintf(stderr, "warning: could not open %s\n", sockPath.c_str());
     int wmFd = wmEventSocket();  // -1 when the compositor has no event socket (Hyprland's socket2, niri's event stream)
@@ -533,7 +533,7 @@ int main(int argc, char** argv) {
             const int ms = std::max<int>(1, std::chrono::duration_cast<std::chrono::milliseconds>(when - before).count());
             timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
         };
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef REI_HAVE_WALLPAPER_EGL
         static std::chrono::steady_clock::time_point eglIdleSince{};
         if (app.wallpaperEgl && !app.cc.open() &&
             std::none_of(app.bars.begin(), app.bars.end(), [](const auto& bar) { return bar->wpTransition != nullptr; })) {
@@ -550,6 +550,16 @@ int main(int argc, char** argv) {
         if (app.conflictCheckAt != std::chrono::steady_clock::time_point{}) {
             if (before >= app.conflictCheckAt) { app.conflictCheckAt = {}; conflictsStartupCheck(app); }
             else wakeIn(app.conflictCheckAt);
+        }
+        {   // Polkit agent: retry registration if polkitd/session wasn't ready at startup.
+            static auto nextPkRetry = std::chrono::steady_clock::time_point{};
+            if (!app.pkBus) {
+                if (nextPkRetry == std::chrono::steady_clock::time_point{}) nextPkRetry = before + std::chrono::seconds(5);
+                if (before >= nextPkRetry) { startPolkit(app); nextPkRetry = before + std::chrono::seconds(10); }
+                else wakeIn(nextPkRetry);
+            } else {
+                nextPkRetry = {};
+            }
         }
         if (app.cfg.wallpaperAuto) {
             const auto every = std::chrono::minutes(app.cfg.wallpaperAutoMin);
@@ -1143,7 +1153,7 @@ int main(int argc, char** argv) {
     if (wmFd >= 0) close(wmFd);
     for (auto& bar : app.bars) destroyBar(*bar);
     app.bars.clear();
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef REI_HAVE_WALLPAPER_EGL
     app.wallpaperEgl.reset();
 #endif
     wl_display_disconnect(app.display);

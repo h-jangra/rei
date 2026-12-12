@@ -57,7 +57,7 @@ def capture_apps(graph):
         peers[target].append(nodes.get(source, {}))
     apps = [set(), set(), set()]
     for ident, node in nodes.items():
-        if node.get("stream.capture.sink") in (True, "true") or node.get("node.name") == "end4pC":
+        if node.get("stream.capture.sink") in (True, "true") or node.get("node.name") == "rei":
             continue
         kind = node.get("media.class")
         links = peers[ident]

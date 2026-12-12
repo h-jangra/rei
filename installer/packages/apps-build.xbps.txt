@@ -1,11 +1,11 @@
 # Build deps for optional apps (install only for apps you selected).
-# play3r
-play3r|ffmpeg-devel
-play3r|taglib-devel
-play3r|pipewire-devel
-# view3r
-view3r|poppler-glib-devel
-# vid3os
-vid3os|mpv-devel
-# softwar3 (optional jxl thumbnails)
-softwar3|libjxl-devel
+# player
+player|ffmpeg-devel
+player|taglib-devel
+player|pipewire-devel
+# viewer
+viewer|poppler-glib-devel
+# videos
+videos|mpv-devel
+# software (optional jxl thumbnails)
+software|libjxl-devel

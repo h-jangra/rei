@@ -86,7 +86,7 @@ void fpsCapAllocBuffer() {
     if (!c.app->shm || c.bw <= 0 || c.bh <= 0 || c.bw > 16384 || c.bh > 16384 || !c.fmt) { c.dead = true; return; }
     const int stride = c.bw * 4;
     const size_t size = static_cast<size_t>(stride) * c.bh;
-    const int fd = memfd_create("end4pC-fps", 0);
+    const int fd = memfd_create("rei-fps", 0);
     if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); c.dead = true; return; }
     c.map = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (c.map == MAP_FAILED) { c.map = nullptr; close(fd); c.dead = true; return; }
@@ -309,7 +309,7 @@ void drawFpsGhost(App& app) {
     if (!G.fpsGhostSurface || !G.fpsGhostConfigured) return;
     const int R = kLaunShadow + 4, W = static_cast<int>(kGameCardW) + 2 * R, H = static_cast<int>(kGameFpsH) + 2 * R;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, G.fpsGhostScale.factor(), "end4pC-fps-ghost")) return;
+    if (!hidpi::begin(hf, W, H, G.fpsGhostScale.factor(), "rei-fps-ghost")) return;
     cairo_surface_t* surf = hf.surface;
     cairo_t* cr = mkcr(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -354,7 +354,7 @@ void openFpsGhost(App& app) {
     if (bar && bar->wpH > 0) G.wy[GwFps] = std::clamp(G.wy[GwFps], 0.0, std::max(0.0, static_cast<double>(bar->wpH) - kGameFpsH));
     G.fpsGhostSurface = wl_compositor_create_surface(app.compositor);
     attachScale(app, G.fpsGhostScale, G.fpsGhostSurface, [&app] { drawFpsGhost(app); });
-    G.fpsGhostLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, G.fpsGhostSurface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-game-fps");
+    G.fpsGhostLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, G.fpsGhostSurface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-game-fps");
     zwlr_layer_surface_v1_set_anchor(G.fpsGhostLayer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
     zwlr_layer_surface_v1_set_size(G.fpsGhostLayer, static_cast<int>(kGameCardW) + 2 * R, static_cast<int>(kGameFpsH) + 2 * R);
     zwlr_layer_surface_v1_set_margin(G.fpsGhostLayer, static_cast<int>(G.wy[GwFps]) - R, 0, 0, static_cast<int>(G.wx[GwFps]) - R);

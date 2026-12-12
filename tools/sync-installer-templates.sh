@@ -5,8 +5,8 @@
 #
 # The copy is VERBATIM: nothing is rewritten or generalised. The only change is that the home folder (an absolute path of this machine)
 # becomes the placeholder @HOME@, which install.sh puts back on the new machine. Generated files that depend on your palette
-# (sway end4pC-colors, niri end4pC-colors.kdl) go along as they are: install.sh regenerates the sway one at the first start (sway-palette),
-# and the niri one is replaced the first time the colours are written. Settings -> Niri's file (end4pC-user.kdl) goes as an empty one:
+# (sway rei-colors, niri rei-colors.kdl) go along as they are: install.sh regenerates the sway one at the first start (sway-palette),
+# and the niri one is replaced the first time the colours are written. Settings -> Niri's file (rei-user.kdl) goes as an empty one:
 # it holds what you changed in Settings, which is yours. Caches, backups and notes of this machine are left out.
 # At the end it prints every line that differs from the live config, and stops if a personal string is still in the templates.
 set -euo pipefail
@@ -26,7 +26,7 @@ find "$T/sway" \( -name '*.bak' -o -name '*.log' -o -name '*~' -o -name '*.orig'
 echo "==> niri  ($CONFIG/niri -> installer/templates/niri)"
 [ -f "$CONFIG/niri/config.kdl" ] || { echo "no $CONFIG/niri/config.kdl"; exit 1; }
 rm -rf "$T/niri"; mkdir -p "$T/niri"
-for f in config.kdl hyprland-parity.kdl end4pC-colors.kdl; do
+for f in config.kdl hyprland-parity.kdl rei-colors.kdl; do
     [ -f "$CONFIG/niri/$f" ] && cp -a "$CONFIG/niri/$f" "$T/niri/$f"
 done
 chmod 644 "$T"/niri/* 2>/dev/null || true
@@ -35,8 +35,8 @@ echo "==> mango  ($CONFIG/mango -> installer/templates/mango)"
 [ -f "$CONFIG/mango/config.toml" ] || { echo "no $CONFIG/mango/config.toml"; exit 1; }
 mkdir -p "$T/mango"
 cp -a "$CONFIG/mango/config.toml" "$T/mango/config.toml"
-cat > "$T/niri/end4pC-user.kdl" <<'KDL'
-// end4pC: made by Settings -> Niri (scripts/niriconf.py). This file is rewritten on every change: edit it from there.
+cat > "$T/niri/rei-user.kdl" <<'KDL'
+// rei: made by Settings -> Niri (scripts/niriconf.py). This file is rewritten on every change: edit it from there.
 // state: {"rules":{},"values":{}}
 
 KDL
@@ -63,6 +63,6 @@ done
 echo "==> difference from the live configs (besides the substitution and what is left out)"
 for pair in "sway:sway" "niri:niri" "mango:mango"; do
     n="${pair%%:*}"
-    diff -rq "$CONFIG/$n" "$T/$n" 2>/dev/null | grep -v "__pycache__\|end4pC-backup\|config.kdl.end4pC\|config.toml.bak" | sed 's/^/    /' || true
+    diff -rq "$CONFIG/$n" "$T/$n" 2>/dev/null | grep -v "__pycache__\|rei-backup\|config.kdl.rei\|config.toml.bak" | sed 's/^/    /' || true
 done
 echo "done: $(find "$T" -type f | wc -l) files in installer/templates"

@@ -36,7 +36,7 @@ cairo_surface_t* swImage(const App& app, const SwitcherWin& w) {
     return w.thumb;
 }
 
-std::string swCacheDir() { return homeDir() + "/.cache/end4pC/switcher"; }
+std::string swCacheDir() { return homeDir() + "/.cache/rei/switcher"; }
 
 struct SwLayout {
     int cols = 1, rows = 1, visRows = 1, firstRow = 0;
@@ -103,7 +103,7 @@ void drawSwitcher(App& app) {
     if (S.rendering.defer([&app] { drawSwitcher(app); })) return;
     const int W = S.w, H = S.h;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&S.rendering, app.cfg.renderOptimizations, app.shm, W, H, S.scale.factor(), "end4pC-switcher")) return;
+    if (!frame.begin(&S.rendering, app.cfg.renderOptimizations, app.shm, W, H, S.scale.factor(), "rei-switcher")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
     const double rev = std::clamp(S.anim.reveal, 0.0, 1.0);
     setSource(cr, app.color("scrim"), 0.28 * rev);
@@ -364,7 +364,7 @@ void swStep(App& app, int dir, bool sticky) {
 
     S.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, S.scale, S.surface, [&app] { drawSwitcher(app); });
-    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-switcher");
+    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-switcher");
     zwlr_layer_surface_v1_set_anchor(S.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_size(S.layer, 0, 0);
     zwlr_layer_surface_v1_set_exclusive_zone(S.layer, -1);

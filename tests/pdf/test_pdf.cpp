@@ -1,4 +1,4 @@
-// Tests of the layout of View3r (src/pdf/model.h): the column of pages, the page at a height, the zoom that fits.
+// Tests of the layout of Viewer (src/pdf/model.h): the column of pages, the page at a height, the zoom that fits.
 #include <cstdio>
 #include <cstdlib>
 

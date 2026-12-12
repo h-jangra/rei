@@ -1,4 +1,4 @@
-// The audio engine of Play3r without a sound card: a real file is decoded, the position runs, a seek lands where it should and the end is
+// The audio engine of Player without a sound card: a real file is decoded, the position runs, a seek lands where it should and the end is
 // reported. Needs one audio file (the first argument, or any .mp3 of ~/Music); skips with exit 0 when there is none.
 #include "../../src/player/engine.h"
 

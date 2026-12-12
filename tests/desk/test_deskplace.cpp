@@ -19,7 +19,7 @@ static Item widget(const char* name, int w, int h, int minW, int minH, bool resi
     it.name = name; it.w = w; it.h = h; it.minW = minW; it.minH = minH; it.resizable = resizable;
     return it;
 }
-// The widgets as the user has them today (sizes from ~/.local/state/end4pC), plus the others at their default sizes.
+// The widgets as the user has them today (sizes from ~/.local/state/rei), plus the others at their default sizes.
 static std::vector<Item> userFour() {
     return {widget("clock", 420, 200, 180, 120, true), widget("weather", 360, 212, 360, 212, false), widget("calendar", 358, 300, 280, 300, true),
             widget("resources", 357, 467, 200, 200, true)};

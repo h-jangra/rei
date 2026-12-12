@@ -1,13 +1,13 @@
-// end4pC-greet — the greetd login screen over the blurred, dimmed wallpaper, on
+// rei-greet — the greetd login screen over the blurred, dimmed wallpaper, on
 // layer-shell surfaces of greet-session's host compositor. The password goes to
 // greetd (src/greetproto.h), never to PAM directly. The look is published by
-// --sync to /var/lib/end4pC-greet/look (the greeter user cannot read the owner's home).
+// --sync to /var/lib/rei-greet/look (the greeter user cannot read the owner's home).
 //
-//   end4pC-greet                 the login screen (GREETD_SOCK from greetd)
-//   end4pC-greet --demo          same face over your session; password "end4pC", Esc leaves
-//   end4pC-greet --shot DIR      paint the states as PNGs, no Wayland
-//   end4pC-greet --sync          publish the look for the greeter user
-//   end4pC-greet host-config mango|niri|hyprland|sway [--plain]
+//   rei-greet                 the login screen (GREETD_SOCK from greetd)
+//   rei-greet --demo          same face over your session; password "rei", Esc leaves
+//   rei-greet --shot DIR      paint the states as PNGs, no Wayland
+//   rei-greet --sync          publish the look for the greeter user
+//   rei-greet host-config mango|niri|hyprland|sway [--plain]
 
 #include <cairo.h>
 #include "greetdata.h"
@@ -75,20 +75,20 @@ using Clock = std::chrono::steady_clock;
 std::string homeDir() { const char* h = std::getenv("HOME"); return h ? h : ""; }
 std::string userStateDir() {
     const char* d = std::getenv("XDG_STATE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.local/state") + "/end4pC";
+    return (d ? std::string(d) : homeDir() + "/.local/state") + "/rei";
 }
 std::string userCacheDir() {
     const char* d = std::getenv("XDG_CACHE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.cache") + "/end4pC";
+    return (d ? std::string(d) : homeDir() + "/.cache") + "/rei";
 }
 std::string userConfigFile() {
     const char* d = std::getenv("XDG_DATA_HOME");
     const char* x = std::getenv("XDG_CONFIG_HOME");
     const std::string data = d && *d ? std::string(d) : homeDir() + "/.local/share";
     const std::string home = x && *x ? std::string(x) : homeDir() + "/.config";
-    const std::string now = data + "/end4pC/config.json";
+    const std::string now = data + "/rei/config.json";
     if (access(now.c_str(), F_OK) == 0) return now;
-    for (const std::string& old : {home + "/end4pC-user/config.json", home + "/end4pC/config.json"})
+    for (const std::string& old : {home + "/rei-user/config.json", home + "/rei/config.json"})
         if (access(old.c_str(), F_OK) == 0) return old;
     return now;
 }
@@ -187,8 +187,8 @@ void applyUiBackground(const std::string& colorMode, const std::string& uiBackgr
 }
 
 std::string lookDirPath() {
-    if (const char* e = std::getenv("END4PC_GREET_LOOK")) return e;
-    return "/var/lib/end4pC-greet/look";
+    if (const char* e = std::getenv("REI_GREET_LOOK")) return e;
+    return "/var/lib/rei-greet/look";
 }
 struct Look {
     bool fromFile = false;
@@ -365,11 +365,11 @@ void demoThread() {
         if (a->kind == Ask::Login) {
             std::this_thread::sleep_for(std::chrono::milliseconds(400));
             if (!a->pass) pushEv({Ev::Prompt, true, false, "Password:"});
-            else if (*a->pass == "end4pC") pushEv({Ev::Started});
+            else if (*a->pass == "rei") pushEv({Ev::Started});
             else pushEv({Ev::Failed});
         } else if (a->kind == Ask::Answer) {
             std::this_thread::sleep_for(std::chrono::milliseconds(400));
-            pushEv(a->answer && *a->answer == "end4pC" ? Ev{Ev::Started} : Ev{Ev::Failed});
+            pushEv(a->answer && *a->answer == "rei" ? Ev{Ev::Started} : Ev{Ev::Failed});
         }
         wipeStr(const_cast<std::string&>(a->user));
         if (a->pass) wipeStr(const_cast<std::string&>(*a->pass));
@@ -729,7 +729,7 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
         }
     }
     if (g.demo) {
-        const std::string dh = "Demo: password end4pC, Esc to leave";
+        const std::string dh = "Demo: password rei, Esc to leave";
         const TextSize ds = text(cr, dh, 0, 0, 11 * S, false, onSurfVar, 1, false);
         text(cr, dh, cardX + (cardW - ds.w) / 2, cardY + cardH + 14 * S, 11 * S, false, onSurfVar, 0.85);
     }
@@ -775,7 +775,7 @@ void statusFile(const char* what, long ms) {
     if (g.demo) return;
     const char* rt = std::getenv("XDG_RUNTIME_DIR");
     if (!rt || !*rt) return;
-    const std::string path = std::string(rt) + "/end4pC-greet.status";
+    const std::string path = std::string(rt) + "/rei-greet.status";
     const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd < 0) return;
     char buf[64];
@@ -784,8 +784,8 @@ void statusFile(const char* what, long ms) {
     close(fd);
 }
 std::string greeterStateDir() {
-    if (const char* e = std::getenv("END4PC_GREET_STATE")) return e;
-    if (access("/var/lib/end4pC-greet/state", X_OK) == 0) return "/var/lib/end4pC-greet/state";
+    if (const char* e = std::getenv("REI_GREET_STATE")) return e;
+    if (access("/var/lib/rei-greet/state", X_OK) == 0) return "/var/lib/rei-greet/state";
     return userCacheDir() + "/greet-state";
 }
 void rememberLast() {
@@ -816,10 +816,10 @@ void runDetached(const char* file, std::initializer_list<const char*> args) {
     if (pid > 0) { int st = 0; waitpid(pid, &st, 0); }
 }
 void hostQuit() {
-    // Only quit a host greet-session spawned for us (END4PC_GREET_HOST): quitting a host we
+    // Only quit a host greet-session spawned for us (REI_GREET_HOST): quitting a host we
     // are merely a guest on would close the owner's session.
     if (g.demo) return;
-    const char* host = std::getenv("END4PC_GREET_HOST");
+    const char* host = std::getenv("REI_GREET_HOST");
     if (!host || !*host) return;
     if (std::strcmp(host, "sway") == 0) runDetached("swaymsg", {"exit"});
     else if (std::strcmp(host, "mango") == 0) runDetached("mmsg", {"dispatch quit"});
@@ -849,7 +849,7 @@ void cycleUser(int dir) {
 }
 void switchLayout() {
     if (g.layouts.size() < 2) return;
-    const char* host = std::getenv("END4PC_GREET_HOST");
+    const char* host = std::getenv("REI_GREET_HOST");
     if (!host || !*host) return;
     if (std::strcmp(host, "sway") == 0) {
         runDetached("swaymsg", {"input type:keyboard xkb_switch_layout next"});
@@ -944,7 +944,7 @@ void onEv(const Ev& e) {
             hostQuit();  // host dies in parallel with the fade; greetd proceeds only once greet-session exits (5 s grace, then force-kill)
             break;
         case Ev::Lost:
-            std::fprintf(stderr, "end4pC-greet: greetd: %s\n", e.text.c_str());
+            std::fprintf(stderr, "rei-greet: greetd: %s\n", e.text.c_str());
             g.statusText = "No connection to greetd";
             g.statusBad = true;
             g.phase = back;
@@ -972,7 +972,7 @@ void draw(Output& o) {
     if (!o.configured || o.w <= 0 || o.h <= 0) return;
     if (!g.bornAt) g.bornAt = Clock::now();
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, o.w, o.h, o.scale.factor(), "end4pC-greet")) return;
+    if (!hidpi::begin(hf, o.w, o.h, o.scale.factor(), "rei-greet")) return;
     cairo_t* cr = mkcr(hf.surface);
     paintFrame(cr, o.w, o.h, &o);
     cairo_destroy(cr);
@@ -1008,7 +1008,7 @@ void createLayerSurface(Output& o) {
     o.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(o.scale, o.surface, g.viewporter, g.fscaleMgr, [op = &o] { draw(*op); });
     o.layer = zwlr_layer_shell_v1_get_layer_surface(g.layerShell, o.surface, o.output,
-                                                    ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-greet");
+                                                    ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-greet");
     zwlr_layer_surface_v1_add_listener(o.layer, &kLayerListener, &o);
     zwlr_layer_surface_v1_set_anchor(o.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
                                                   ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
@@ -1331,7 +1331,7 @@ std::vector<greetdata::Session> loadSessions() {
     return out;
 }
 std::pair<std::string, std::string> loadLast() {
-    for (const std::string& dir : {greeterStateDir(), std::string("/var/lib/end4pC-greet/state")}) {
+    for (const std::string& dir : {greeterStateDir(), std::string("/var/lib/rei-greet/state")}) {
         const std::string t = readFile(dir + "/last");
         if (t.empty()) continue;
         std::istringstream in(t);
@@ -1434,7 +1434,7 @@ int syncLook() {
     const std::string colors = readFile(userStateDir() + "/generated/colors.json");
     const std::string trimmed = greetdata::trim(colors);
     if (trimmed.empty() || trimmed.front() != '{') {
-        std::fprintf(stderr, "end4pC-greet --sync: no colours at %s\n", (userStateDir() + "/generated/colors.json").c_str());
+        std::fprintf(stderr, "rei-greet --sync: no colours at %s\n", (userStateDir() + "/generated/colors.json").c_str());
         return 1;
     }
     const std::string cfg = readFile(userConfigFile());
@@ -1470,9 +1470,9 @@ int syncLook() {
     out += "\"kbLayout\": " + greetproto::jsonEscape(kbLayout.empty() ? "us" : kbLayout) + ",\n";
     out += "\"kbSwitch\": " + greetproto::jsonEscape(kbSwitch) + ",\n";
     if (!wallName.empty()) out += "\"wallpaper\": " + greetproto::jsonEscape(wallName) + ",\n";
-    out += "\"_\": \"written by end4pC-greet --sync (the greeter user reads this; do not edit colours by hand)\"\n}\n";
+    out += "\"_\": \"written by rei-greet --sync (the greeter user reads this; do not edit colours by hand)\"\n}\n";
     if (!writeAtomic(dir + "/look.json", out, 0644)) {
-        std::fprintf(stderr, "end4pC-greet --sync: cannot write %s/look.json\n", dir.c_str());
+        std::fprintf(stderr, "rei-greet --sync: cannot write %s/look.json\n", dir.c_str());
         return 1;
     }
     return 0;
@@ -1537,7 +1537,7 @@ int run() {
     if (!g.demo) harden();
     if (!g.demo && !std::getenv("GREETD_SOCK")) {
         // Started by hand instead of by greetd: say so instead of flashing the face for 3 s.
-        std::fprintf(stderr, "end4pC-greet: GREETD_SOCK is not set — greetd starts this greeter via installer/greetd/greet-session;\n"
+        std::fprintf(stderr, "rei-greet: GREETD_SOCK is not set — greetd starts this greeter via installer/greetd/greet-session;\n"
                              "run with --demo to try it inside your session.\n");
         hostQuit();
         return 1;
@@ -1549,13 +1549,13 @@ int run() {
 
     g.xkbCtx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-greet: no Wayland display\n"); hostQuit(); return 1; }  // quit the host too: greet-session waits on it; a live host with no greeter is a blank screen forever
+    if (!g.display) { std::fprintf(stderr, "rei-greet: no Wayland display\n"); hostQuit(); return 1; }  // quit the host too: greet-session waits on it; a live host with no greeter is a blank screen forever
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
     wl_display_roundtrip(g.display);
     wl_display_roundtrip(g.display);
     if (!g.compositor || !g.shm || !g.layerShell) {
-        std::fprintf(stderr, "end4pC-greet: the compositor lacks layer-shell\n");
+        std::fprintf(stderr, "rei-greet: the compositor lacks layer-shell\n");
         hostQuit();  // same reason as the display failure above
         return 1;
     }
@@ -1629,14 +1629,14 @@ void stamp(const char* what) {  // stage times in greet.log: which leg of a logi
     localtime_r(&tt, &lt);
     char buf[64];
     std::strftime(buf, sizeof buf, "%F %T", &lt);
-    std::fprintf(stderr, "%s.%03ld end4pC-greet: %s\n", buf, ms, what);
+    std::fprintf(stderr, "%s.%03ld rei-greet: %s\n", buf, ms, what);
 }
 
 int main(int argc, char** argv) {
     const std::string arg1 = argc > 1 ? argv[1] : "";
-    if (arg1 == "--version") { std::printf("end4pC-greet %s\n", END4PC_VERSION); return 0; }
+    if (arg1 == "--version") { std::printf("rei-greet %s\n", REI_VERSION); return 0; }
     if (arg1 == "-h" || arg1 == "--help") {
-        std::printf("end4pC-greet [--demo] | --shot DIR | --sync | host-config mango|niri|hyprland|sway [--plain]\n");
+        std::printf("rei-greet [--demo] | --shot DIR | --sync | host-config mango|niri|hyprland|sway [--plain]\n");
         return 0;
     }
     if (arg1 == "--sync") return syncLook();
@@ -1648,7 +1648,7 @@ int main(int argc, char** argv) {
         if (host == "mango") {
             std::fputs(greetdata::buildMangoConfig(layout, look.kbSwitch, look.numlock, plain).c_str(), stdout);
         } else if (host == "niri" || host == "hyprland" || host == "sway") {
-            std::string bin = exeDir() + "/end4pC-greet";
+            std::string bin = exeDir() + "/rei-greet";
             char self[PATH_MAX];
             const ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
             if (n > 0) { self[n] = 0; bin = self; }
@@ -1656,13 +1656,13 @@ int main(int argc, char** argv) {
             else if (host == "niri") std::fputs(greetdata::buildNiriConfig(layout, look.kbSwitch, look.numlock, plain, bin).c_str(), stdout);
             else std::fputs(greetdata::buildHyprlandConfig(layout, look.kbSwitch, look.numlock, plain, bin).c_str(), stdout);
         } else {
-            std::fprintf(stderr, "end4pC-greet host-config: mango, niri, hyprland or sway\n");
+            std::fprintf(stderr, "rei-greet host-config: mango, niri, hyprland or sway\n");
             return 2;
         }
         return 0;
     }
     if (arg1 == "--shot") {
-        if (argc < 3) { std::fprintf(stderr, "end4pC-greet --shot DIR\n"); return 2; }
+        if (argc < 3) { std::fprintf(stderr, "rei-greet --shot DIR\n"); return 2; }
         return shot(argv[2]);
     }
     g.demo = arg1 == "--demo";
@@ -1671,6 +1671,6 @@ int main(int argc, char** argv) {
     readClockPeriods();
     applyShellFont(g_look.fontFamily, g_look.fontWeightText, g_look.fontWeightTitle);
     loadData();
-    if (g.sessions.empty() && !g.demo) std::fprintf(stderr, "end4pC-greet: no Wayland sessions found\n");
+    if (g.sessions.empty() && !g.demo) std::fprintf(stderr, "rei-greet: no Wayland sessions found\n");
     return run();
 }

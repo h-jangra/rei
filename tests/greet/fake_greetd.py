@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A fake greetd for manual greeter tests: wrong password, then right password +
 an info message + a visible second prompt, then the session start. Run it, point
-GREETD_SOCK at its socket, and drive end4pC-greet with wtype under a compositor.
+GREETD_SOCK at its socket, and drive rei-greet with wtype under a compositor.
 Every request is logged; exits 0 when the expected conversation completes."""
 import json
 import os

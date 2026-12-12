@@ -643,7 +643,7 @@ void drawIslandCard(App& app) {
     g_icTicking = false;
     const int W = C.surfW, H = C.surfH;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, C.scale.factor(), "end4pC-island")) return;
+    if (!hidpi::begin(hf, W, H, C.scale.factor(), "rei-island")) return;
     cairo_surface_t* surf = hf.surface;
     cairo_t* cr = mkcr(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -807,7 +807,7 @@ void openIslandCard(App& app, Bar* bar) {
     C.configured = false;
     C.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, C.scale, C.surface, [&app] { drawIslandCard(app); });
-    C.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, C.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-island-card");
+    C.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, C.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-island-card");
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
     zwlr_layer_surface_v1_set_anchor(C.layer, (atBottom ? kB : kT) | kL);
     const int edgeM = static_cast<int>(edgeGap - kIcRoom);
@@ -1199,7 +1199,7 @@ void focusNotifApp(App& app, uint32_t id) {
 
 void alarmAction(App& app, const Notif& n, const std::string& key);  // (14u_timers.inc)
 void notifInvoke(App& app, uint32_t id, const std::string& key) {
-    if (const Notif* n = findNotif(app, id); n && n->desktopEntry == "end4pC-alarm") { alarmAction(app, *n, key); return; }  // (the alarm of a timer or a reminder is ours)
+    if (const Notif* n = findNotif(app, id); n && n->desktopEntry == "rei-alarm") { alarmAction(app, *n, key); return; }  // (the alarm of a timer or a reminder is ours)
     if (app.bus) notifyd_emit_action(app.bus, id, key.c_str());
     if (key == "default") focusNotifApp(app, id);
 }

@@ -1,15 +1,15 @@
-// What Calculat3 does and its Wayland window: the expression being typed, working it out, the history, the keys, the mouse, the loop.
-// Included once by calculat3.cpp, inside its anonymous namespace (after ui.h).
+// What Calculator does and its Wayland window: the expression being typed, working it out, the history, the keys, the mouse, the loop.
+// Included once by calculator.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
 void say(const std::string& msg) { g.toast = msg; g.toastAt = Clock::now(); g.dirty = true; }
 void wake() { const char c = 1; if (g_wakeFd >= 0 && write(g_wakeFd, &c, 1) < 0) {} }
 void requestQuit() { g.running = false; }
 
-// ---- what is kept between runs (~/.local/share/end4pC/calculat3*.txt) ---------------------------------------------------------------------
-std::string settingsPath() { return dataDir() + "/calculat3.txt"; }
-std::string historyPath() { return dataDir() + "/calculat3-history.txt"; }
-std::string namesPath() { return dataDir() + "/calculat3-names.txt"; }
+// ---- what is kept between runs (~/.local/share/rei/calculator*.txt) ---------------------------------------------------------------------
+std::string settingsPath() { return dataDir() + "/calculator.txt"; }
+std::string historyPath() { return dataDir() + "/calculator-history.txt"; }
+std::string namesPath() { return dataDir() + "/calculator-names.txt"; }
 
 void saveSettings() {
     std::error_code ec;
@@ -525,7 +525,7 @@ Buffer* acquireBuffer(int width, int height, double scale) {
     if (!spare) return nullptr;
     spare->clear();
     auto& frame = spare->frame;
-    if (!hidpi::begin(frame, width, height, scale, "end4pC-calculat3")) return nullptr;
+    if (!hidpi::begin(frame, width, height, scale, "rei-calculator")) return nullptr;
     wl_shm_pool* pool = wl_shm_create_pool(g.shm, frame.fd, static_cast<int32_t>(frame.size));
     if (pool) {
         spare->buffer = wl_shm_pool_create_buffer(pool, 0, frame.pw, frame.ph, frame.stride, WL_SHM_FORMAT_ARGB8888);
@@ -631,10 +631,10 @@ const wl_registry_listener kRegistryListener = {onGlobal, [](void*, wl_registry*
 
 bool connectWayland() {
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-calculat3: no Wayland display\n"); return false; }
+    if (!g.display) { std::fprintf(stderr, "rei-calculator: no Wayland display\n"); return false; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
-    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-calculat3: missing Wayland globals\n"); return false; }
+    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "rei-calculator: missing Wayland globals\n"); return false; }
     wl_display_roundtrip(g.display);
     g.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; });
@@ -642,8 +642,8 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "Calculat3");
-    xdg_toplevel_set_app_id(g.toplevel, "end4pC-calculat3");
+    xdg_toplevel_set_title(g.toplevel, "Calculator");
+    xdg_toplevel_set_app_id(g.toplevel, "rei-calculator");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
     return true;

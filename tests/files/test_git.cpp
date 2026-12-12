@@ -1,4 +1,4 @@
-// The git reading of Fil3s: what `git` prints becomes the numbers and lists of the repository dashboard.
+// The git reading of Files: what `git` prints becomes the numbers and lists of the repository dashboard.
 #include <cstdio>
 
 #include "../../src/files/gitmodel.h"
@@ -70,8 +70,8 @@ int main() {
         CHECK(gitm::heatLevel(0) == 0 && gitm::heatLevel(1) == 1 && gitm::heatLevel(3) == 2 && gitm::heatLevel(6) == 3 && gitm::heatLevel(9) == 4);
     }
     {  // the web address of a remote
-        CHECK(gitm::webUrl("git@github.com:pctrade/end4pC.git\n") == "https://github.com/pctrade/end4pC");
-        CHECK(gitm::webUrl("https://github.com/pctrade/end4pC.git") == "https://github.com/pctrade/end4pC");
+        CHECK(gitm::webUrl("git@github.com:pctrade/rei.git\n") == "https://github.com/pctrade/rei");
+        CHECK(gitm::webUrl("https://github.com/pctrade/rei.git") == "https://github.com/pctrade/rei");
         CHECK(gitm::webUrl("https://user:secret@github.com/a/b.git") == "https://github.com/a/b");
         CHECK(gitm::webUrl("ssh://git@host.org/a/b.git") == "https://host.org/a/b");
         CHECK(gitm::webUrl("ssh://git@host.org:2222/a/b") == "https://host.org/a/b");

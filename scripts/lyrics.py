@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-# Synced lyrics for end4pC's lyrics service. Sources: lrclib, BetterLyrics, NetEase and KuGou. "auto" tries them in
+# Synced lyrics for rei's lyrics service. Sources: lrclib, BetterLyrics, NetEase and KuGou. "auto" tries them in
 # that order and keeps the first that answers; a provider name asks only that one. Usage: lyrics.py TITLE ARTIST DURATION [PROVIDER]
 # Prints one line per lyric as "seconds<TAB>text", then a last line "#ok", "#not_found" or "#no_info".
 # With a fifth argument "words" the sources that know when each WORD is sung (BetterLyrics, NetEase) are tried first and a line that has them gets a third
-# column: "start_ms:end_ms:bytes" for each piece of the text, comma separated (the pieces joined are the text), for the word by word fill of Play3r.
+# column: "start_ms:end_ms:bytes" for each piece of the text, comma separated (the pieces joined are the text), for the word by word fill of Player.
 import sys
 import urllib.request
 import urllib.parse

@@ -1,5 +1,5 @@
-// What Fil3s does and its Wayland window: navigation, selection, the operations, the menu, the keys, the loop.
-// Included once by fil3s.cpp, inside its anonymous namespace (after ui.h).
+// What Files does and its Wayland window: navigation, selection, the operations, the menu, the keys, the loop.
+// Included once by files.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
 // ---- the folder ------------------------------------------------------------------------------------------------------------------------
@@ -152,9 +152,9 @@ void focusPane(int index) {
 
 // Sort has its own file so saving other preferences from another window can't overwrite it.
 constexpr const char* sortNames[] = {"name", "size", "date", "type", "extension", "accessed", "created"};
-std::string sortPrefsFile() { return dataDir() + "/fil3s-sort.txt"; }
-std::string viewPrefsFile() { return dataDir() + "/fil3s.txt"; }
-std::string placesViewFile() { return dataDir() + "/fil3s-places-view"; }
+std::string sortPrefsFile() { return dataDir() + "/files-sort.txt"; }
+std::string viewPrefsFile() { return dataDir() + "/files.txt"; }
+std::string placesViewFile() { return dataDir() + "/files-places-view"; }
 
 std::optional<Sort> sortByName(const std::string& name) {
     const auto it = std::find(std::begin(sortNames), std::end(sortNames), name);
@@ -1728,7 +1728,7 @@ Buffer* acquireBuffer(int width, int height, double scale) {
     if (!spare) return nullptr;
     spare->clear();
     auto& frame = spare->frame;
-    if (!hidpi::begin(frame, width, height, scale, "end4pC-fil3s")) return nullptr;
+    if (!hidpi::begin(frame, width, height, scale, "rei-files")) return nullptr;
     wl_shm_pool* pool = wl_shm_create_pool(g.shm, frame.fd, static_cast<int32_t>(frame.size));
     if (pool) {
         spare->buffer = wl_shm_pool_create_buffer(pool, 0, frame.pw, frame.ph, frame.stride, WL_SHM_FORMAT_ARGB8888);
@@ -1835,10 +1835,10 @@ const wl_registry_listener kRegistryListener = {onGlobal, [](void*, wl_registry*
 
 bool connectWayland() {
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-fil3s: no Wayland display\n"); return false; }
+    if (!g.display) { std::fprintf(stderr, "rei-files: no Wayland display\n"); return false; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
-    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-fil3s: missing Wayland globals\n"); return false; }
+    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "rei-files: missing Wayland globals\n"); return false; }
     wl_display_roundtrip(g.display);
     if (!g.pick.on && g.ddm && g.seat) { g.dd = wl_data_device_manager_get_data_device(g.ddm, g.seat); wl_data_device_add_listener(g.dd, &kDataDeviceListener, nullptr); }
     g.surface = wl_compositor_create_surface(g.compositor);
@@ -1847,8 +1847,8 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, g.pick.on ? g.pick.title.c_str() : "Fil3s");
-    xdg_toplevel_set_app_id(g.toplevel, g.pick.on ? "end4pC-fil3s-picker" : "end4pC-fil3s");
+    xdg_toplevel_set_title(g.toplevel, g.pick.on ? g.pick.title.c_str() : "Files");
+    xdg_toplevel_set_app_id(g.toplevel, g.pick.on ? "rei-files-picker" : "rei-files");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
     return true;

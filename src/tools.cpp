@@ -83,8 +83,8 @@ constexpr double kWinRadius = 36, kPad = 14, kBarH = 76, kSegH = 48, kCloseSize 
 
 std::string homeDir() { const char* h = std::getenv("HOME"); return h ? h : ""; }
 std::string envDir(const char* var, const std::string& fallback) { const char* x = std::getenv(var); return x && *x ? x : fallback; }
-std::string stateDir() { return envDir("XDG_STATE_HOME", homeDir() + "/.local/state") + "/end4pC"; }
-std::string configDir() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/end4pC"; }
+std::string stateDir() { return envDir("XDG_STATE_HOME", homeDir() + "/.local/state") + "/rei"; }
+std::string configDir() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/rei"; }
 std::string runtimeDir() { return envDir("XDG_RUNTIME_DIR", "/tmp"); }
 std::string colorsPath() { return stateDir() + "/generated/colors.json"; }
 std::string projectDir() {
@@ -96,13 +96,13 @@ std::string projectDir() {
         for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
         if (access((p + "/assets").c_str(), R_OK) == 0) return p;
     }
-    return homeDir() + "/.config/end4pC";
+    return homeDir() + "/.config/rei";
 }
 std::string assetsDir() { return projectDir() + "/assets"; }
 std::string configPath() {
     const std::string now = configDir() + "/config.json";
     if (access(now.c_str(), F_OK) == 0) return now;
-    for (const std::string& old : {envDir("XDG_CONFIG_HOME", homeDir() + "/.config") + "/end4pC-user/config.json", projectDir() + "/config.json"})
+    for (const std::string& old : {envDir("XDG_CONFIG_HOME", homeDir() + "/.config") + "/rei-user/config.json", projectDir() + "/config.json"})
         if (access(old.c_str(), F_OK) == 0) return old;
     return now;
 }
@@ -243,7 +243,7 @@ struct App {
     int cursorShape = -1;
     int sampleEvent = -1;
 
-    bool solo = false;  // `end4pC-tools tasks`: the window of the Task Manager alone (no tabs)
+    bool solo = false;  // `rei-tools tasks`: the window of the Task Manager alone (no tabs)
     bool running = true, configured = false, dirty = true;
     int width = kWinW, height = kWinH;
 
@@ -1027,7 +1027,7 @@ ToolsBuffer* acquireToolsBuffer(int width, int height, double scale) {
     if (!spare) return nullptr;
     spare->clear();
     auto& frame = spare->frame;
-    if (!hidpi::begin(frame, width, height, scale, "end4pC-tools")) return nullptr;
+    if (!hidpi::begin(frame, width, height, scale, "rei-tools")) return nullptr;
     wl_shm_pool* pool = wl_shm_create_pool(g.shm, frame.fd, static_cast<int32_t>(frame.size));
     if (pool) {
         spare->buffer = wl_shm_pool_create_buffer(pool, 0, frame.pw, frame.ph, frame.stride, WL_SHM_FORMAT_ARGB8888);
@@ -1453,11 +1453,11 @@ const wl_registry_listener kRegistryListener = {onGlobal, onGlobalRemove};
 
 bool connectWayland() {
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-tools: no Wayland display\n"); return false; }
+    if (!g.display) { std::fprintf(stderr, "rei-tools: no Wayland display\n"); return false; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
     if (wl_display_roundtrip(g.display) < 0) return false;
-    if (!g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-tools: missing Wayland globals\n"); return false; }
+    if (!g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "rei-tools: missing Wayland globals\n"); return false; }
     if (g.imeManager && g.seat) {
         g.ime = zwp_text_input_manager_v3_get_text_input(g.imeManager, g.seat);
         zwp_text_input_v3_add_listener(g.ime, &kImeListener, nullptr);
@@ -1469,7 +1469,7 @@ bool connectWayland() {
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
     xdg_toplevel_set_title(g.toplevel, g.solo ? "Task Manager" : "Tools");
-    xdg_toplevel_set_app_id(g.toplevel, g.solo ? "end4pC-tasks" : "end4pC-tools");
+    xdg_toplevel_set_app_id(g.toplevel, g.solo ? "rei-tasks" : "rei-tools");
     xdg_toplevel_set_min_size(g.toplevel, 720, 480);
     wl_surface_commit(g.surface);
     return true;
@@ -1545,9 +1545,9 @@ void onTermSignal(int) { g_term = 1; }
 
 int main(int argc, char** argv) {
     g.solo = argc > 1 && std::string(argv[1]) == "tasks";
-    if (g.solo) prctl(PR_SET_NAME, "end4pC-tasks");  // (its own process name: the toggle of Tools does not close it)
+    if (g.solo) prctl(PR_SET_NAME, "rei-tasks");  // (its own process name: the toggle of Tools does not close it)
     {
-        const int lock = open((runtimeDir() + (g.solo ? "/end4pC-tasks.lock" : "/end4pC-tools.lock")).c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        const int lock = open((runtimeDir() + (g.solo ? "/rei-tasks.lock" : "/rei-tools.lock")).c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
         if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0) return 0;
     }
     applyShellFont(fontFamilyFromConfig(configDir() + "/config.json"), fontWeightFromConfig(configDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(configDir() + "/config.json", "fontWeightTitle", 550));

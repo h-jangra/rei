@@ -1,4 +1,4 @@
-# end4pC keybinds. One bind per line, fields separated by a tab:
+# rei keybinds. One bind per line, fields separated by a tab:
 #   category  keys  action  argument  name  flags  repeat
 # action: exec shell close float fullscreen fullscreen_state focus_dir move_dir workspace movews movews_silent movews_plain special movespecial drag resize layout lua
 # flags: l works when locked, r repeats when held, e on key release, m mouse bind, n keeps the key for the app, h alternate (hidden by default), d disabled
@@ -20,7 +20,7 @@ Shell	SUPER + Equal	shell	magnifier in	Zoom in	r
 Shell	SUPER + Minus	shell	magnifier out	Zoom out	r	
 Shell	SUPER + code:86	shell	magnifier in	Zoom in (keypad +)	rh	
 Shell	SUPER + code:82	shell	magnifier out	Zoom out (keypad -)	rh	
-Shell	SUPER + R	exec	bash $HOME/.config/end4pC/scripts/restart.sh	Restart the Shell		
+Shell	SUPER + R	exec	bash $HOME/.config/rei/scripts/restart.sh	Restart the Shell		
 Shell	ALT + Tab	shell	switcher next	Window Switcher	r	
 Shell	ALT + SHIFT + Tab	shell	switcher prev	Window Switcher (Back)	r	
 Shell	XF86MonBrightnessUp	shell	brightness up	Brightness Up	lr	

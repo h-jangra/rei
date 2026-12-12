@@ -26,7 +26,7 @@ void drawOsd(App& app) {
     const bool horiz = osdHorizontal(pos);
     const int W = horiz ? kOsdSurfH : kOsdSurfW, H = horiz ? kOsdSurfW : kOsdSurfH;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, o.scale.factor(), "end4pC-osd")) return;
+    if (!hidpi::begin(hf, W, H, o.scale.factor(), "rei-osd")) return;
     cairo_surface_t* surface = hf.surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -180,7 +180,7 @@ void showOsd(App& app, int kind) {
     o.shown = o.target;
     o.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, o.scale, o.surface, [&app] { drawOsd(app); });
-    o.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, o.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-osd");
+    o.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, o.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-osd");
     osdPlace(app, o);
     zwlr_layer_surface_v1_set_exclusive_zone(o.layer, -1);
     zwlr_layer_surface_v1_add_listener(o.layer, &kOsdListener, &app);
@@ -546,7 +546,7 @@ uint32_t onNotifyRequest(void*, const NotifyRequest* r) {
             if (placement.followsWidget) app.np.widgetOutput = placement.bar->output;
         }
         app.np.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, app.np.surface, app.np.widgetOutput,
-                                                            ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-notifications");
+                                                            ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-notifications");
         placeNotifSurface(app);
         zwlr_layer_surface_v1_set_size(app.np.layer, kNotifCardW, kNotifSurfH);
         zwlr_layer_surface_v1_set_exclusive_zone(app.np.layer, -1);
@@ -664,7 +664,7 @@ void paintNotifAppIcon(cairo_t* cr, cairo_surface_t* icon, const std::string& sh
 
 std::string notifAppLabel(const Notif& n) {
     if (n.app.empty()) return "Notification";
-    return lowerCopy(n.app) == "end4pc" ? "Shell" : n.app;
+    return lowerCopy(n.app) == "rei" ? "Shell" : n.app;
 }
 
 std::string notifSolarIcon(const Notif& n) {
@@ -701,7 +701,7 @@ void drawNotifPopup(App& app) {
     if (!np.open() || !np.configured) return;
     const int W = kNotifCardW, H = kNotifSurfH;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, np.scale.factor(), "end4pC-notifications")) return;
+    if (!hidpi::begin(hf, W, H, np.scale.factor(), "rei-notifications")) return;
     cairo_surface_t* surface = hf.surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);

@@ -1,12 +1,12 @@
--- end4pC keybinds: registers every bind of the table below. The table is a plain text file (one bind per line, fields separated by a tab)
+-- rei keybinds: registers every bind of the table below. The table is a plain text file (one bind per line, fields separated by a tab)
 -- that Tools > Keybinds edits: ~/.config/hypr/keybinds.tsv is the user's copy, hyprland/binds.default.tsv the one that ships. Loaded by
--- hyprland/end4pC.lua; `hyprctl reload` applies a change.
+-- hyprland/rei.lua; `hyprctl reload` applies a change.
 
 local home = os.getenv("HOME")
-local here = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$")) or (home .. "/.config/end4pC/hyprland")
+local here = (debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$")) or (home .. "/.config/rei/hyprland")
 local vars = {
-    E    = "end4pC",        -- the shell binary (it is its own CLI)
-    lock = "end4pC-lock",
+    E    = "rei",        -- the shell binary (it is its own CLI)
+    lock = "rei-lock",
 }
 
 local function split(line)
@@ -117,7 +117,7 @@ local function load_table()
             local row = split(line)
             for i = 1, #row do row[i] = unescape(row[i]) end
             local ok, err = pcall(register, row)
-            if not ok then print("end4pC keybinds: " .. tostring(err) .. " (" .. line:sub(1, 60) .. ")") end
+            if not ok then print("rei keybinds: " .. tostring(err) .. " (" .. line:sub(1, 60) .. ")") end
         end
     end
     f:close()

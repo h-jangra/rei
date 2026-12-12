@@ -1,4 +1,4 @@
-// Binds from the Hyprland setup that niri did not have yet (no Quickshell: everything here is a plain command or an end4pC one).
+// Binds from the Hyprland setup that niri did not have yet (no Quickshell: everything here is a plain command or an rei one).
 // Not ported because niri has no equivalent: scratchpad (Mod+S), cursor zoom, split ratio is already Mod+;/Mod+', fullscreen spoof.
 binds {
     // Windows
@@ -10,12 +10,12 @@ binds {
     Mod+Shift+X hotkey-overlay-title="OCR to clipboard" { spawn-sh "pidof slurp || { grim -g \"$(slurp)\" /tmp/ocr_image.png && tesseract /tmp/ocr_image.png stdout -l $(tesseract --list-langs | awk 'NR>1{print $1}' | paste -sd+) | wl-copy; rm -f /tmp/ocr_image.png; }"; }
     Mod+Shift+A hotkey-overlay-title="Google Lens" { spawn-sh "pidof slurp || $HOME/.config/hypr/hyprland/scripts/snip_to_search.sh"; }
 
-    // Recording: end4pC's own toggle (wf-recorder, ~/Videos)
-    Mod+Shift+R hotkey-overlay-title="Record screen" { spawn-sh "end4pC 'quick 1'"; }
-    Mod+Alt+R { spawn-sh "end4pC 'quick 1'"; }
+    // Recording: rei's own toggle (wf-recorder, ~/Videos)
+    Mod+Shift+R hotkey-overlay-title="Record screen" { spawn-sh "rei 'quick 1'"; }
+    Mod+Alt+R { spawn-sh "rei 'quick 1'"; }
 
     // Apps
-    Mod+I hotkey-overlay-title="end4pC: settings" { spawn-sh "end4pC settings"; }
+    Mod+I hotkey-overlay-title="rei: settings" { spawn-sh "rei settings"; }
     Mod+X hotkey-overlay-title="Text editor" { spawn-sh "$HOME/.config/hypr/hyprland/scripts/launch_first_available.sh 'kate' 'gnome-text-editor' 'emacs'"; }
     Ctrl+Mod+Shift+Alt+W hotkey-overlay-title="Office" { spawn-sh "$HOME/.config/hypr/hyprland/scripts/launch_first_available.sh 'wps' 'onlyoffice-desktopeditors' 'libreoffice'"; }
 

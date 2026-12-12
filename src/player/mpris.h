@@ -1,5 +1,5 @@
-// MPRIS for Play3r: the standard D-Bus interface that media players speak (org.mpris.MediaPlayer2). It is how the player of the bar, the launcher,
-// the media keys and playerctl see Play3r and control it. The window loop gives it a descriptor to poll and calls process() when it is readable.
+// MPRIS for Player: the standard D-Bus interface that media players speak (org.mpris.MediaPlayer2). It is how the player of the bar, the launcher,
+// the media keys and playerctl see Player and control it. The window loop gives it a descriptor to poll and calls process() when it is readable.
 #pragma once
 #include <cstdint>
 #include <functional>

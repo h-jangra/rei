@@ -1,4 +1,4 @@
-// What Calculat3 draws. Included once by calculat3.cpp, inside its anonymous namespace.
+// What Calculator draws. Included once by calculator.cpp, inside its anonymous namespace.
 #pragma once
 
 bool hot(const Rect& r, int id, int arg = 0) {
@@ -530,7 +530,7 @@ void drawHeader(cairo_t* cr, int W) {
     cairo_fill(cr);
     icon(cr, "calculator", x + (h - 24) / 2, y + (h - 24) / 2, 24, color("on_primary_container"));
     x += h + 10;
-    text(cr, "Calculat3", x, y + (h - textHeight("Calculat3", 20, true)) / 2, 20, true, color("on_surface"));
+    text(cr, "Calculator", x, y + (h - textHeight("Calculator", 20, true)) / 2, 20, true, color("on_surface"));
     double rx = W - kPad - h;
     discButton(cr, {rx, y, h, h}, BtnClose, "close-circle", false, true);
     rx -= h + 6;

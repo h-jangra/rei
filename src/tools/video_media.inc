@@ -54,8 +54,8 @@ struct Media {
         dur = duration;
         char key[32];
         std::snprintf(key, sizeof key, "%016zx", std::hash<std::string>{}(path + "|" + std::to_string(fileSize(path)) + "|" + std::to_string(mtimeOf(path))));
-        cache = homeDir() + "/.cache/end4pC/tools/video/" + key;
-        if (!mkdirs(cache)) { std::fprintf(stderr, "end4pC-tools: cannot create %s\n", cache.c_str()); cache.clear(); return; }
+        cache = homeDir() + "/.cache/rei/tools/video/" + key;
+        if (!mkdirs(cache)) { std::fprintf(stderr, "rei-tools: cannot create %s\n", cache.c_str()); cache.clear(); return; }
         nextThumb = 0;
         startThumbs();
     }
@@ -102,7 +102,7 @@ private:
                 j.tmp = cache + "/tmp" + name;
                 if (fileSize(j.fin) > 0) { freeSurface(thumbs[i]); thumbs[i] = loadPng(j.fin); if (thumbs[i]) continue; }
                 const double t = dur * (i + 0.5) / kThumbs;
-                if (!j.proc.start(frameArgs(file, t, 160, j.tmp), false)) std::fprintf(stderr, "end4pC-tools: cannot start ffmpeg\n");
+                if (!j.proc.start(frameArgs(file, t, 160, j.tmp), false)) std::fprintf(stderr, "rei-tools: cannot start ffmpeg\n");
             }
         }
     }
@@ -118,7 +118,7 @@ private:
     void startFrame() {
         pending = false;
         frameTmp = cache + "/tmpprev.png";
-        if (!framer.start(frameArgs(file, pendingTime, 640, frameTmp), false)) std::fprintf(stderr, "end4pC-tools: cannot start ffmpeg\n");
+        if (!framer.start(frameArgs(file, pendingTime, 640, frameTmp), false)) std::fprintf(stderr, "rei-tools: cannot start ffmpeg\n");
     }
 
     bool finishFrame() {

@@ -1,12 +1,12 @@
-// What View3r does and its Wayland window: opening, the zoom and the scroll, searching, the links, the selection, the keys, the mouse, the loop.
-// Included once by view3r.cpp, inside its anonymous namespace (after ui.h).
+// What Viewer does and its Wayland window: opening, the zoom and the scroll, searching, the links, the selection, the keys, the mouse, the loop.
+// Included once by viewer.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
 void say(const std::string& msg) { g.toast = msg; g.toastAt = Clock::now(); g.dirty = true; }
 
-// ---- what is kept between runs (~/.local/share/end4pC/view3r*.txt) ------------------------------------------------------------------------
-std::string settingsPath() { return dataDir() + "/view3r.txt"; }
-std::string recentPath() { return dataDir() + "/view3r-recent.txt"; }
+// ---- what is kept between runs (~/.local/share/rei/viewer*.txt) ------------------------------------------------------------------------
+std::string settingsPath() { return dataDir() + "/viewer.txt"; }
+std::string recentPath() { return dataDir() + "/viewer-recent.txt"; }
 
 void saveSettings() {
     std::error_code ec;
@@ -149,7 +149,7 @@ void applyLoaded() {
             g.restorePage = std::clamp(p.page, 0, std::max(0, static_cast<int>(g.sizes.size()) - 1));
             break;
         }
-        if (g.toplevel) xdg_toplevel_set_title(g.toplevel, (shownName() + " — View3r").c_str());
+        if (g.toplevel) xdg_toplevel_set_title(g.toplevel, (shownName() + " — Viewer").c_str());
         g.dirty = true;
     }
 }
@@ -196,7 +196,7 @@ void startDialogThread(std::vector<std::string> argv) {
     }).detach();
 }
 void chooseFile() {
-    startDialogThread({"zenity", "--file-selection", std::string("--file-filter=") + i18n::tr("Documents") + " | *.pdf *.PDF", "--title=View3r"});
+    startDialogThread({"zenity", "--file-selection", std::string("--file-filter=") + i18n::tr("Documents") + " | *.pdf *.PDF", "--title=Viewer"});
 }
 
 // ---- the view ----------------------------------------------------------------------------------------------------------------------------
@@ -719,7 +719,7 @@ Buffer* acquireBuffer(int width, int height, double scale) {
     if (!spare) return nullptr;
     spare->clear();
     auto& frame = spare->frame;
-    if (!hidpi::begin(frame, width, height, scale, "end4pC-view3r")) return nullptr;
+    if (!hidpi::begin(frame, width, height, scale, "rei-viewer")) return nullptr;
     wl_shm_pool* pool = wl_shm_create_pool(g.shm, frame.fd, static_cast<int32_t>(frame.size));
     if (pool) {
         spare->buffer = wl_shm_pool_create_buffer(pool, 0, frame.pw, frame.ph, frame.stride, WL_SHM_FORMAT_ARGB8888);
@@ -825,10 +825,10 @@ const wl_registry_listener kRegistryListener = {onGlobal, [](void*, wl_registry*
 
 bool connectWayland() {
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-view3r: no Wayland display\n"); return false; }
+    if (!g.display) { std::fprintf(stderr, "rei-viewer: no Wayland display\n"); return false; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
-    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-view3r: missing Wayland globals\n"); return false; }
+    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "rei-viewer: missing Wayland globals\n"); return false; }
     wl_display_roundtrip(g.display);
     g.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; });
@@ -836,8 +836,8 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "View3r");
-    xdg_toplevel_set_app_id(g.toplevel, "end4pC-view3r");
+    xdg_toplevel_set_title(g.toplevel, "Viewer");
+    xdg_toplevel_set_app_id(g.toplevel, "rei-viewer");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
     return true;

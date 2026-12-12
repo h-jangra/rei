@@ -1,4 +1,4 @@
-// What Softwar3 draws. Included once by softwar3.cpp, inside its anonymous namespace.
+// What Software draws. Included once by software.cpp, inside its anonymous namespace.
 #pragma once
 
 bool hot(const Rect& r, int id, int arg = 0) {
@@ -72,7 +72,7 @@ cairo_surface_t* iconSurface(const unsigned char* px, int w, int h, int nch, int
     cairo_surface_mark_dirty(img);
     return img;
 }
-#ifdef SOFTWAR3_HAVE_JXL
+#ifdef SOFTWARE_HAVE_JXL
 cairo_surface_t* loadJxlIcon(const std::string& path) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     const auto size = file.tellg();
@@ -105,7 +105,7 @@ cairo_surface_t* loadJxlIcon(const std::string& path) {
 #endif
 
 cairo_surface_t* loadIcon(const std::string& path) {
-#ifdef SOFTWAR3_HAVE_JXL
+#ifdef SOFTWARE_HAVE_JXL
     if (path.ends_with(".jxl")) return loadJxlIcon(path);
 #endif
     if (path.ends_with(".svg")) {
@@ -141,7 +141,7 @@ std::string catalogIcon(const std::string& name) {
                     const auto& path = it->path();
                     const auto ext = path.extension();
                     if (ext == ".png" || ext == ".svg"
-#ifdef SOFTWAR3_HAVE_JXL
+#ifdef SOFTWARE_HAVE_JXL
                         || ext == ".jxl"
 #endif
                     ) paths.try_emplace(path.stem().string(), path.string());
@@ -625,7 +625,7 @@ double drawSettings(cairo_t* cr, const Rect& area, double top) {
     y += h + 12;
     toggleRow(cr, {area.x, y, area.w, h}, 4, "XBPS", g.haveXbps ? i18n::tr("Packages of the Void Linux repositories. Installing and removing asks for your password.") : i18n::tr("XBPS was not found: this is not a Void Linux system."), g.useXbps && g.haveXbps, g.haveXbps);
     y += h + 12;
-    toggleRow(cr, {area.x, y, area.w, h}, 2, "AUR", !g.aurHelper.empty() ? i18n::tr("Packages that anyone can publish. You read the PKGBUILD before installing, and your helper runs the install in Softwar3.") : i18n::tr("Needs yay or paru. Install one of them to use the AUR."), g.useAur && !g.aurHelper.empty(), !g.aurHelper.empty());
+    toggleRow(cr, {area.x, y, area.w, h}, 2, "AUR", !g.aurHelper.empty() ? i18n::tr("Packages that anyone can publish. You read the PKGBUILD before installing, and your helper runs the install in Software.") : i18n::tr("Needs yay or paru. Install one of them to use the AUR."), g.useAur && !g.aurHelper.empty(), !g.aurHelper.empty());
     y += h + 12;
     const Rect helperRow{area.x, y, area.w, 112};
     src(cr, color("surface_container_high"));
@@ -952,7 +952,7 @@ void drawPackagePage(cairo_t* cr, int W, int H) {
 
 void drawHelp(cairo_t* cr, int W, int H) {
     const Rect r = dialogBox(cr, W, H, 640, 560);
-    text(cr, i18n::tr("How Softwar3 works"), r.x + 28, r.y + 26, 24, true, color("on_surface"));
+    text(cr, i18n::tr("How Software works"), r.x + 28, r.y + 26, 24, true, color("on_surface"));
     discButton(cr, {r.x + r.w - 28 - 40, r.y + 22, 40, 40}, DialogClose, "close-circle");
     const char* tips[][2] = {
         {"Search", "Type anywhere: the search finds apps and packages in every source that is on."},
@@ -1121,7 +1121,7 @@ void drawWindow(cairo_t* cr, int W, int H) {
     src(cr, color("primary_container"));
     cairo_fill(cr);
     icon(cr, "bag-smile", kPad + 10, y + 10, 24, color("on_primary_container"));
-    text(cr, "Softwar3", kPad + h + 10, y + (h - textHeight("Softwar3", 20, true)) / 2, 20, true, color("on_surface"));
+    text(cr, "Software", kPad + h + 10, y + (h - textHeight("Software", 20, true)) / 2, 20, true, color("on_surface"));
     discButton(cr, {W - kPad - h, y, h, h}, BtnClose, "close-circle");
     discButton(cr, {W - kPad - 2 * h - 6, y, h, h}, BtnHelp, "question-circle");
     {  // the settings: a gear that is lit while its page is open

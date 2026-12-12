@@ -1,4 +1,4 @@
-// What Fil3s knows about a git repository, and how it reads what `git` prints. No drawing and no process here, so the tests (tests/files) can run it alone.
+// What Files knows about a git repository, and how it reads what `git` prints. No drawing and no process here, so the tests (tests/files) can run it alone.
 #pragma once
 #include <algorithm>
 #include <cstdlib>

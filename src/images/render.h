@@ -1,4 +1,4 @@
-// Imag3s: drawing the marks over a picture, and putting picture and marks together into the one picture that is saved or copied.
+// Images: drawing the marks over a picture, and putting picture and marks together into the one picture that is saved or copied.
 // Included once by images.cpp, inside its anonymous namespace (after gui/draw.h and model.h).
 #pragma once
 

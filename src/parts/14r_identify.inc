@@ -15,7 +15,7 @@ void drawIdentify(IdSurf& s) {
     App& app = *s.app;
     const int W = kIdSize, H = kIdSize;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, s.scale.factor(), "end4pC-identify")) return;
+    if (!hidpi::begin(hf, W, H, s.scale.factor(), "rei-identify")) return;
     cairo_surface_t* surface = hf.surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -100,7 +100,7 @@ void openIdentify(App& app, const std::string& args) {
         s->name = o->connector;
         s->surface = wl_compositor_create_surface(app.compositor);
         attachScale(app, s->scale, s->surface, [p = s.get()] { drawIdentify(*p); });
-        s->layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, s->surface, o->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-identify");
+        s->layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, s->surface, o->output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-identify");
         zwlr_layer_surface_v1_set_size(s->layer, kIdSize, kIdSize);
         zwlr_layer_surface_v1_set_anchor(s->layer, 0);
         zwlr_layer_surface_v1_set_exclusive_zone(s->layer, -1);

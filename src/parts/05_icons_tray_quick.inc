@@ -3,7 +3,7 @@
 
 std::string assetsDir() {
     static const std::string dir = [] {
-        if (const char* e = std::getenv("END4PC_ASSETS")) return std::string(e);
+        if (const char* e = std::getenv("REI_ASSETS")) return std::string(e);
         char exe[4096];
         ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
         if (n > 0) {
@@ -12,7 +12,7 @@ std::string assetsDir() {
             for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
             if (access((p + "/assets").c_str(), R_OK) == 0) return p + "/assets";
         }
-        return homeDir() + "/.config/end4pC/assets";
+        return homeDir() + "/.config/rei/assets";
     }();
     return dir;
 }
@@ -759,7 +759,7 @@ bool recSafeName(const std::string& n) {
 }
 std::string recModulesFile() {
     const char* x = std::getenv("XDG_CACHE_HOME");
-    return (x && *x ? std::string(x) : homeDir() + "/.cache") + "/end4pC/rec-modules.txt";
+    return (x && *x ? std::string(x) : homeDir() + "/.cache") + "/rei/rec-modules.txt";
 }
 void recAudioCleanup() {
     std::ifstream f(recModulesFile());
@@ -776,14 +776,14 @@ void recAudioCleanup() {
 std::string recMixedSource() {
     const std::string sink = cmdFirstLine("pactl get-default-sink 2>/dev/null"), mic = cmdFirstLine("pactl get-default-source 2>/dev/null");
     if (!recSafeName(sink) || !recSafeName(mic)) return "";
-    const std::string m1 = cmdFirstLine("pactl load-module module-null-sink sink_name=end4pC_rec sink_properties=device.description=end4pC-recording 2>/dev/null");
+    const std::string m1 = cmdFirstLine("pactl load-module module-null-sink sink_name=rei_rec sink_properties=device.description=rei-recording 2>/dev/null");
     if (m1.empty()) return "";
-    const std::string m2 = cmdFirstLine("pactl load-module module-loopback source=" + sink + ".monitor sink=end4pC_rec latency_msec=30 2>/dev/null");
-    const std::string m3 = cmdFirstLine("pactl load-module module-loopback source=" + mic + " sink=end4pC_rec latency_msec=30 2>/dev/null");
+    const std::string m2 = cmdFirstLine("pactl load-module module-loopback source=" + sink + ".monitor sink=rei_rec latency_msec=30 2>/dev/null");
+    const std::string m3 = cmdFirstLine("pactl load-module module-loopback source=" + mic + " sink=rei_rec latency_msec=30 2>/dev/null");
     std::filesystem::create_directories(std::filesystem::path(recModulesFile()).parent_path());
     std::ofstream f(recModulesFile(), std::ios::trunc);
     for (const std::string& m : {m1, m2, m3}) if (!m.empty()) f << m << "\n";
-    return "end4pC_rec.monitor";
+    return "rei_rec.monitor";
 }
 
 // Run outside the shell's event loop and replace the original only after FFmpeg succeeds.
@@ -837,7 +837,7 @@ void recEditorCompatible(char* const argv[], const std::string& file) {
         if (done < 0 && errno == EINTR) done = 0;
     }
     if (done == recorder && WIFEXITED(status) && WEXITSTATUS(status) == 0 && !recRemux(file))
-        runDetached({"notify-send", "-a", "end4pC", "Recording",
+        runDetached({"notify-send", "-a", "rei", "Recording",
                      "Could not make the recording editor-friendly. The original recording was kept."});
 }
 
@@ -864,7 +864,7 @@ void startRecording(App& app, const std::string& geometry = "", const std::strin
         if (recSafeName(sink)) audioDev = sink + ".monitor";
     } else if (wantMic) audioDev = "-";
     if (wantDesktop && (audioDev.empty() || audioDev == "-"))
-        runDetached({"notify-send", "-a", "end4pC", "Recording", "The computer's sound could not be found: recording without it."});
+        runDetached({"notify-send", "-a", "rei", "Recording", "The computer's sound could not be found: recording without it."});
 
     int p[2];
     if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0) return;
@@ -917,7 +917,7 @@ void runScreenshot(const App& app, const char* mode) {
 
 const std::string& wallpaperPaletteSource(const App& app, const std::string& shared) {
     const auto& primary = app.cfg.wallpaperPrimaryMonitor;
-    if (app.cfg.perMonitorWallpapers && !primary.empty() && shared.find("/end4pC/video-stills/") == std::string::npos &&
+    if (app.cfg.perMonitorWallpapers && !primary.empty() && shared.find("/rei/video-stills/") == std::string::npos &&
         std::any_of(app.outputs.begin(), app.outputs.end(), [&](const auto& output) { return output->connector == primary; }))
         return monitor_wallpapers::resolve(app.monitorWallpapers, primary, shared);
     return shared;
@@ -955,7 +955,7 @@ void videoWallpaper(const char* action, const std::string& video = "") {
 // Window borders from the palette: written to Hyprland's overrides file (scripts/hyprconf.py), niri's (scripts/niriconf.py) or
 // MangoWC's config (scripts/mangoconf.py) and applied at once. Called when the setting changes and every time the palette does,
 // since the colours are roles, not fixed values.
-// Off: the lines go away (Hyprland reloads), so the borders come back from hyprland/colors.lua or niri/end4pC-colors.kdl.
+// Off: the lines go away (Hyprland reloads), so the borders come back from hyprland/colors.lua or niri/rei-colors.kdl.
 std::string g_borderApplied;
 void applyBorders(const App& app, bool force = false) {
     const bool niri = wmKind() == Wm::Niri;

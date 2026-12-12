@@ -42,7 +42,7 @@ void gameFpsGhostSync(App& app);  // (the FPS card is pinned the same way: 14yb_
 
 std::string gnFile(const char* name) {
     const char* home = std::getenv("HOME");
-    return std::string(home ? home : "") + "/.local/state/end4pC/" + name;
+    return std::string(home ? home : "") + "/.local/state/rei/" + name;
 }
 void gnSaveText() {
     std::error_code ec;
@@ -363,7 +363,7 @@ void drawNotesGhost(App& app) {
     if (!G.ghostSurface || !G.ghostConfigured) return;
     const int R = kLaunShadow + 4, W = static_cast<int>(G.nw) + 2 * R, H = static_cast<int>(G.nh) + 2 * R;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, G.ghostScale.factor(), "end4pC-notes-ghost")) return;
+    if (!hidpi::begin(hf, W, H, G.ghostScale.factor(), "rei-notes-ghost")) return;
     cairo_surface_t* surf = hf.surface;
     cairo_t* cr = mkcr(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -405,7 +405,7 @@ void openNotesGhost(App& app) {
     const int R = kLaunShadow + 4;
     G.ghostSurface = wl_compositor_create_surface(app.compositor);
     attachScale(app, G.ghostScale, G.ghostSurface, [&app] { drawNotesGhost(app); });
-    G.ghostLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, G.ghostSurface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-game-notes");
+    G.ghostLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, G.ghostSurface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-game-notes");
     zwlr_layer_surface_v1_set_anchor(G.ghostLayer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
     zwlr_layer_surface_v1_set_size(G.ghostLayer, static_cast<int>(G.nw) + 2 * R, static_cast<int>(G.nh) + 2 * R);
     zwlr_layer_surface_v1_set_margin(G.ghostLayer, static_cast<int>(G.wy[GwNotes]) - R, 0, 0, static_cast<int>(G.wx[GwNotes]) - R);

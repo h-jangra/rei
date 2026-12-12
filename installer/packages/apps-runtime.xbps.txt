@@ -1,14 +1,14 @@
 # Optional runtime packages for optional features/apps. Pick what you need.
-# Fil3s archive helpers
-fil3s|zip
-fil3s|unzip
-fil3s|p7zip
-fil3s|libarchive
-fil3s|unrar
-# Play3r downloader
-play3r|yt-dlp
+# Files archive helpers
+files|zip
+files|unzip
+files|p7zip
+files|libarchive
+files|unrar
+# Player downloader
+player|yt-dlp
 # Video wallpaper / lock video / thumbnails
-vid3os|mpv
-vid3os|ffmpeg
+videos|mpv
+videos|ffmpeg
 # Disk Manager privileged helper uses pkexec (polkit agent is core)
-part3d|udisks2
+disks|udisks2

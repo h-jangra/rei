@@ -3,7 +3,7 @@
 // A text is its English sentence. Right before a text is drawn it is looked up in the catalog of the chosen language
 // (assets/i18n/<lang>.json, a flat {"English": "translated"} object); without a translation the English one is drawn.
 // So code never wraps its strings: this header turns every pango_layout_set_text() into a lookup (see the #define at the end).
-// A catalog in ~/.local/share/end4pC/i18n/<lang>.json wins over the one in the project, so a user can fix or add a language.
+// A catalog in ~/.local/share/rei/i18n/<lang>.json wins over the one in the project, so a user can fix or add a language.
 #pragma once
 #include <pango/pango.h>
 

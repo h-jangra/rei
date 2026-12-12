@@ -339,7 +339,7 @@ void dockRedraw(App& app) {
     if (!D.open() || !D.configured || D.w <= 0 || D.h <= 0) return;
     const int W = D.w, H = D.h;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, D.scale.factor(), "end4pC-dock")) return;
+    if (!hidpi::begin(hf, W, H, D.scale.factor(), "rei-dock")) return;
     cairo_surface_t* surface = hf.surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);

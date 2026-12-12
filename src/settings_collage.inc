@@ -233,7 +233,7 @@ pid_t g_pickPid = 0;
 int g_pickLeaf = 0;
 std::string g_pickCollageMonitor;
 
-std::string pickFile() { return runtimeDir() + "/end4pC-collage-pick.txt"; }
+std::string pickFile() { return runtimeDir() + "/rei-collage-pick.txt"; }
 
 bool collagePickBusy() { return g_pickPid > 0; }
 

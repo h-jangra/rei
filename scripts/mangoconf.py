@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MangoWC options for the end4pC settings page (Settings -> Mango).
+"""MangoWC options for the rei settings page (Settings -> Mango).
 
   mangoconf.py --dump KEY...                print "KEY=VALUE" for each option (what the main config says, or the default)
   mangoconf.py --set KEY VALUE [KEY VALUE]  save into the main MangoWC config and reload it
@@ -9,7 +9,7 @@
 
 The keys live in the main config itself (~/.config/mango/config.conf, or config.toml when there is no .conf — MangoWC looks up its .conf first): a sourced
 snippet cannot override a key the main file already sets (the main file wins), so the page edits the file you run.
-Before its first change a copy of that file is kept in ~/.local/state/end4pC/mango-baseline (--restore puts it back).
+Before its first change a copy of that file is kept in ~/.local/state/rei/mango-baseline (--restore puts it back).
 Every change is first written to a candidate copy and checked with `mango -d -p`; when MangoWC would refuse it, the
 main config is left untouched and the status says why. A saved change is applied at once with
 `mmsg dispatch reload_config` (only inside a MangoWC session).
@@ -29,7 +29,7 @@ except ModuleNotFoundError:  # python < 3.11: dump falls back to the line parser
 
 HOME = os.path.expanduser("~")
 CONFIG_DIR = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")) + "/mango"
-STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "end4pC")
+STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "rei")
 BASELINE = os.path.join(STATE_DIR, "mango-baseline")
 STATUS = os.path.join(STATE_DIR, "mango-status.txt")
 

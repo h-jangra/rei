@@ -1,5 +1,5 @@
 // To-do card: a task list with round check boxes, a pill text field and a round add button.
-// Tasks are stored in ~/.local/state/end4pC/todo.txt, one per line: "d<TAB>text" (done) or "p<TAB>text" (pending).
+// Tasks are stored in ~/.local/state/rei/todo.txt, one per line: "d<TAB>text" (done) or "p<TAB>text" (pending).
 // Included by main.cpp inside its anonymous namespace; include order matters.
 
 constexpr int kTodoField = 5000, kTodoAdd = 5001;

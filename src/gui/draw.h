@@ -1,4 +1,4 @@
-// The small drawing helpers of the separate windows (Play3r, Fil3s) (the same look and the same files as the other windows of the shell: colors.json, the shell font,
+// The small drawing helpers of the separate windows (Player, Files) (the same look and the same files as the other windows of the shell: colors.json, the shell font,
 // the Solar or Material icons, the shapes of assets/shapes.txt). Included once by a program, inside its anonymous namespace.
 #pragma once
 #include "../jsonmini.h"
@@ -11,9 +11,9 @@ struct Rect {
 
 std::string homeDir() { const char* h = std::getenv("HOME"); return h ? h : ""; }
 std::string envDir(const char* var, const std::string& fallback) { const char* x = std::getenv(var); return x && *x ? x : fallback; }
-std::string stateDir() { return envDir("XDG_STATE_HOME", homeDir() + "/.local/state") + "/end4pC"; }
-std::string dataDir() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/end4pC"; }
-std::string cacheDir() { return envDir("XDG_CACHE_HOME", homeDir() + "/.cache") + "/end4pC"; }
+std::string stateDir() { return envDir("XDG_STATE_HOME", homeDir() + "/.local/state") + "/rei"; }
+std::string dataDir() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/rei"; }
+std::string cacheDir() { return envDir("XDG_CACHE_HOME", homeDir() + "/.cache") + "/rei"; }
 std::string runtimeDir() { return envDir("XDG_RUNTIME_DIR", "/tmp"); }
 std::string colorsPath() { return stateDir() + "/generated/colors.json"; }
 std::string projectDir() {
@@ -25,7 +25,7 @@ std::string projectDir() {
         for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
         if (access((p + "/assets").c_str(), R_OK) == 0) return p;
     }
-    return homeDir() + "/.config/end4pC";
+    return homeDir() + "/.config/rei";
 }
 std::string assetsDir() { return projectDir() + "/assets"; }
 std::string readFile(const std::string& path) {
@@ -56,16 +56,20 @@ Color color(const char* n) {
 }
 void loadColors() {
     g_colors.clear();
-    std::ifstream f(colorsPath());
-    std::string line;
-    while (std::getline(f, line)) {
-        const size_t q1 = line.find('"');
-        const size_t q2 = q1 == std::string::npos ? q1 : line.find('"', q1 + 1);
-        const size_t h = line.find('#', q2 == std::string::npos ? 0 : q2);
-        if (q2 == std::string::npos || h == std::string::npos || line.size() < h + 7) continue;
-        const unsigned v = static_cast<unsigned>(std::strtoul(line.substr(h + 1, 6).c_str(), nullptr, 16));
-        g_colors[line.substr(q1 + 1, q2 - q1 - 1)] = {((v >> 16) & 255) / 255.0, ((v >> 8) & 255) / 255.0, (v & 255) / 255.0};
-    }
+    auto load = [&](const std::string& path) {
+        std::ifstream f(path);
+        std::string line;
+        while (std::getline(f, line)) {
+            const size_t q1 = line.find('"');
+            const size_t q2 = q1 == std::string::npos ? q1 : line.find('"', q1 + 1);
+            const size_t h = line.find('#', q2 == std::string::npos ? 0 : q2);
+            if (q2 == std::string::npos || h == std::string::npos || line.size() < h + 7) continue;
+            const unsigned v = static_cast<unsigned>(std::strtoul(line.substr(h + 1, 6).c_str(), nullptr, 16));
+            g_colors[line.substr(q1 + 1, q2 - q1 - 1)] = {((v >> 16) & 255) / 255.0, ((v >> 8) & 255) / 255.0, (v & 255) / 255.0};
+        }
+    };
+    load(colorsPath());
+    if (g_colors.empty()) load(assetsDir() + "/default-colors.json");
     g_colorsStamp = mtimeOf(colorsPath());
 }
 

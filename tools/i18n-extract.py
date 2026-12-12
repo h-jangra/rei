@@ -20,7 +20,7 @@ LANGS = ["ar", "be", "ca", "cs", "de", "es", "fr", "gl-ES", "he", "hu", "it", "j
 
 # language names are shown in their own language, never translated
 NATIVE = {"English", "English (UK)", "Deutsch", "Español", "Français", "Italiano", "Magyar", "Polski", "Română", "Català", "Čeština", "Galego",
-          "Nederlands", "Norsk nynorsk", "Português (Brasil)", "Svenska", "Türkçe", "Kurdî", "Biełaruskaja", "Русский", "Spanish", "Japanese", "Tiếng Việt", "Google Sans Flex", "0123456789abcdefABCDEF", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.:+", "0123456789abcdef", "End4pC Material Symbols", "End4pC Material Symbols Fill", "Play3r", "Disk Manag3r"}
+          "Nederlands", "Norsk nynorsk", "Português (Brasil)", "Svenska", "Türkçe", "Kurdî", "Biełaruskaja", "Русский", "Spanish", "Japanese", "Tiếng Việt", "Google Sans Flex", "0123456789abcdefABCDEF", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.:+", "0123456789abcdef", "Rei Material Symbols", "Rei Material Symbols Fill", "Player", "Disk Manager"}
 
 LIT = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 COMMENT = re.compile(r'//.*$')

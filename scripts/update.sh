@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# end4pC update: brings the shell (a git checkout of ~/.config/end4pC) to the latest published version and rebuilds it. Only the shell's own
-# code and assets change (this folder); the user's settings (~/.config/end4pC-user), the dotfiles and every compositor config are never touched.
+# rei update: brings the shell (a git checkout of ~/.config/rei) to the latest published version and rebuilds it. Only the shell's own
+# code and assets change (this folder); the user's settings (~/.config/rei-user), the dotfiles and every compositor config are never touched.
 #
-#   end4pC update              look for a newer version; show what changed and ask before applying it
-#   end4pC update --check      only say whether there is one
-#   end4pC update -y           apply it without asking
-#   end4pC update --rollback   go back to the version and the build that ran before the last update
-# It follows the `stable` branch of the checkout's own `origin` (`main` when there is no `stable`); END4PC_BRANCH picks another.
+#   rei update              look for a newer version; show what changed and ask before applying it
+#   rei update --check      only say whether there is one
+#   rei update -y           apply it without asking
+#   rei update --rollback   go back to the version and the build that ran before the last update
+# It follows the `stable` branch of the checkout's own `origin` (`main` when there is no `stable`); REI_BRANCH picks another.
 set -euo pipefail
 
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="$PROJECT/build"
 ROLLBACK="$BUILD/.rollback"
-BINS=(end4pC end4pC-settings end4pC-tools end4pC-lock end4pC-greet end4pC-play3r end4pC-fil3s end4pC-t3xt end4pC-imag3s end4pC-calculat3 end4pC-view3r end4pC-part3d end4pC-part3d-write end4pC-vid3os end4pC-softwar3)
+BINS=(rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-disks rei-disks-write rei-videos rei-software)
 
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; R=$'\e[31m'; N=$'\e[0m'; else B= G= R= N=; fi
 die() { echo "${R}error:${N} $*" >&2; exit 1; }
@@ -31,10 +31,10 @@ for a in "$@"; do
 done
 
 restore_bins() { for b in "${BINS[@]}"; do [ -f "$ROLLBACK/$b" ] && install -m755 "$ROLLBACK/$b" "$BUILD/$b"; done; return 0; }
-restart_hint() { echo "Restart the shell to load it: SUPER + R, or  end4pC restart"; }
+restart_hint() { echo "Restart the shell to load it: SUPER + R, or  rei restart"; }
 version() { tr -d '[:space:]' < "$PROJECT/VERSION" 2>/dev/null || git rev-parse --short HEAD; }
 
-[ -d "$PROJECT/.git" ] || die "$PROJECT is not a git checkout: install with  git clone <repository> ~/.config/end4pC  and run installer/install.sh"
+[ -d "$PROJECT/.git" ] || die "$PROJECT is not a git checkout: install with  git clone <repository> ~/.config/rei  and run installer/install.sh"
 command -v git >/dev/null || die "git is needed"
 command -v ninja >/dev/null || die "ninja is needed (the installer sets it up)"
 
@@ -52,7 +52,7 @@ fi
 git remote get-url origin >/dev/null 2>&1 || die "this checkout has no 'origin' remote to update from"
 say "installed: $(version). Looking for news on origin ..."
 git fetch --quiet --prune origin || die "could not reach the repository (no network, or it is private)"
-BRANCH="${END4PC_BRANCH:-}"
+BRANCH="${REI_BRANCH:-}"
 if [ -z "$BRANCH" ]; then
     if git rev-parse --verify --quiet "refs/remotes/origin/stable" >/dev/null; then BRANCH=stable; else BRANCH=main; fi
 fi
@@ -71,7 +71,7 @@ git log --max-count=20 --format='  %h %s' "HEAD..$TARGET"  # (not piped into hea
 [ "$BEHIND" -le 20 ] || echo "  ... and $((BEHIND - 20)) more"
 [ "$CHECK" = 0 ] || exit 0
 
-# Files of the shell edited here (for example binds uncommented in hyprland/end4pC.lua) would be overwritten: they are set aside with
+# Files of the shell edited here (for example binds uncommented in hyprland/rei.lua) would be overwritten: they are set aside with
 # `git stash` once the update is confirmed, and can be brought back afterwards.
 CHANGED="$(git status --porcelain --untracked-files=no)"
 if [ -n "$CHANGED" ]; then
@@ -86,7 +86,7 @@ if [ "$YES" = 0 ]; then
 fi
 STASHED=0
 if [ -n "$CHANGED" ]; then
-    git stash push --quiet -m "end4pC update $(date +%F-%H%M)" || die "could not set the changed files aside (git stash)"
+    git stash push --quiet -m "rei update $(date +%F-%H%M)" || die "could not set the changed files aside (git stash)"
     STASHED=1
 fi
 
@@ -122,10 +122,10 @@ say "${G}updated to $(version)${N}"
 # (the shell also does this by itself at its next start)
 "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null 2>&1 || true
 chosen="$(meson introspect "$BUILD" --buildoptions 2>/dev/null | python3 -c 'import json, sys; print(" ".join(next((o["value"] for o in json.load(sys.stdin) if o["name"] == "apps"), [])))' 2>/dev/null || true)"
-if [ -x "$BUILD/end4pC-play3r" ]; then
-    echo "The programs you chose (Play3r, Fil3s, T3xt...) are in your application menu: look for them in the launcher, or run  end4pC play3r / fil3s / t3xt / imag3s / calculat3 / view3r / part3d / vid3os / softwar3"
-elif [[ "$chosen" == *play3r* ]]; then
-    echo "Play3r (the music player) was not built: it needs ffmpeg, taglib and the PipeWire headers (Arch: pacman -S ffmpeg taglib pipewire; Fedora: dnf install ffmpeg-free-devel taglib-devel pipewire-devel), then  end4pC update  or  ninja -C $BUILD"
+if [ -x "$BUILD/rei-player" ]; then
+    echo "The programs you chose (Player, Files, Text...) are in your application menu: look for them in the launcher, or run  rei player / files / text / images / calculator / viewer / disks / videos / software"
+elif [[ "$chosen" == *player* ]]; then
+    echo "Player (the music player) was not built: it needs ffmpeg, taglib and the PipeWire headers (Arch: pacman -S ffmpeg taglib pipewire; Fedora: dnf install ffmpeg-free-devel taglib-devel pipewire-devel), then  rei update  or  ninja -C $BUILD"
 fi
 if [ "$STASHED" = 1 ]; then
     echo "Your changes to the shell's files were set aside, not lost. To see them:  git -C \"$PROJECT\" stash show -p"

@@ -2,3 +2,10 @@ build/
 config.json
 hyprland/local.lua
 __pycache__/
+*.pyc
+*.swp
+*.swo
+*~
+.DS_Store
+compile_commands.json
+.cache/

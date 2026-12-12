@@ -1,4 +1,4 @@
-// Tools: the apps that start with the session (page_autostart.inc). They live in ~/.local/share/end4pC/autostart.tsv, one app per line:
+// Tools: the apps that start with the session (page_autostart.inc). They live in ~/.local/share/rei/autostart.tsv, one app per line:
 //   enabled (1/0) TAB workspace (0 = wherever the window opens, -1 = the special workspace) TAB name TAB icon TAB command
 // scripts/autostart.py starts them, in this order, when the session starts (the shell runs it once per login).
 // Included by src/tools.cpp (inside its anonymous namespace).
@@ -54,7 +54,7 @@ bool asSave(const std::vector<AsApp>& rows) {
     {
         std::ofstream o(tmp, std::ios::trunc);
         if (!o) return false;
-        o << "# end4pC autostart: enabled, workspace (0 = any), name, icon, command (Tools > Autostart edits this file)\n";
+        o << "# rei autostart: enabled, workspace (0 = any), name, icon, command (Tools > Autostart edits this file)\n";
         for (const AsApp& a : rows) o << (a.on ? "1" : "0") << '\t' << a.ws << '\t' << asClean(a.name) << '\t' << asClean(a.icon) << '\t' << asClean(a.cmd) << '\n';
         if (!o) return false;
     }
@@ -209,8 +209,8 @@ std::vector<AsOpen> asCaptureOpen(const std::vector<AsApp>& existing) {
             p = t + 1;
         }
         if (f.size() < 5 || (f[0].empty() && f[1].empty())) continue;
-        // The shell's own windows (Settings, Tools, the lock screen...) are not apps to start; Play3r, Fil3s and T3xt are programs of their own and are.
-        auto ownWindow = [](const std::string& c) { return c.rfind("end4pC", 0) == 0 && c != "end4pC-play3r" && c != "end4pC-fil3s" && c != "end4pC-t3xt"; };
+        // The shell's own windows (Settings, Tools, the lock screen...) are not apps to start; Player, Files and Text are programs of their own and are.
+        auto ownWindow = [](const std::string& c) { return c.rfind("rei", 0) == 0 && c != "rei-player" && c != "rei-files" && c != "rei-text"; };
         if (ownWindow(f[0]) || ownWindow(f[1])) continue;
         AsOpen o;
         const int wsId = std::atoi(f[3].c_str());

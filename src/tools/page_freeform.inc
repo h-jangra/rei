@@ -1,6 +1,6 @@
 // Tools page: Freeform. Included by src/tools.cpp (inside its anonymous namespace), after the text box helpers and the notes store (clipboardPaste).
 // A board where strokes, texts, shapes and concept-map nodes are placed anywhere, with arrows that follow the nodes they join. The board is
-// kept in ~/.local/share/end4pC/tools/freeform.txt; Copy and Save make a picture of what is on it. The model is src/freeform.h.
+// kept in ~/.local/share/rei/tools/freeform.txt; Copy and Save make a picture of what is on it. The model is src/freeform.h.
 
 #include "freeform_draw.inc"
 
@@ -274,7 +274,7 @@ struct FreeformPage final : ToolPage {
     void copyImage() {
         commitEdit();
         if (items.empty()) { flash("Nothing to copy"); return; }
-        const std::string tmp = runtimeDir() + "/end4pC-freeform.png";
+        const std::string tmp = runtimeDir() + "/rei-freeform.png";
         if (!ffdraw::renderPng(items, boardColor(), tmp)) { flash("Could not make the picture"); return; }
         const std::string png = readFile(tmp);
         unlink(tmp.c_str());

@@ -1,4 +1,4 @@
-// View3r: where the pages go. No window and no drawing in here (so it can be tested alone): the pages of a document stacked in one column,
+// Viewer: where the pages go. No window and no drawing in here (so it can be tested alone): the pages of a document stacked in one column,
 // at a zoom and a turn, and the zoom that makes them fit the window.
 #pragma once
 #include <algorithm>

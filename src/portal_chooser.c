@@ -1,7 +1,7 @@
-// end4pC-portal-filechooser: what other programs get from the default file manager when it is Fil3s: the Open / Save dialogs and "Show in folder".
+// rei-portal-filechooser: what other programs get from the default file manager when it is Files: the Open / Save dialogs and "Show in folder".
 // xdg-desktop-portal asks this service (org.freedesktop.impl.portal.FileChooser) every time Firefox, Geany or any GTK / Qt program wants to open or
-// save a file; it starts `end4pC-fil3s --pick` and answers with what was chosen. The same service also answers org.freedesktop.FileManager1
-// (Firefox's "Show in folder" and the like) by opening Fil3s on that folder. scripts/system_session.py installs and removes it.
+// save a file; it starts `rei-files --pick` and answers with what was chosen. The same service also answers org.freedesktop.FileManager1
+// (Firefox's "Show in folder" and the like) by opening Files on that folder. scripts/system_session.py installs and removes it.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <limits.h>
@@ -13,7 +13,7 @@
 
 #include <systemd/sd-bus.h>
 
-#define BUS_NAME "org.freedesktop.impl.portal.desktop.end4pc"
+#define BUS_NAME "org.freedesktop.impl.portal.desktop.rei"
 #define OBJECT "/org/freedesktop/portal/desktop"
 #define INTERFACE "org.freedesktop.impl.portal.FileChooser"
 #define FM_BUS_NAME "org.freedesktop.FileManager1"
@@ -99,8 +99,8 @@ static int read_options(sd_bus_message* m, Options* o) {
     return r < 0 ? r : 0;
 }
 
-// Fil3s sits beside this program.
-static char* fil3s_path(void) {
+// Files sits beside this program.
+static char* files_path(void) {
     char self[PATH_MAX];
     const ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
     if (n <= 0) return NULL;
@@ -109,12 +109,12 @@ static char* fil3s_path(void) {
     if (!slash) return NULL;
     *slash = 0;
     char* path = NULL;
-    return asprintf(&path, "%s/end4pC-fil3s", self) < 0 ? NULL : path;
+    return asprintf(&path, "%s/rei-files", self) < 0 ? NULL : path;
 }
 
-// Runs Fil3s as a chooser and returns what it printed (NULL if it was closed without a choice).
+// Runs Files as a chooser and returns what it printed (NULL if it was closed without a choice).
 static char* run_chooser(const Options* o, int save, const char* title) {
-    char* program = fil3s_path();
+    char* program = files_path();
     if (!program) return NULL;
     char* folder = NULL;
     if (o->file) {
@@ -269,9 +269,9 @@ static char* uri_to_path(const char* uri) {
     return path;
 }
 
-// Opens Fil3s on a path and lets go of it (twice forked, so it is nobody's child and leaves no zombie).
+// Opens Files on a path and lets go of it (twice forked, so it is nobody's child and leaves no zombie).
 static void show_path(const char* path) {
-    char* program = fil3s_path();
+    char* program = files_path();
     if (!program) return;
     if (fork() == 0) {
         if (fork() == 0) {
@@ -315,11 +315,11 @@ int main(void) {
         sd_bus_unref(bus);
         return 1;
     }
-    // Another file manager can own FileManager1 while Fil3s serves the portal.
+    // Another file manager can own FileManager1 while Files serves the portal.
     const int chooser = sd_bus_request_name(bus, BUS_NAME, 0);
     const int manager = sd_bus_request_name(bus, FM_BUS_NAME, 0);
     if (chooser < 0 && manager < 0) {
-        fprintf(stderr, "end4pC: could not register the file chooser (%s) or file manager (%s)\n",
+        fprintf(stderr, "rei: could not register the file chooser (%s) or file manager (%s)\n",
                 strerror(-chooser), strerror(-manager));
         sd_bus_unref(bus);
         return 1;

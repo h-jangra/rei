@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Starts the apps of Tools > Autostart, one after another, when the session starts.
 
-  autostart.py            start every enabled app of ~/.local/share/end4pC/autostart.tsv, in order
+  autostart.py            start every enabled app of ~/.local/share/rei/autostart.tsv, in order
   autostart.py --list     print what would start (enabled, workspace, name, command), starts nothing
 
 Each app is started, and the next one waits until that app has shown a window (at most WAIT seconds: an app that lives in the tray shows
@@ -10,7 +10,7 @@ silent" for the special one). Two things the rule alone does not cover are handl
 (many start themselves) has its windows moved to the workspace instead of being started again, and an app that opens a loading window first
 and its main window later has that one moved too (for CLAIM seconds the windows of the app, known by its StartupWMClass, its desktop file name
 and the class of its first window, are moved to the workspace). Other compositors just start the apps in order.
-The shell runs this once per login (a marker in XDG_RUNTIME_DIR), not each time it restarts. The log is ~/.local/state/end4pC/autostart.log.
+The shell runs this once per login (a marker in XDG_RUNTIME_DIR), not each time it restarts. The log is ~/.local/state/rei/autostart.log.
 """
 import json
 import os
@@ -22,9 +22,9 @@ import time
 HOME = os.path.expanduser("~")
 DATA = os.environ.get("XDG_DATA_HOME") or HOME + "/.local/share"
 STATE = os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state"
-TABLE = DATA + "/end4pC/autostart.tsv"
-LOG = STATE + "/end4pC/autostart.log"
-WAIT = float(os.environ.get("END4PC_AUTOSTART_WAIT", "8"))  # seconds to wait for the window of each app
+TABLE = DATA + "/rei/autostart.tsv"
+LOG = STATE + "/rei/autostart.log"
+WAIT = float(os.environ.get("REI_AUTOSTART_WAIT", "8"))  # seconds to wait for the window of each app
 MAX_WS = 20  # two monitors, ten workspaces each
 SPECIAL = -1  # the special workspace of Hyprland
 CLAIM = 25.0  # seconds after an app starts during which its windows are put on its workspace

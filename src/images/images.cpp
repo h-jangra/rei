@@ -1,6 +1,6 @@
-// Imag3s: the image viewer of the shell. A window of its own (a separate program, like Play3r, Fil3s and T3xt): it shows a picture, goes through the
+// Images: the image viewer of the shell. A window of its own (a separate program, like Player, Files and Text): it shows a picture, goes through the
 // pictures of its folder, zooms and turns, and draws over it (pen, marker, arrows, shapes, text, pixelate) before saving a copy. No toolkit.
-//   end4pC-imag3s [file]     without arguments it asks for a picture
+//   rei-images [file]     without arguments it asks for a picture
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>

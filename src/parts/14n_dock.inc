@@ -175,7 +175,7 @@ void openDock(App& app, Bar& bar) {
     D.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, D.scale, D.surface, [&app] { dockRedraw(app); });
     D.output = bar.output;
-    D.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, D.surface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "end4pC-dock");
+    D.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, D.surface, bar.output, ZWLR_LAYER_SHELL_V1_LAYER_TOP, "rei-dock");
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, kR = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
     D.pos = dockEdgeOf(app.cfg.dockPosition);
     zwlr_layer_surface_v1_set_anchor(D.layer, D.pos == kDockLeft ? (kL | kT | kB) : D.pos == kDockRight ? (kR | kT | kB) : D.pos == kDockTop ? kT : kB);

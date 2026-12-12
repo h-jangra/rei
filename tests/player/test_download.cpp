@@ -1,4 +1,4 @@
-// The Downloader tab of Play3r: which links are accepted, the arguments given to yt-dlp and the reading of what it prints.
+// The Downloader tab of Player: which links are accepted, the arguments given to yt-dlp and the reading of what it prints.
 #include "../../src/player/download.h"
 
 #include <cstdio>

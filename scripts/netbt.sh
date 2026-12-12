@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# end4pC Wi-Fi and Bluetooth pages of the control center. nmcli and bluetoothctl do the work.
-#   netbt.sh list                  -> ~/.cache/end4pC/netbt.txt: the networks and devices as they are now (no scan)
+# rei Wi-Fi and Bluetooth pages of the control center. nmcli and bluetoothctl do the work.
+#   netbt.sh list                  -> ~/.cache/rei/netbt.txt: the networks and devices as they are now (no scan)
 #   netbt.sh scan wifi|bt          -> a Wi-Fi rescan, or a 15 s Bluetooth discovery; refreshes the cached lists on completion
 #   netbt.sh wifi-connect SSID     -> joins a network whose password is saved, or an open one
-#   netbt.sh wifi-password SSID    -> joins with the password the shell wrote to ~/.cache/end4pC/wifi-psk (read, then removed)
+#   netbt.sh wifi-password SSID    -> joins with the password the shell wrote to ~/.cache/rei/wifi-psk (read, then removed)
 #   netbt.sh wifi-down SSID        -> disconnects the Wi-Fi card (SSID only names the action)
 #   netbt.sh bt-connect|bt-disconnect|bt-pair|bt-forget MAC
 #   netbt.sh fake-toggle wifi|bt   -> fake mode only: flips the fake radio (the control center's switch uses it through cc.sh)
 # The shell starts this detached and reads two files: netbt.txt (the lists) and netbt-act.txt (the last action: id, action,
 # target, status = busy | ok | secrets | fail). A Wi-Fi password is never written on this script's command line.
-# END4PC_FAKE_NET=1 imitates a Wi-Fi card and some Bluetooth devices, to try the pages without the hardware.
-# Its state is kept in ~/.cache/end4pC/netbt-fake.txt (delete the file to start again).
+# REI_FAKE_NET=1 imitates a Wi-Fi card and some Bluetooth devices, to try the pages without the hardware.
+# Its state is kept in ~/.cache/rei/netbt-fake.txt (delete the file to start again).
 set -u
-dir="${XDG_CACHE_HOME:-$HOME/.cache}/end4pC"
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/rei"
 mkdir -p "$dir"
 listf="$dir/netbt.txt"; actf="$dir/netbt-act.txt"; psk="$dir/wifi-psk"; fakef="$dir/netbt-fake.txt"
-fake="${END4PC_FAKE_NET:-}"
+fake="${REI_FAKE_NET:-}"
 
 write_atomic() { local tmp="$1.tmp.$$"; cat > "$tmp" && mv -f "$tmp" "$1"; }
 set_act() { printf 'id=%s\naction=%s\ntarget=%s\nstatus=%s\n' "$(date +%s%N)" "$1" "$2" "$3" | write_atomic "$actf"; }
@@ -63,7 +63,7 @@ bt_lines() {
     done
 }
 
-# ---- fake hardware (END4PC_FAKE_NET=1)
+# ---- fake hardware (REI_FAKE_NET=1)
 fake_aps() { printf '%s\n' 'Home-5G|82|1' 'Office|64|1' 'CoffeeShop|48|0' 'Neighbour-2.4|35|1' 'Guest|22|0' 'Library|30|1' 'Studio|18|1' 'Lab-Net|12|0'; }   # ssid|signal|secured
 fake_devices() {                                                                                                # mac|name|bluez icon|battery
     printf '%s\n' 'AA:BB:CC:00:00:01|Headphones WH|audio-headset|80' 'AA:BB:CC:00:00:02|Keyboard K|input-keyboard|' \

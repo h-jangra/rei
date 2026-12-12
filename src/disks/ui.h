@@ -1,4 +1,4 @@
-// What Disk Manag3r draws. Included once by part3d.cpp, inside its anonymous namespace.
+// What Disk Manager draws. Included once by disks.cpp, inside its anonymous namespace.
 #pragma once
 
 std::string T(const char* s) { return i18n::tr(s); }
@@ -377,7 +377,7 @@ void drawHeader(cairo_t* cr, int W) {
     cairo_fill(cr);
     icon(cr, "database", x + (h - 24) / 2, y + (h - 24) / 2, 24, color("on_primary_container"));
     x += h + 10;
-    const std::string title = "Disk Manag3r";
+    const std::string title = "Disk Manager";
     text(cr, title, x, y + (h - textHeight(title, 20, true)) / 2, 20, true, color("on_surface"));
     double rx = W - kPad - h;
     discButton(cr, {rx, y, h, h}, BtnClose, "close-circle", true);

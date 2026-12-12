@@ -1,7 +1,7 @@
-// The part of Disk Manag3r that runs as root (pkexec) to write an image to a drive. It does not trust the window that started it: it looks at the drive again
+// The part of Disk Manager that runs as root (pkexec) to write an image to a drive. It does not trust the window that started it: it looks at the drive again
 // and refuses anything that is not a whole USB or removable drive that holds nothing of the running system (the rules are in diskmodel.h and bootimage.h,
 // tested), unmounts it, writes the image, forces it onto the device, reads it back and compares it.
-//   end4pC-part3d-write <image.iso> </dev/sdX> <size of the drive in bytes>
+//   rei-disks-write <image.iso> </dev/sdX> <size of the drive in bytes>
 // It answers in lines on its output: STAGE <name>, PROGRESS <stage> <done> <total>, DONE or ERROR <code>. A line on its input (or its closing) stops it.
 #include <linux/fs.h>
 #include <poll.h>

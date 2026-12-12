@@ -1,4 +1,4 @@
-[← end4pC docs](README.md)
+[← rei docs](README.md)
 
 # Keybinds
 

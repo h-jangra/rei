@@ -1,4 +1,4 @@
-// Syntax highlighting for T3xt: a small scanner per family of languages (C-like, Python, shell, Lua, JSON, markup, CSS, Markdown, YAML, INI, SQL,
+// Syntax highlighting for Text: a small scanner per family of languages (C-like, Python, shell, Lua, JSON, markup, CSS, Markdown, YAML, INI, SQL,
 // Make, diff), one line at a time with a tiny state carried from line to line (block comments, triple quotes, fences). It only says which kind
 // of token every byte is; the colours come from the window. No dependencies, so it is tested on its own (tests/editor/test_editor.cpp).
 #pragma once

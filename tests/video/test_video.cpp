@@ -1,4 +1,4 @@
-// Tests of the small pieces of Vid3os (src/video/util.h).
+// Tests of the small pieces of Videos (src/video/util.h).
 #include <cstdio>
 
 #include "../../src/video/util.h"

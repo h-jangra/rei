@@ -1,6 +1,6 @@
-// Git in Fil3s: a folder that is the root of a repository opens as a dashboard (src/files/gitui.h draws it). This file reads the repository
+// Git in Files: a folder that is the root of a repository opens as a dashboard (src/files/gitui.h draws it). This file reads the repository
 // with `git` in a thread of its own (never through a shell) and runs the buttons of the dashboard (pull, push, fetch, new branch).
-// Included once by fil3s.cpp, inside its anonymous namespace (after the App, before ui.h).
+// Included once by files.cpp, inside its anonymous namespace (after the App, before ui.h).
 #pragma once
 
 struct GitSnapshot {
@@ -144,10 +144,10 @@ void gitRun(const std::string& root, const std::string& label, std::vector<std::
 enum class GitAct { Pull, Push, Fetch, NewBranch, Terminal, Web, Files };
 
 // A marker saves the file-list choice for one canonical folder. Separate files
-// let different Fil3s windows change different folders without overwriting each other.
+// let different Files windows change different folders without overwriting each other.
 fs::path gitFilesPreference(const std::string& cwd) {
     gchar* key = g_compute_checksum_for_string(G_CHECKSUM_SHA256, cwd.c_str(), -1);
-    const fs::path path = fs::path(dataDir()) / "fil3s-git-files" / key;
+    const fs::path path = fs::path(dataDir()) / "files-git-files" / key;
     g_free(key);
     return path;
 }

@@ -2,5 +2,5 @@
 version_check = false
 
 [templates.colors]
-input_path = '~/.config/end4pC/matugen/colors.json.tpl'
-output_path = '~/.local/state/end4pC/generated/colors.json'
+input_path = '~/.config/rei/matugen/colors.json.tpl'
+output_path = '~/.local/state/rei/generated/colors.json'

@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
-"""end4pC session settings: default apps, audio devices, power profile. Everything is read from and applied to the system itself.
+"""rei session settings: default apps, audio devices, power profile. Everything is read from and applied to the system itself.
 
 Usage:
   system_session.py --apps-get                 kind=desktop-file lines
   system_session.py --apps-list KIND           "desktop-file|Name" lines of the apps that can open that kind
   system_session.py --apps-set KIND DESKTOP
-  system_session.py --chooser on|off|status    Fil3s as the Open / Save dialog of other programs (scripts/fil3s-chooser.sh)
+  system_session.py --chooser on|off|status    Files as the Open / Save dialog of other programs (scripts/files-chooser.sh)
   system_session.py --audio-get                sink=ID, source=ID, micmute=0|1
   system_session.py --audio-list sinks|sources "ID|Name" lines
   system_session.py --audio-set ID | --mic-mute 0|1
   system_session.py --power-get | --power-list | --power-set PROFILE
   system_session.py --hostname-set NAME        the host name of the computer (hostnamectl asks polkit; the shell's own agent shows the password box)
   system_session.py --time-get | --time-list | --time-zone NAME | --time-ntp 0|1   (time zone and automatic time, through timedatectl)
-  system_session.py --greeter-get | --greeter-set 0|1   the end4pC login screen (greetd): read it, or install / undo it (pkexec asks for the password)
+  system_session.py --greeter-get | --greeter-set 0|1   the rei login screen (greetd): read it, or install / undo it (pkexec asks for the password)
   system_session.py --bundle                   everything the System page lists and reads, in one process:
                                                "@@name" lines, each followed by that command's lines
 KIND is one of: browser mail files video music image pdf text
@@ -160,7 +160,7 @@ def files_sync():
     """Makes the default file manager the one the bus starts for FileManager1. Idempotent; without a matching service file the override goes."""
     mine = os.path.join(DATA, "dbus-1", "services", FM_NAME + ".service")
     if default_for("inode/directory") == CHOOSER_DESKTOP and os.access(CHOOSER_BIN, os.X_OK):
-        return  # (Fil3s answers FileManager1 through its chooser service: chooser_sync writes that file)
+        return  # (Files answers FileManager1 through its chooser service: chooser_sync writes that file)
     prog = exec_program(default_for("inode/directory"))
     text = next((t for _, p, t in service_files() if prog and p == prog), None)
     if text is None:
@@ -181,12 +181,12 @@ def files_sync():
 
 
 # ---- the file chooser of other programs
-# Firefox, Geany and every GTK / Qt program ask xdg-desktop-portal for their Open and Save dialogs. When Fil3s is the default file manager it
-# answers them too (build/end4pC-portal-filechooser opens it in --pick mode); with any other file manager the dialogs are the system's again.
-CHOOSER_NAME = "end4pc"
+# Firefox, Geany and every GTK / Qt program ask xdg-desktop-portal for their Open and Save dialogs. When Files is the default file manager it
+# answers them too (build/rei-portal-filechooser opens it in --pick mode); with any other file manager the dialogs are the system's again.
+CHOOSER_NAME = "rei"
 CHOOSER_KEY = "org.freedesktop.impl.portal.FileChooser"
-CHOOSER_DESKTOP = "end4pC-fil3s.desktop"
-CHOOSER_BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build", "end4pC-portal-filechooser")
+CHOOSER_DESKTOP = "rei-files.desktop"
+CHOOSER_BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build", "rei-portal-filechooser")
 CONFIG = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config"))
 
 
@@ -311,13 +311,13 @@ def chooser_sync(enabled=None):
 
 
 def chooser_command(action):
-    """--chooser on | off | status: the same thing the Default Apps setting does, by hand (scripts/fil3s-chooser.sh)."""
+    """--chooser on | off | status: the same thing the Default Apps setting does, by hand (scripts/files-chooser.sh)."""
     if action == "status":
         installed = os.path.exists(os.path.join(DATA, "xdg-desktop-portal", "portals", CHOOSER_NAME + ".portal"))
         print("on" if installed else "off")
     elif action in ("on", "off"):
         if action == "on" and not os.access(CHOOSER_BIN, os.X_OK):
-            sys.exit("build/end4pC-portal-filechooser is missing: build the shell first (ninja -C build)")
+            sys.exit("build/rei-portal-filechooser is missing: build the shell first (ninja -C build)")
         chooser_sync(action == "on")
 
 
@@ -436,7 +436,7 @@ def time_ntp(on):
 GREETD_CONF = "/etc/greetd/config.toml"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GREET_INSTALLER = os.path.join(ROOT, "installer/greetd/install-system.sh")
-GREET_BIN = os.path.join(ROOT, "build/end4pC-greet")
+GREET_BIN = os.path.join(ROOT, "build/rei-greet")
 
 
 def greeter_get():
@@ -445,7 +445,7 @@ def greeter_get():
         return
     try:
         with open(GREETD_CONF, encoding="utf-8") as f:
-            ours = f.readline().startswith("# end4pC:")
+            ours = f.readline().startswith("# rei:")
     except OSError:
         ours = False
     print("greeter=" + ("1" if ours else "0"))

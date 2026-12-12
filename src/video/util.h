@@ -1,4 +1,4 @@
-// Vid3os: the small pure pieces (no window, no mpv), so they can be tested alone.
+// Videos: the small pure pieces (no window, no mpv), so they can be tested alone.
 #pragma once
 #include <algorithm>
 #include <cmath>

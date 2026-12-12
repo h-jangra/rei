@@ -1,4 +1,4 @@
-// The audio engine of Play3r. See engine.h.
+// The audio engine of Player. See engine.h.
 #include "engine.h"
 
 #include <algorithm>
@@ -72,15 +72,21 @@ struct Decoder {
     }
     bool makeResampler() {
         if (swr) swr_free(&swr);
+#if LIBAVCODEC_VERSION_MAJOR >= 60  // FFmpeg 6+: AVChannelLayout; older releases (Void's 4.4) use the plain channel mask
         AVChannelLayout out = AV_CHANNEL_LAYOUT_STEREO;
         if (swr_alloc_set_opts2(&swr, &out, AV_SAMPLE_FMT_FLT, kRate, &codec->ch_layout, codec->sample_fmt, codec->sample_rate, 0, nullptr) < 0) return false;
+#else
+        const int64_t inLayout = codec->channel_layout ? static_cast<int64_t>(codec->channel_layout) : av_get_default_channel_layout(codec->channels);
+        swr = swr_alloc_set_opts(swr, AV_CH_LAYOUT_STEREO, AV_SAMPLE_FMT_FLT, kRate, inLayout, codec->sample_fmt, codec->sample_rate, 0, nullptr);
+        if (!swr) return false;
+#endif
         return swr_init(swr) >= 0;
     }
     bool open(const std::string& path, std::string& error) {
         if (avformat_open_input(&fmt, path.c_str(), nullptr, nullptr) < 0) { error = "cannot open the file"; return false; }
         if (avformat_find_stream_info(fmt, nullptr) < 0) { error = "cannot read the file"; return false; }
-        const AVCodec* dec = nullptr;
-        stream = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &dec, 0);
+        stream = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0);
+        const AVCodec* dec = stream < 0 ? nullptr : avcodec_find_decoder(fmt->streams[stream]->codecpar->codec_id);
         if (stream < 0 || !dec) { error = "no audio in the file"; return false; }
         codec = avcodec_alloc_context3(dec);
         if (!codec || avcodec_parameters_to_context(codec, fmt->streams[stream]->codecpar) < 0 || avcodec_open2(codec, dec, nullptr) < 0) { error = "cannot decode the audio"; return false; }
@@ -180,8 +186,8 @@ struct Engine::Impl {
             return e;
         }();
         pw_properties* props = pw_properties_new(PW_KEY_MEDIA_TYPE, "Audio", PW_KEY_MEDIA_CATEGORY, "Playback", PW_KEY_MEDIA_ROLE, "Music",
-                                                 PW_KEY_APP_NAME, "Play3r", PW_KEY_NODE_NAME, "Play3r", PW_KEY_NODE_LATENCY, "2048/48000", nullptr);
-        stream = pw_stream_new_simple(pw_thread_loop_get_loop(loop), "Play3r", props, &events, this);
+                                                 PW_KEY_APP_NAME, "Player", PW_KEY_NODE_NAME, "Player", PW_KEY_NODE_LATENCY, "2048/48000", nullptr);
+        stream = pw_stream_new_simple(pw_thread_loop_get_loop(loop), "Player", props, &events, this);
         if (!stream) return false;
         uint8_t buffer[1024];
         spa_pod_builder builder = SPA_POD_BUILDER_INIT(buffer, sizeof buffer);
@@ -317,7 +323,11 @@ bool Engine::open(const std::string& path, bool autoplay) {
         if (bits <= 0) bits = d.fmt->bit_rate;
         stream_.bitrateKbps = static_cast<int>(bits / 1000);
         stream_.sampleRate = d.codec->sample_rate;
+#if LIBAVCODEC_VERSION_MAJOR >= 60
         stream_.channels = d.codec->ch_layout.nb_channels;
+#else
+        stream_.channels = d.codec->channels;
+#endif
     }
     if (!s.loop && !s.nullThread.joinable() && !s.startOutput()) { error_ = "cannot open the audio output"; return false; }
     s.decoderThread = std::thread([&s] { s.decodeLoop(); });

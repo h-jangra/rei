@@ -8,4 +8,4 @@ command -v wl-copy >/dev/null 2>&1 && wl-copy --clear
 command -v cliphist >/dev/null 2>&1 && cliphist wipe
 rm -f "$db"
 freed=$(numfmt --to=iec --suffix=B "$before" 2>/dev/null || echo "${before} B")
-notify-send -a end4pC -i edit-clear-all "Clipboard wiped" "History emptied ($freed freed)."
+notify-send -a rei -i edit-clear-all "Clipboard wiped" "History emptied ($freed freed)."

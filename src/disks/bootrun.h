@@ -1,5 +1,5 @@
-// What Disk Manag3r does to make a bootable drive: choosing the image, and running the program that writes it (as root, through pkexec). Included once by
-// part3d.cpp, inside its anonymous namespace (after ui.h, before window.h).
+// What Disk Manager does to make a bootable drive: choosing the image, and running the program that writes it (as root, through pkexec). Included once by
+// disks.cpp, inside its anonymous namespace (after ui.h, before window.h).
 #pragma once
 #include "bootimage.h"
 
@@ -52,7 +52,7 @@ std::string helperPath() {
     const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n <= 0) return "";
     const std::string self(buf, static_cast<size_t>(n));
-    return self.substr(0, self.rfind('/') + 1) + "end4pC-part3d-write";
+    return self.substr(0, self.rfind('/') + 1) + "rei-disks-write";
 }
 
 std::string failText(const std::string& code) {

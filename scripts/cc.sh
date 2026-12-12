@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# end4pC control center helper.
-#   cc.sh status          -> writes ~/.cache/end4pC/cc.txt: wifi, wifiName, bt, btName, night (absent | off | on)
+# rei control center helper.
+#   cc.sh status          -> writes ~/.cache/rei/cc.txt: wifi, wifiName, bt, btName, night (absent | off | on)
 #   cc.sh toggle wifi|bt|night
 #   cc.sh power wifi|bt on|off -> prints ok after confirming the new state
 # Hardware that is not there reports "absent"; the panel shows those tiles dimmed.
 set -u
 export LC_ALL=C  # nmcli status fields are parsed below.
-dir="${XDG_CACHE_HOME:-$HOME/.cache}/end4pC"
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/rei"
 mkdir -p "$dir"
 
 wifi_dev() { nmcli -t -f DEVICE,TYPE dev 2>/dev/null | awk -F: '$2=="wifi"{print $1; exit}'; }
@@ -49,8 +49,8 @@ night_tool() {
 }
 
 # Night light: off | on | auto. Auto turns it on between nightFrom and nightTo (config.json, default 19:00-06:30).
-state_file="${XDG_STATE_HOME:-$HOME/.local/state}/end4pC/night-mode"
-cfg="${XDG_DATA_HOME:-$HOME/.local/share}/end4pC/config.json"
+state_file="${XDG_STATE_HOME:-$HOME/.local/state}/rei/night-mode"
+cfg="${XDG_DATA_HOME:-$HOME/.local/share}/rei/config.json"
 [ -f "$cfg" ] || cfg="$(dirname "$0")/../config.json"   # (the old place, until the shell has copied it over)
 night_mode() { local m; m="$(cat "$state_file" 2>/dev/null)"; case "$m" in on|auto) echo "$m" ;; *) echo off ;; esac; }
 cfg_str() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$cfg" 2>/dev/null | head -n1; }
@@ -75,7 +75,7 @@ night_apply() {
     fi
 }
 
-# END4PC_FAKE_NET=1: the radios are the fake ones of scripts/netbt.sh (no hardware needed); the tiles read its list.
+# REI_FAKE_NET=1: the radios are the fake ones of scripts/netbt.sh (no hardware needed); the tiles read its list.
 fake_radios() {
     local f="$dir/netbt.txt"
     "$(dirname "$0")/netbt.sh" snapshot >/dev/null 2>&1
@@ -85,7 +85,7 @@ fake_radios() {
 status() (
     exec 9>"$dir/cc-status.lock"; flock 9 || exit 1
     local wifi=absent wname="" bt=absent bname="" night=absent dev tool
-    if [ -n "${END4PC_FAKE_NET:-}" ]; then
+    if [ -n "${REI_FAKE_NET:-}" ]; then
         fake_radios
     elif command -v nmcli >/dev/null 2>&1 && dev="$(wifi_dev)" && [ -n "$dev" ]; then
         wifi="$(wifi_state)"
@@ -94,7 +94,7 @@ status() (
             [ "$wname" = "--" ] && wname=""
         fi
     fi
-    if [ -n "${END4PC_FAKE_NET:-}" ]; then :
+    if [ -n "${REI_FAKE_NET:-}" ]; then :
     elif bt_present && command -v bluetoothctl >/dev/null 2>&1; then
         if timeout 2 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes'; then
             bt=on
@@ -117,7 +117,7 @@ case "${1:-}" in
     power)
         radio="${2:-}"; target="${3:-}"; rc=0
         case "$radio:$target" in wifi:on|wifi:off|bt:on|bt:off) ;; *) exit 2 ;; esac
-        if [ -n "${END4PC_FAKE_NET:-}" ]; then
+        if [ -n "${REI_FAKE_NET:-}" ]; then
             "$(dirname "$0")/netbt.sh" fake-power "$radio" "$target" || rc=$?
         elif [ "$radio" = wifi ]; then
             wifi_power "$target"
@@ -128,7 +128,7 @@ case "${1:-}" in
         fi
         status && [ "$rc" -eq 0 ] && grep -qx "$radio=$target" "$dir/cc.txt" && echo ok ;;
     toggle)
-        if [ -n "${END4PC_FAKE_NET:-}" ]; then "$(dirname "$0")/netbt.sh" fake-toggle "${2:-}"; sleep 0.4; status; exit 0; fi
+        if [ -n "${REI_FAKE_NET:-}" ]; then "$(dirname "$0")/netbt.sh" fake-toggle "${2:-}"; sleep 0.4; status; exit 0; fi
         case "${2:-}" in
             wifi)
                 if [ "$(nmcli -t radio wifi 2>/dev/null)" = "enabled" ]; then nmcli radio wifi off; else nmcli radio wifi on; fi ;;

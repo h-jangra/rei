@@ -1,4 +1,4 @@
-// What Play3r draws. Included once by player.cpp, inside its anonymous namespace.
+// What Player draws. Included once by player.cpp, inside its anonymous namespace.
 #pragma once
 
 bool hot(const Rect& r, int id, int arg = 0) {
@@ -778,7 +778,7 @@ void drawWindow(cairo_t* cr, int W, int H) {
     cairo_rectangle(cr, 0, 0, W, H);  // (square: the compositor rounds the corners of its windows, Hyprland does it with its own radius)
     src(cr, color("background"));
     cairo_fill(cr);
-    // The logo: a Material shape with a music icon, and the name. (The header is laid out like the one of Fil3s: buttons of 44 at 16 from the top and the
+    // The logo: a Material shape with a music icon, and the name. (The header is laid out like the one of Files: buttons of 44 at 16 from the top and the
     // right edge, 6 apart, so the two programs look like one family.)
     constexpr double headY = 16, headBtn = 44, headMargin = 16, headGap = 6, logo = 48;
     const double headMid = headY + headBtn / 2;
@@ -786,7 +786,7 @@ void drawWindow(cairo_t* cr, int W, int H) {
     src(cr, color("primary_container"));
     cairo_fill(cr);
     icon(cr, "music-notes", kEdge + 12, headMid - 12, 24, color("on_primary_container"));
-    text(cr, "Play3r", kEdge + logo + 14, headMid - textHeight("Play3r", 26, true) / 2, 26, true, color("on_surface"));
+    text(cr, "Player", kEdge + logo + 14, headMid - textHeight("Player", 26, true) / 2, 26, true, color("on_surface"));
     // The buttons of the corner.
     const Rect close{W - headMargin - headBtn, headY, headBtn, headBtn}, open{close.x - headGap - headBtn, headY, headBtn, headBtn};
     for (auto [r, id, ic] : {std::tuple<Rect, int, const char*>{open, BtnOpen, "folder-open"}, {close, BtnClose, "close-circle"}}) {

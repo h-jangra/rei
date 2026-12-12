@@ -9,7 +9,7 @@ std::string lyCachePath(const std::string& title, const std::string& artist, con
     const char* home = std::getenv("HOME");
     char key[32];
     std::snprintf(key, sizeof key, "%016zx", std::hash<std::string>{}(provider + "\n" + artist + "\n" + title));
-    return std::string(home ? home : "") + "/.cache/end4pC/lyrics/" + key + ".txt";
+    return std::string(home ? home : "") + "/.cache/rei/lyrics/" + key + ".txt";
 }
 
 std::string lyShellQuote(const std::string& s) {

@@ -1,4 +1,4 @@
-// The change of page of the Tools window, for the programs that have pages of their own (Softwar3, Play3r): the page that leaves slides a little away from where
+// The change of page of the Tools window, for the programs that have pages of their own (Software, Player): the page that leaves slides a little away from where
 // the new one comes and fades, the new one slides in and fades in; 0.26 s, eased out. Included after draw.h, inside the anonymous namespace of the program.
 #pragma once
 

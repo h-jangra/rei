@@ -1,4 +1,4 @@
-// The downloads of Play3r: each one is yt-dlp run as a program (always with an argument list, never through a shell) and a thread that reads what it prints
+// The downloads of Player: each one is yt-dlp run as a program (always with an argument list, never through a shell) and a thread that reads what it prints
 // (download.h understands the lines). The window asks for a copy of the list to draw it, and takes the files that are done to put them in the queue.
 // Included once by player.cpp, inside its anonymous namespace.
 #pragma once

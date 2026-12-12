@@ -3,7 +3,7 @@ hl.on("hyprland.start", function ()
 
     -- Bar, wallpaper
     hl.exec_cmd("$HOME/.config/hypr/hyprland/scripts/start_geoclue_agent.sh")
-    -- (the end4pC shell starts from ~/.config/end4pC/hyprland/end4pC.lua)
+    -- (the rei shell starts from ~/.config/rei/hyprland/rei.lua)
     --hl.exec_cmd("eww open fixbar")
     --hl.exec_cmd("awww-daemon")
     --hl.exec_cmd("vicinae server")

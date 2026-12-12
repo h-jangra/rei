@@ -1,15 +1,15 @@
 #!/bin/sh
-# end4pC login screen: greetd starts this as the greeter user (/etc/greetd/config.toml).
-# Spawns a private host compositor (mango, niri, Hyprland or sway) running end4pC-greet.
+# rei login screen: greetd starts this as the greeter user (/etc/greetd/config.toml).
+# Spawns a private host compositor (mango, niri, Hyprland or sway) running rei-greet.
 # A start that never shows a frame is retried twice, then the text greeter (agreety)
-# takes this boot's login. Log: /var/lib/end4pC-greet/log/greet.log.
+# takes this boot's login. Log: /var/lib/rei-greet/log/greet.log.
 umask 077
-# end4pC-greet next to this script's prefix: /usr/local/lib/end4pC -> /usr/local/bin;
-# END4PC_GREET names another binary.
-G=${END4PC_GREET:-$(dirname -- "$0")/../../bin/end4pC-greet}
-[ -x "$G" ] || G=$(command -v end4pC-greet 2>/dev/null || true)
-ST=/var/lib/end4pC-greet/state
-LG=/var/lib/end4pC-greet/log
+# rei-greet next to this script's prefix: /usr/local/lib/rei -> /usr/local/bin;
+# REI_GREET names another binary.
+G=${REI_GREET:-$(dirname -- "$0")/../../bin/rei-greet}
+[ -x "$G" ] || G=$(command -v rei-greet 2>/dev/null || true)
+ST=/var/lib/rei-greet/state
+LG=/var/lib/rei-greet/log
 LOG=$LG/greet.log
 
 # 3, 4, 5: the terminal, kept for the text login and the host compositor; the rest goes to the log
@@ -24,7 +24,7 @@ fi
 
 say() {
     echo "$(date '+%F %T.%3N') $*"
-    command -v logger >/dev/null 2>&1 && logger -t end4pC-greet -- "$*" 2>/dev/null
+    command -v logger >/dev/null 2>&1 && logger -t rei-greet -- "$*" 2>/dev/null
     return 0
 }
 
@@ -34,7 +34,7 @@ text() {
     [ -n "${own:-}" ] && rm -rf -- "$own"
     exec 1>&3 2>&4 0<&5 3>&- 4>&- 5<&-
     if command -v agreety >/dev/null 2>&1; then
-        printf '\n  end4pC: %s, the text login this time (%s)\n\n' "$1" "$LOG"
+        printf '\n  rei: %s, the text login this time (%s)\n\n' "$1" "$LOG"
         if command -v niri-session >/dev/null 2>&1; then exec agreety --cmd niri-session; fi
         if command -v mango >/dev/null 2>&1; then exec agreety --cmd mango; fi
         if command -v Hyprland >/dev/null 2>&1; then exec agreety --cmd Hyprland; fi
@@ -52,20 +52,20 @@ say "start (uptime $(uptime_s) s)"
 
 # Private runtime dir, never the logind one: at boot its tmpfs mount can be buried by a
 # later mount on /run/user, breaking socket paths. mktemp in /tmp is mode 700 and ours.
-run=$(mktemp -d "${TMPDIR:-/tmp}/end4pC-greet.XXXXXX") || text "no runtime folder"
+run=$(mktemp -d "${TMPDIR:-/tmp}/rei-greet.XXXXXX") || text "no runtime folder"
 own=$run
 export XDG_RUNTIME_DIR="$run"
-status="$run/end4pC-greet.status"
+status="$run/rei-greet.status"
 say "private XDG_RUNTIME_DIR $run (session dir was ${XDG_RUNTIME_DIR:-none})"
 bye() {
     [ -n "$own" ] && rm -rf -- "$own"
     exit "$1"
 }
 
-# Host: first found of mango, niri, Hyprland, sway (or $END4PC_GREET_HOST_COMPOSITOR).
+# Host: first found of mango, niri, Hyprland, sway (or $REI_GREET_HOST_COMPOSITOR).
 # The config extension matters: mango and Hyprland pick their parser by it.
 HOST=""; HOSTBIN=""
-for h in ${END4PC_GREET_HOST_COMPOSITOR:-mango niri hyprland sway}; do
+for h in ${REI_GREET_HOST_COMPOSITOR:-mango niri hyprland sway}; do
     case $h in
     mango)    b=$(command -v mango 2>/dev/null) ;;
     niri)     b=$(command -v niri 2>/dev/null) ;;
@@ -82,13 +82,13 @@ niri)     cfg="$run/host.kdl" ;;
 hyprland) cfg="$run/host.lua" ;;
 sway)     cfg="$run/host.conf" ;;
 esac
-export END4PC_GREET_HOST=$HOST
+export REI_GREET_HOST=$HOST
 say "host $HOST ($HOSTBIN), greeter ${G:-missing}"
 
 fails=$(cat "$ST/fails" 2>/dev/null)
 case $fails in '' | *[!0-9]*) fails=0 ;; esac
 [ "$fails" -ge 2 ] && text "it did not come up $fails times in a row"
-[ -n "$G" ] && [ -x "$G" ] || text "no end4pC-greet binary"
+[ -n "$G" ] && [ -x "$G" ] || text "no rei-greet binary"
 
 # Generated from the published look; a rejecting host gets the plain config.
 validate() {

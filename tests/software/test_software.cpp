@@ -1,4 +1,4 @@
-// Tests of the model of Softwar3 (src/software/model.h): what the package tools print, the JSON of the AUR, searching and the checks on names.
+// Tests of the model of Software (src/software/model.h): what the package tools print, the JSON of the AUR, searching and the checks on names.
 #include <cstdio>
 
 #include "../../src/software/model.h"

@@ -1,4 +1,4 @@
-// Tests of the model of Imag3s (src/images/model.h): the turn and mirror of a picture, undo and redo of marks.
+// Tests of the model of Images (src/images/model.h): the turn and mirror of a picture, undo and redo of marks.
 #include <cstdio>
 #include <cstdlib>
 

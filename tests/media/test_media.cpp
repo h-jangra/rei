@@ -2,7 +2,7 @@
 // compositor or an actual player. Polls use fake playerctl; commands reach fake
 // MPRIS peers on a private D-Bus session, including ambiguous playerctl prefixes.
 // Requires dbus-run-session; exit 77 marks the test skipped when it is absent.
-#define main end4pc_application_main
+#define main rei_application_main
 #include "../../src/main.cpp"
 #undef main
 #include "fake_player.h"
@@ -36,32 +36,32 @@ int main(int argc, char** argv) {
         return 1;
     }
     namespace fs = std::filesystem;
-    char temp[] = "/tmp/end4pc-media-test-XXXXXX";
+    char temp[] = "/tmp/rei-media-test-XXXXXX";
     if (!mkdtemp(temp)) return 1;
     const fs::path root(temp), log = root / "playerctl.log", commands = root / "commands.log", downloads = root / "curl.log";
     const fs::path fake = root / "playerctl";
     {
         std::ofstream f(fake);
         f << "#!/bin/sh\n"
-             "printf '%s\\n' \"$@\" > \"$END4PC_TEST_PLAYER_LOG\"\n"
-             "if [ \"$END4PC_TEST_HANG\" = 1 ]; then exec /usr/bin/sleep 10; fi\n"
-             "if [ \"${END4PC_TEST_STATS+x}\" = x ]; then printf '%s\\n' \"$END4PC_TEST_STATS\"; "
+             "printf '%s\\n' \"$@\" > \"$REI_TEST_PLAYER_LOG\"\n"
+             "if [ \"$REI_TEST_HANG\" = 1 ]; then exec /usr/bin/sleep 10; fi\n"
+             "if [ \"${REI_TEST_STATS+x}\" = x ]; then printf '%s\\n' \"$REI_TEST_STATS\"; "
              "else printf '%s\\t12000000\\t90000000\\t0.5\\tPlaying\\t\\t\\t\\tSong\\n' \"$3\"; fi\n";
     }
     chmod(fake.c_str(), 0700);
     // Even a failing image decoder must never make this test contact a server.
     {
         std::ofstream f(root / "curl");
-        f << "#!/bin/sh\nprintf 'attempt\\n' >> \"$END4PC_TEST_CURL_LOG\"\nexit 1\n";
+        f << "#!/bin/sh\nprintf 'attempt\\n' >> \"$REI_TEST_CURL_LOG\"\nexit 1\n";
     }
     chmod((root / "curl").c_str(), 0700);
     const std::string path = root.string() + ":/usr/bin:/bin";
     setenv("PATH", path.c_str(), 1);
-    setenv("END4PC_TEST_PLAYER_LOG", log.c_str(), 1);
-    setenv("END4PC_TEST_CURL_LOG", downloads.c_str(), 1);
+    setenv("REI_TEST_PLAYER_LOG", log.c_str(), 1);
+    setenv("REI_TEST_CURL_LOG", downloads.c_str(), 1);
     setenv("XDG_CACHE_HOME", root.c_str(), 1);
-    unsetenv("END4PC_TEST_STATS");
-    unsetenv("END4PC_TEST_HANG");
+    unsetenv("REI_TEST_STATS");
+    unsetenv("REI_TEST_HANG");
 
     FakePlayer chromium("chromium.instance123", commands), bridge("plasma-browser-integration", commands);
     FakePlayer vlc("vlc", commands), vlcPeer("vlc.instance456", commands);
@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
     // even if its visible song title is identical.
     CHECK(parseMusicLine(app, "plasma-browser-integration\tPlaying\t\t\tSong"));
     CHECK(app.media.position == 0 && app.media.length == 0);
-    setenv("END4PC_TEST_STATS", "plasma-browser-integration\t12000000\t90000000\t0.2\tPlaying\t123\t\t\tSong", 1);
+    setenv("REI_TEST_STATS", "plasma-browser-integration\t12000000\t90000000\t0.2\tPlaying\t123\t\t\tSong", 1);
     waitCommand(mediaSend(app, {"next"}));
     CHECK(readText(commands) == "plasma-browser-integration\nnext\n");
     pollMedia(app);
@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
 
     // Same browser PID + song title: preserve rich bridge metadata but use the
     // native per-song clock instead of a growing playlist/media-element clock.
-    setenv("END4PC_TEST_STATS",
+    setenv("REI_TEST_STATS",
         "plasma-browser-integration\t276000000\t351000000\t0.2\tPlaying\t123\t\t\tSong\n"
         "chromium.instance123\t35000000\t168000000\t1\tPlaying\t\t\t\tSong | YouTube Music", 1);
     pollMedia(app);
@@ -105,16 +105,16 @@ int main(int argc, char** argv) {
 
     // Failed polls retain transport access, but must not send a native offset
     // to a bridge whose media-element clock uses a different origin.
-    setenv("END4PC_TEST_STATS", "", 1);
+    setenv("REI_TEST_STATS", "", 1);
     waitCommand(mediaSend(app, {"position", "42.25"}), false);
     waitCommand(mediaSend(app, {"play-pause"}));
     CHECK(readText(commands) == "plasma-browser-integration\nplay-pause\n");
-    setenv("END4PC_TEST_STATS", "plasma-browser-integration\t276000000\t351000000\t0.2\tPlaying\t123\t\t\tSong", 1);
+    setenv("REI_TEST_STATS", "plasma-browser-integration\t276000000\t351000000\t0.2\tPlaying\t123\t\t\tSong", 1);
     waitCommand(mediaSend(app, {"position", "42.25"}), false);
     CHECK(readText(commands) == "plasma-browser-integration\nplay-pause\n");
 
     // Never borrow a clock from another browser or from another song.
-    setenv("END4PC_TEST_STATS",
+    setenv("REI_TEST_STATS",
         "plasma-browser-integration\t276000000\t351000000\t0.2\tPlaying\t123\t\t\tSong\n"
         "chromium.instance999\t35000000\t168000000\t1\tPlaying\t\t\t\tSong | YouTube Music\n"
         "chromium.instance123\t35000000\t168000000\t1\tPlaying\t\t\t\tOther song | YouTube Music", 1);
@@ -123,7 +123,7 @@ int main(int argc, char** argv) {
     CHECK(app.media.position == 276);
 
     // Two native candidates with the same PID/title are ambiguous.
-    setenv("END4PC_TEST_STATS",
+    setenv("REI_TEST_STATS",
         "plasma-browser-integration\t276000000\t351000000\t0.2\tPlaying\t123\t\t\tSong\n"
         "chromium.instance123\t35000000\t168000000\t1\tPlaying\t\t\t\tSong\n"
         "firefox.instance123\t36000000\t169000000\t1\tPlaying\t\t\t\tSong", 1);
@@ -134,7 +134,7 @@ int main(int argc, char** argv) {
 
     // A known stopped bridge still accepts Play/Pause when the poll is empty.
     CHECK(parseMusicLine(app, "plasma-browser-integration\tStopped\t\tArtist\tSong"));
-    setenv("END4PC_TEST_STATS", "", 1);
+    setenv("REI_TEST_STATS", "", 1);
     waitCommand(mediaSend(app, {"play-pause"}));
     CHECK(readText(commands) == "plasma-browser-integration\nplay-pause\n");
 
@@ -153,7 +153,7 @@ int main(int argc, char** argv) {
     parseMusicLine(app, "vlc\tStopped\t\tArtist\tSong");
     waitCommand(mediaSend(app, {"previous"}));
     CHECK(readText(commands) == "vlc\nprevious\n");
-    setenv("END4PC_TEST_STATS",
+    setenv("REI_TEST_STATS",
         "vlc.instance456\t70000000\t80000000\t0.7\tPlaying\t\t\t\tSong\n"
         "vlc\t12000000\t90000000\t0.5\tPaused\t\t\t\tSong", 1);
     pollMedia(app);
@@ -163,12 +163,12 @@ int main(int argc, char** argv) {
     waitCommand(mediaSend(app, {"volume", "0.4"}));
     CHECK(readText(commands) == "vlc\nvolume\n0.400000\n");
     // Malformed and timed-out polls clear the clock without disabling transport.
-    setenv("END4PC_TEST_STATS", "vlc\tnot-a-position\t90000000\t0.5\tPlaying\t\t\t\tSong", 1);
+    setenv("REI_TEST_STATS", "vlc\tnot-a-position\t90000000\t0.5\tPlaying\t\t\t\tSong", 1);
     pollMedia(app);
     CHECK(app.media.status.empty() && app.musicPlayer == "vlc");
     waitCommand(mediaSend(app, {"play-pause"}));
     CHECK(readText(commands) == "vlc\nplay-pause\n");
-    setenv("END4PC_TEST_HANG", "1", 1);
+    setenv("REI_TEST_HANG", "1", 1);
     const auto pollStart = std::chrono::steady_clock::now();
     pollMedia(app);
     CHECK(std::chrono::steady_clock::now() - pollStart < std::chrono::seconds(4));
@@ -182,8 +182,8 @@ int main(int argc, char** argv) {
     CHECK(std::chrono::steady_clock::now() - commandStart < std::chrono::milliseconds(500));
     waitCommand(slowCommand);
     CHECK(readText(commands) == "plasma-browser-integration\nplay-pause\n");
-    unsetenv("END4PC_TEST_HANG");
-    unsetenv("END4PC_TEST_STATS");
+    unsetenv("REI_TEST_HANG");
+    unsetenv("REI_TEST_STATS");
     // The production shell auto-reaps query children; ECHILD is not a failure.
     signal(SIGCHLD, SIG_IGN);
     const auto autoReaped = mediaSnapshots("vlc");
@@ -248,7 +248,7 @@ int main(int argc, char** argv) {
     // Polling must discover a newly published artwork URL even without a watcher event.
     parseMusicLine(app, "plasma-browser-integration\tPlaying\t\t\tSong");
     const std::string lateStats = "plasma-browser-integration\t12000000\t90000000\t0.2\tPlaying\t123\t" + localUrl + "\t\tSong";
-    setenv("END4PC_TEST_STATS", lateStats.c_str(), 1);
+    setenv("REI_TEST_STATS", lateStats.c_str(), 1);
     pollMedia(app);
     CHECK(app.musicArtUrl == localUrl && app.musicArt);
     app.musicArtFallback = localUrl;

@@ -1,5 +1,5 @@
 // The dialog of a running transaction (an update of the system, an install, a removal): steps, a bar, counters, one row per package, the question of the
-// package manager when it asks one, and the log on request. Included by ui.h, inside the anonymous namespace of softwar3.cpp.
+// package manager when it asks one, and the log on request. Included by ui.h, inside the anonymous namespace of software.cpp.
 #pragma once
 
 namespace txn_view {

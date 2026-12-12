@@ -1,4 +1,4 @@
-// Notes: the files. One markdown file per note in <data>/end4pC/notes/<YYYYMMDD-HHMMSS>.md, pins in notes/.pinned (one id per
+// Notes: the files. One markdown file per note in <data>/rei/notes/<YYYYMMDD-HHMMSS>.md, pins in notes/.pinned (one id per
 // line), deleted notes in notes/.trash. Every write goes to a temporary file first and is renamed over the real one, so a crash
 // never leaves a half-written note. Included by page_notes.inc (inside the anonymous namespace of tools.cpp).
 }
@@ -344,7 +344,7 @@ struct NoteStore {
                 notes.push_back(std::move(n));
             }
         }
-        if (!writeFileAtomic(marker, "")) std::fprintf(stderr, "end4pC-tools: cannot write %s\n", marker.c_str());
+        if (!writeFileAtomic(marker, "")) std::fprintf(stderr, "rei-tools: cannot write %s\n", marker.c_str());
     }
 };
 }

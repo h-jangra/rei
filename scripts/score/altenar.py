@@ -24,7 +24,7 @@ from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
 from urllib.request import Request, urlopen
 
-CACHE = os.path.expanduser("~/.cache/end4pC/score")
+CACHE = os.path.expanduser("~/.cache/rei/score")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # (python -I does not add the script folder)
 INTEGRATION = os.environ.get("SCORE_ODDS_INTEGRATION", "").strip()
 SITE_ORIGIN = os.environ.get("SCORE_ODDS_SITE", "").strip().rstrip("/")

@@ -1,4 +1,4 @@
-// Calculat3: the maths. No window and no drawing in here (so it can be tested alone): a parser and an evaluator for what is typed in the calculator,
+// Calculator: the maths. No window and no drawing in here (so it can be tested alone): a parser and an evaluator for what is typed in the calculator,
 // and the way a number is written back. Numbers are complex long doubles; the programming operations work on integers of the chosen word size.
 #pragma once
 #include <algorithm>

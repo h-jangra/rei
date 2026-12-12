@@ -1,7 +1,7 @@
 # Which glyph the title bar of an app shows, and in which colour. Read by scripts/title-glyphs (it applies changes by itself, within a few seconds).
 # Columns separated by TABS:  pattern (a regex on the app id, or the X11 class for XWayland apps, case-insensitive; the first line that matches wins)
 #                             glyph   (a Material Symbols name: https://fonts.google.com/icons)
-#                             colour  (a palette slot of ~/.config/sway/end4pC-colors: x1 error, x2 tertiary, x3 secondary, x4 primary, x5 tertiary light,
+#                             colour  (a palette slot of ~/.config/sway/rei-colors: x1 error, x2 tertiary, x3 secondary, x4 primary, x5 tertiary light,
 #                                      x6 primary light, x11 secondary light, x12 tertiary dim, x13 secondary dim, x14 primary dark; or a #rrggbb colour)
 # Apps that match nothing get the default line at the end. To add an app: copy one line and change the pattern (see the app id with
 # `swaymsg -t get_tree | grep app_id`).
@@ -24,8 +24,8 @@
 ^(pavucontrol|org\.pulseaudio\.pavucontrol|pavucontrol-qt|easyeffects|com\.github\.wwmm\.easyeffects|helvum|qpwgraph|org\.rncbc\.qpwgraph)$	tune	x12
 ^(obs|com\.obsproject\.studio|obs-studio|simplescreenrecorder|kooha)$	videocam	x1
 ^(qbittorrent|org\.qbittorrent\.qbittorrent|transmission-gtk|transmission|deluge|org\.transmissionbt\.transmission.*|fragments)$	download	x13
-^(end4pC-settings)$	settings	x4
-^(end4pC-tools)$	handyman	x6
+^(rei-settings)$	settings	x4
+^(rei-tools)$	handyman	x6
 ^(nm-connection-editor|blueman-manager|blueberry|bluedevil.*|iwgtk)$	settings_ethernet	x12
 ^(kdeconnect.*|org\.kde\.kdeconnect.*)$	devices	x12
 ^(rofi|wofi|tofi|bemenu)$	search	x6

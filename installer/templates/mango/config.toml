@@ -1,11 +1,11 @@
-# end4pC shell on MangoWC, in MangoWC's TOML config format.
+# rei shell on MangoWC, in MangoWC's TOML config format.
 # A new install gets this file as ~/.config/mango/config.toml; the shell itself is started from the
-# end4pC.conf it sources below (the installer writes that file, so updating the shell's start never
+# rei.conf it sources below (the installer writes that file, so updating the shell's start never
 # touches this config). @HOME@ is replaced with your home folder by the installer.
 # Volume and brightness keys call wpctl and brightnessctl. The terminal is foot (~/.config/foot/foot.ini).
 
 [global]
-source = ["@HOME@/.config/mango/end4pC.conf"]
+source = ["@HOME@/.config/mango/rei.conf"]
 new_is_master = 1
 smart_gaps = 0
 default_master_count = 1
@@ -61,6 +61,10 @@ blur_params_radius = 0
 shadows = 1
 layer_shadows = 1
 exec_once = [
+  "sh -c 'pgrep -x pipewire >/dev/null || pipewire &'",
+  "sh -c 'pgrep -x wireplumber >/dev/null || wireplumber &'",
+  "sh -c 'pgrep -x pipewire-pulse >/dev/null || pipewire-pulse &'",
+  "wl-paste --watch cliphist store",
   # "/usr/libexec/polkit-gnome-authentication-agent-1 || /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 || lxpolkit"
 ]
 
@@ -76,12 +80,12 @@ exec_once = [
 "NO_AT_BRIDGE" = "1"
 
 [var]
-apps = "end4pC"
+apps = "rei"
 
 [bind.default]
 
 "SUPER+Return" = "spawn,foot"
-"SUPER+e" = "spawn,$apps fil3s"
+"SUPER+e" = "spawn,$apps-files"
 "SUPER+w" = "spawn,firefox"
 
 # Launcher
@@ -99,12 +103,12 @@ apps = "end4pC"
 "SUPER+SHIFT+m" = "spawn,$apps media"
 
 # Shell applications
-"SUPER+ALT+t" = "spawn,$apps t3xt"
-"SUPER+ALT+c" = "spawn,$apps calculat3"
-"SUPER+ALT+p" = "spawn,$apps part3d"
-"SUPER+ALT+o" = "spawn,$apps view3r"
-"SUPER+ALT+v" = "spawn,$apps vid3os"
-"SUPER+ALT+s" = "spawn,$apps softwar3"
+"SUPER+ALT+t" = "spawn,$apps text"
+"SUPER+ALT+c" = "spawn,$apps calculator"
+"SUPER+ALT+p" = "spawn,$apps disks"
+"SUPER+ALT+o" = "spawn,$apps viewer"
+"SUPER+ALT+v" = "spawn,$apps videos"
+"SUPER+ALT+s" = "spawn,$apps software"
 
 # Shell utilities
 "SUPER+l" = "spawn,$apps lock"
@@ -180,8 +184,8 @@ apps = "end4pC"
 "NONE+XF86AudioMute" = "spawn,wpctl set-mute @DEFAULT_SINK@ toggle"
 "NONE+XF86AudioMicMute" = "spawn,wpctl set-mute @DEFAULT_SOURCE@ toggle"
 
-"NONE+XF86Calculator" = "spawn,$apps calculat3"
-"SUPER+c" = "spawn,$apps calculat3"
+"NONE+XF86Calculator" = "spawn,$apps calculator"
+"SUPER+c" = "spawn,$apps calculator"
 
 "NONE+XF86MonBrightnessUp" = "spawn,brightnessctl set +5%"
 "NONE+XF86MonBrightnessDown" = "spawn,brightnessctl set 5%-"
@@ -235,7 +239,7 @@ app_id = "^(pavucontrol|imv|mpv|nm-connection-editor|blueman-manager|btop|linktu
 
 [[rule.window_rule]]
 is_floating = 1
-app_id = "^(thunar|swayimg|end4pC-part3d)$"
+app_id = "^(thunar|swayimg|rei-disks)$"
 
 [[rule.window_rule]]
 is_floating = 1
@@ -243,7 +247,7 @@ title = "^(pkg installer)$"
 
 [[rule.window_rule]]
 is_floating = 1
-title = "^(Settings|Fil3s|Softwar3|T3xt|Calculat3|Part3d|View3r|Vid3os)$"
+title = "^(Settings|Files|Software|Text|Calculator|Disks|Viewer|Videos)$"
 
 [[rule.window_rule]]
 is_floating = 1

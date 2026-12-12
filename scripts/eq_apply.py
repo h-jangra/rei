@@ -13,7 +13,7 @@ import sys
 import time
 
 FREQS = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
-OWN = "end4pC-equalizer"
+OWN = "rei-equalizer"
 
 
 def easyeffects(*args):

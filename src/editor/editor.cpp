@@ -1,6 +1,6 @@
-// T3xt: the text editor of the shell. A window of its own (a separate program, like Play3r and Fil3s): tabs, a sidebar with the open files and the
+// Text: the text editor of the shell. A window of its own (a separate program, like Player and Files): tabs, a sidebar with the open files and the
 // folder, syntax highlighting for the usual languages in the colours of the shell, find and replace. No terminal, no plugins, no toolkit.
-//   end4pC-t3xt [files...]     without arguments it opens an empty document
+//   rei-text [files...]     without arguments it opens an empty document
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -130,7 +130,7 @@ struct App {
     // The documents.
     std::vector<std::shared_ptr<t3::Doc>> docs;
     int active = 0;
-    bool sidebar = true, restoreSession = true;  // restoreSession: the files of the last time open again (t3xt.txt: restore=0 turns it off)
+    bool sidebar = true, restoreSession = true;  // restoreSession: the files of the last time open again (text.txt: restore=0 turns it off)
     int fontPx = 14;
     double tabScroll = 0;
 

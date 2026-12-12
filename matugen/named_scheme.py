@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""end4pC themes: ready-made palettes (Catppuccin, Gruvbox, Nord...) as one JSON file each.
+"""rei themes: ready-made palettes (Catppuccin, Gruvbox, Nord...) as one JSON file each.
 
-Built-in ones live in <project>/schemes, yours in ~/.local/share/end4pC/themes (same file name = yours wins). The format is the same as
+Built-in ones live in <project>/schemes, yours in ~/.local/share/rei/themes (same file name = yours wins). The format is the same as
 end4-pC's, see schemes/README.md.
 
   named_scheme.py --list [MODE]         one tab separated line per theme: id, name, source, then for MODE (dark|light):
@@ -21,8 +21,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parent
 BUILTIN = PROJECT / "schemes"
-USER = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "end4pC" / "themes"
-STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "end4pC"
+USER = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "rei" / "themes"
+STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "rei"
 TEMPLATE = HERE / "colors.json.tpl"
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 SURFACE_KEYS = ["surface_dim", "surface", "surface_bright", "surface_container_lowest", "surface_container_low", "surface_container",

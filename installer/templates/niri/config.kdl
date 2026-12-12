@@ -40,7 +40,7 @@ layout {
 prefer-no-csd
 
 
-// Same cursor as the KDE settings (kcminputrc); GTK gets it from end4pC-session.kdl
+// Same cursor as the KDE settings (kcminputrc); GTK gets it from rei-session.kdl
 cursor {
     xcursor-theme "Bibata-Modern-Classic"
     xcursor-size 24
@@ -57,7 +57,7 @@ hotkey-overlay {
     skip-at-startup
 }
 
-// Session services: in ~/.config/end4pC/niri/end4pC-session.kdl (included below), with the environment the shell needs
+// Session services: in ~/.config/rei/niri/rei-session.kdl (included below), with the environment the shell needs
 spawn-at-startup "easyeffects" "--hide-window" "--service-mode"
 
 // Shell
@@ -76,15 +76,15 @@ binds {
 
     // ───────────── Hardware ─────────────
 
-    XF86AudioRaiseVolume allow-when-locked=true { spawn-sh "end4pC 'volume up'"; }
-    XF86AudioLowerVolume allow-when-locked=true { spawn-sh "end4pC 'volume down'"; }
+    XF86AudioRaiseVolume allow-when-locked=true { spawn-sh "rei 'volume up'"; }
+    XF86AudioLowerVolume allow-when-locked=true { spawn-sh "rei 'volume down'"; }
     XF86AudioMute allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_SINK@" "toggle"; }
     Mod+Shift+M allow-when-locked=true hotkey-overlay-title="Toggle mute" { spawn "wpctl" "set-mute" "@DEFAULT_SINK@" "toggle"; }
     XF86AudioMicMute allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_SOURCE@" "toggle"; }
     Alt+XF86AudioMute allow-when-locked=true { spawn "wpctl" "set-mute" "@DEFAULT_SOURCE@" "toggle"; }
     Mod+Alt+M allow-when-locked=true hotkey-overlay-title="Toggle mic" { spawn "wpctl" "set-mute" "@DEFAULT_SOURCE@" "toggle"; }
-    Mod+WheelScrollUp cooldown-ms=100 { spawn-sh "end4pC 'volume up'"; }
-    Mod+WheelScrollDown cooldown-ms=100 { spawn-sh "end4pC 'volume down'"; }
+    Mod+WheelScrollUp cooldown-ms=100 { spawn-sh "rei 'volume up'"; }
+    Mod+WheelScrollDown cooldown-ms=100 { spawn-sh "rei 'volume down'"; }
 
     // Media
     Mod+Shift+N allow-when-locked=true hotkey-overlay-title="Next track" { spawn "playerctl" "next"; }
@@ -191,20 +191,20 @@ binds {
 // Binds of the Hyprland setup that niri lacked
 include "~/.config/niri/hyprland-parity.kdl"
 
-// end4pC shell: its key binds (they replace older binds on the same keys, such as Mod+Space, Mod+M, Mod+Escape, Mod+Shift+S, Mod+L)
-include "~/.config/end4pC/niri/end4pC-binds.kdl"
+// rei shell: its key binds (they replace older binds on the same keys, such as Mod+Space, Mod+M, Mod+Escape, Mod+Shift+S, Mod+L)
+include "~/.config/rei/niri/rei-binds.kdl"
 
-// end4pC: round corners on every window, as on Hyprland
-include "~/.config/end4pC/niri/end4pC-look.kdl"
+// rei: round corners on every window, as on Hyprland
+include "~/.config/rei/niri/rei-look.kdl"
 
-// end4pC: the session environment (Qt/KDE theme, Electron on Wayland) and services (keyring, clipboard history, geoclue, cursor)
-include "~/.config/end4pC/niri/end4pC-session.kdl"
+// rei: the session environment (Qt/KDE theme, Electron on Wayland) and services (keyring, clipboard history, geoclue, cursor)
+include "~/.config/rei/niri/rei-session.kdl"
 
-// end4pC shell: layer rules (blur) and its start line (`end4pC run`)
-include "~/.config/end4pC/niri/end4pC.kdl"
+// rei shell: layer rules (blur) and its start line (`rei run`)
+include "~/.config/rei/niri/rei.kdl"
 
-// end4pC: window border colours, from the wallpaper palette (matugen writes this file), 1 px like on Hyprland
-include "~/.config/niri/end4pC-colors.kdl"
+// rei: window border colours, from the wallpaper palette (matugen writes this file), 1 px like on Hyprland
+include "~/.config/niri/rei-colors.kdl"
 
-// end4pC: what Settings -> Niri changes (it wins over the files included before it)
-include "~/.config/niri/end4pC-user.kdl"
+// rei: what Settings -> Niri changes (it wins over the files included before it)
+include "~/.config/niri/rei-user.kdl"

@@ -136,7 +136,7 @@ bool updateBattery(App& app) {
                     level = want;
                     const std::string body = std::to_string(pct) + "% left" + (want == 2 ? ". Plug in the charger now." : ".");
                     if (islandActive(app)) islandLiveBattery(app, pct, want == 2 ? 3 : 2);
-                    else runDetached({"notify-send", "-u", want == 2 ? "critical" : "normal", "-i", "battery-caution", "-a", "end4pC", want == 2 ? "Battery critical" : "Battery low", body.c_str()});
+                    else runDetached({"notify-send", "-u", want == 2 ? "critical" : "normal", "-i", "battery-caution", "-a", "rei", want == 2 ? "Battery critical" : "Battery low", body.c_str()});
                 }
             }
             if (app.cfg.batterySaver && savedProfile.empty()) {
@@ -155,9 +155,9 @@ bool updateBattery(App& app) {
 }
 
 bool readPeripherals(App& app) {
-    static const char* fake = std::getenv("END4PC_FAKE_PERIPHERALS");
+    static const char* fake = std::getenv("REI_FAKE_PERIPHERALS");
     const char* x = std::getenv("XDG_CACHE_HOME");
-    std::ifstream f((x && *x ? std::string(x) : homeDir() + "/.cache") + "/end4pC/peripherals.txt");
+    std::ifstream f((x && *x ? std::string(x) : homeDir() + "/.cache") + "/rei/peripherals.txt");
     std::vector<App::Periph> v;
     std::string line;
     std::istringstream fakeIn(fake ? std::string(fake) : std::string());

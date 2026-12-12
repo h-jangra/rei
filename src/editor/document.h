@@ -1,4 +1,4 @@
-// The text of T3xt: a document is a vector of lines (UTF-8, no line endings inside), a cursor and an anchor (the selection), an undo history, and the
+// The text of Text: a document is a vector of lines (UTF-8, no line endings inside), a cursor and an anchor (the selection), an undo history, and the
 // cache of the highlighter. Every change goes through replaceRange, so undo is one simple thing. No window code in here: it is tested on its own
 // (tests/editor/test_editor.cpp).
 #pragma once
@@ -544,7 +544,7 @@ struct Doc {
         char resolved[4096];
         if (realpath(file.c_str(), resolved)) real = resolved;  // (through a symbolic link: the file it points to is the one that changes)
         const std::string dir = real.substr(0, real.rfind('/') == std::string::npos ? 0 : real.rfind('/'));
-        std::string tmp = (dir.empty() ? "." : dir) + "/.t3xt-XXXXXX";
+        std::string tmp = (dir.empty() ? "." : dir) + "/.text-XXXXXX";
         std::vector<char> tmpl(tmp.begin(), tmp.end());
         tmpl.push_back('\0');
         const int fd = mkstemp(tmpl.data());

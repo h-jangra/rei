@@ -1,9 +1,9 @@
 require("hyprland.variables")
 require("custom.variables")
 
--- The keybinds are not here any more: end4pC owns them. They are one table (one bind per line) that you edit in Tools > Keybinds
+-- The keybinds are not here any more: rei owns them. They are one table (one bind per line) that you edit in Tools > Keybinds
 -- (Super + /): add, change, disable or delete any of them, and search them. The table is hyprland/binds.default.tsv in the shell's
--- folder; your own copy is ~/.config/hypr/keybinds.tsv. Loaded by ~/.config/end4pC/hyprland/binds.lua (through end4pC.lua).
+-- folder; your own copy is ~/.config/hypr/keybinds.tsv. Loaded by ~/.config/rei/hyprland/binds.lua (through rei.lua).
 -- Binds written by hand in Lua still work: put them in custom/keybinds.lua.
 
 --##! Virtual machines

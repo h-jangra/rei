@@ -1,4 +1,4 @@
-// What Vid3os does and its Wayland window: mpv, the folder, the keys, the mouse, the loop. Included once by vid3os.cpp, inside its anonymous namespace.
+// What Videos does and its Wayland window: mpv, the folder, the keys, the mouse, the loop. Included once by videos.cpp, inside its anonymous namespace.
 #pragma once
 
 void say(const std::string& msg) { g.toast = msg; g.toastAt = Clock::now(); g.dirty = true; }
@@ -6,7 +6,7 @@ void wake() { const char c = 1; if (g_wakeFd >= 0 && write(g_wakeFd, &c, 1) < 0)
 void touch() { g.lastActivity = Clock::now(); g.dirty = true; }
 
 // ---- the settings kept between runs ----------------------------------------------------------------------------------------------------
-std::string settingsPath() { return dataDir() + "/vid3os.txt"; }
+std::string settingsPath() { return dataDir() + "/videos.txt"; }
 void loadSettings() {
     std::ifstream f(settingsPath());
     std::string line;
@@ -84,7 +84,7 @@ void listSiblings(const std::string& path) {
 
 void updateTitle() {
     if (!g.toplevel) return;
-    const std::string t = (g.path.empty() ? std::string() : titleOfFile() + " — ") + "Vid3os";
+    const std::string t = (g.path.empty() ? std::string() : titleOfFile() + " — ") + "Videos";
     xdg_toplevel_set_title(g.toplevel, t.c_str());
 }
 
@@ -118,7 +118,7 @@ void navigate(int delta) {
 void startOpenDialog() {
     std::thread([] {
         bool ok = false;
-        std::string out = runCapture({"zenity", "--file-selection", "--title=Vid3os", std::string("--file-filter=") + i18n::tr("Videos") + " | *.mp4 *.mkv *.webm *.avi *.mov *.m4v *.mpg *.mpeg *.ts *.wmv *.flv *.ogv *.3gp *.MP4 *.MKV *.WEBM *.AVI *.MOV"}, 0, ok);
+        std::string out = runCapture({"zenity", "--file-selection", "--title=Videos", std::string("--file-filter=") + i18n::tr("Videos") + " | *.mp4 *.mkv *.webm *.avi *.mov *.m4v *.mpg *.mpeg *.ts *.wmv *.flv *.ogv *.3gp *.MP4 *.MKV *.WEBM *.AVI *.MOV"}, 0, ok);
         while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
         if (ok && !out.empty()) { std::lock_guard<std::mutex> lock(g.chosenMutex); g.chosenOpen.push_back(out); }
         wake();
@@ -355,7 +355,7 @@ Buffer* acquireBuffer(int width, int height, double scale) {
     if (!spare) return nullptr;
     spare->clear();
     auto& frame = spare->frame;
-    if (!hidpi::begin(frame, width, height, scale, "end4pC-vid3os")) return nullptr;
+    if (!hidpi::begin(frame, width, height, scale, "rei-videos")) return nullptr;
     wl_shm_pool* pool = wl_shm_create_pool(g.shm, frame.fd, static_cast<int32_t>(frame.size));
     if (pool) {
         spare->buffer = wl_shm_pool_create_buffer(pool, 0, frame.pw, frame.ph, frame.stride, WL_SHM_FORMAT_ARGB8888);
@@ -480,10 +480,10 @@ const wl_registry_listener kRegistryListener = {onGlobal, [](void*, wl_registry*
 
 bool connectWayland() {
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-vid3os: no Wayland display\n"); return false; }
+    if (!g.display) { std::fprintf(stderr, "rei-videos: no Wayland display\n"); return false; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
-    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-vid3os: missing Wayland globals\n"); return false; }
+    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "rei-videos: missing Wayland globals\n"); return false; }
     wl_display_roundtrip(g.display);
     g.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; });
@@ -491,8 +491,8 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "Vid3os");
-    xdg_toplevel_set_app_id(g.toplevel, "end4pC-vid3os");
+    xdg_toplevel_set_title(g.toplevel, "Videos");
+    xdg_toplevel_set_app_id(g.toplevel, "rei-videos");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
     return true;
@@ -575,7 +575,7 @@ int run(int argc, char** argv) {
     int wakePipe[2];
     if (pipe2(wakePipe, O_CLOEXEC | O_NONBLOCK) < 0) return 1;
     g_wakeFd = wakePipe[1];
-    if (!initMpv()) { std::fprintf(stderr, "end4pC-vid3os: mpv could not start\n"); return 1; }
+    if (!initMpv()) { std::fprintf(stderr, "rei-videos: mpv could not start\n"); return 1; }
     if (argc > 1) openPath(argv[1]);
 
     std::signal(SIGTERM, onTermSignal);

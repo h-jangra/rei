@@ -1,6 +1,6 @@
-// Play3r: the music player of the shell. A window of its own (a separate program, like the Tools window) that plays your music with the
+// Player: the music player of the shell. A window of its own (a separate program, like the Tools window) that plays your music with the
 // engine of src/player/engine.cpp, shows the cover, the synced lyrics and the queue, and looks like the rest of the shell.
-//   end4pC-play3r [files or folders...]     without arguments it opens ~/Music paused
+//   rei-player [files or folders...]     without arguments it opens ~/Music paused
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -58,7 +58,7 @@ struct Field {
 };
 
 constexpr int kDefaultW = 1000, kDefaultH = 640, kMinW = 820, kMinH = 520;
-// kPad: the padding inside the cards. kEdge, kGap and kTop: the margin of the window, the space between the cards and where they start: the same as in Fil3s.
+// kPad: the padding inside the cards. kEdge, kGap and kTop: the margin of the window, the space between the cards and where they start: the same as in Files.
 constexpr double kDragEdge = 36, kDragScroll = 10;  // dragging a song: the strip at the edge of the list that scrolls it, and how much per turn of the loop
 constexpr double kPad = 24, kRadius = 36, kLeftW = 400, kEdge = 16, kGap = 12, kTop = 72;
 
@@ -121,7 +121,7 @@ struct App {
     int current = -1;
     std::vector<int> history;  // the tracks played before, for Previous when shuffling
     std::vector<std::string> context;    // the list being played (the favorites, a playlist): Next, Previous and the end of a song follow it; empty: the queue
-    std::vector<std::string> favorites;  // the files that have a heart, in the order they got it (kept in play3r/favorites.m3u)
+    std::vector<std::string> favorites;  // the files that have a heart, in the order they got it (kept in player/favorites.m3u)
     int dragFrom = -1, dragTo = -1;      // the row being dragged to another place of the queue, and the place it would land
     Rect queueArea;                      // where the rows of the queue are drawn (set when the window is drawn)
     std::map<std::string, player::TrackInfo> tags;  // the tags of the songs shown in a list that are not in the queue (read once, when first drawn)
@@ -240,7 +240,7 @@ void playIndex(int index, bool pushHistory = true, bool autoplay = true) {
     g.current = index;
     g.nextIndex = pickNext();
     if (!g.engine->open(g.queue[static_cast<size_t>(index)].path, autoplay)) {
-        std::fprintf(stderr, "play3r: %s: %s\n", g.queue[static_cast<size_t>(index)].path.c_str(), g.engine->error().c_str());
+        std::fprintf(stderr, "player: %s: %s\n", g.queue[static_cast<size_t>(index)].path.c_str(), g.engine->error().c_str());
     }
     // The lyrics are only asked for (and drawn, and animated) while their tab is open: tick() does it when the tab is shown.
     g.lyTitle = full.title;
@@ -427,7 +427,7 @@ void saveLastQueue() {
     saveSaved(g.saved);
 }
 // ---- editing the queue and the favorites ----------------------------------------------------------------------------------------------------
-std::string favoritesPath() { return dataDir() + "/play3r/favorites.m3u"; }
+std::string favoritesPath() { return dataDir() + "/player/favorites.m3u"; }
 bool isFavoriteAt(int i) { return i >= 0 && i < static_cast<int>(g.queue.size()) && queueedit::isFavorite(g.favorites, g.queue[static_cast<size_t>(i)].path); }
 void toggleFavoriteAt(int i) {
     if (i < 0 || i >= static_cast<int>(g.queue.size())) return;
@@ -604,7 +604,7 @@ int g_wakeFd = -1;         // written by that thread to wake the loop
 void chooseFolder(bool forDownloads = false) {
     std::thread([forDownloads] {
         std::string out;
-        if (FILE* f = popen("zenity --file-selection --directory --title='Play3r' 2>/dev/null", "r")) {
+        if (FILE* f = popen("zenity --file-selection --directory --title='Player' 2>/dev/null", "r")) {
             char buf[4096];
             size_t n;
             while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
@@ -628,13 +628,13 @@ void chooseFolder(bool forDownloads = false) {
 
 int main(int argc, char** argv) {
     {
-        const int lock = open((runtimeDir() + "/end4pC-play3r.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+        const int lock = open((runtimeDir() + "/rei-player.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
         if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0) {  // already open: a song or folder given now is played by that window
             if (argc > 1) {
                 char real[4096];
                 if (realpath(argv[1], real)) {
                     const std::string uri = std::string("file://") + real;
-                    execlp("playerctl", "playerctl", "-p", "play3r", "open", uri.c_str(), static_cast<char*>(nullptr));
+                    execlp("playerctl", "playerctl", "-p", "player", "open", uri.c_str(), static_cast<char*>(nullptr));
                 }
             }
             return 0;

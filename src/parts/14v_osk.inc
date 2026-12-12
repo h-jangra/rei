@@ -190,7 +190,7 @@ void drawOsk(App& app) {
     const OskGeom G = oskGeom();
     const int W = static_cast<int>(std::ceil(G.w)), H = static_cast<int>(std::ceil(G.h));
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, S.scale.factor(), "end4pC-osk")) return;
+    if (!hidpi::begin(hf, W, H, S.scale.factor(), "rei-osk")) return;
     cairo_surface_t* surf = hf.surface;
     cairo_t* cr = mkcr(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -345,7 +345,7 @@ void openOsk(App& app) {
     S.hover = S.pressed = -1;
     S.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, S.scale, S.surface, [&app] { drawOsk(app); });
-    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-osk");
+    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-osk");
     zwlr_layer_surface_v1_set_anchor(S.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT);
     zwlr_layer_surface_v1_set_size(S.layer, static_cast<uint32_t>(std::ceil(G.w)), static_cast<uint32_t>(std::ceil(G.h)));
     zwlr_layer_surface_v1_set_margin(S.layer, 0, 0, static_cast<int>(S.marginBottom), static_cast<int>(S.marginLeft));

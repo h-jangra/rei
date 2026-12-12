@@ -1,5 +1,5 @@
-// What Softwar3 does and its Wayland window: asking the package tools (in threads), the jobs, the keys, the mouse, the loop.
-// Included once by softwar3.cpp, inside its anonymous namespace (after ui.h).
+// What Software does and its Wayland window: asking the package tools (in threads), the jobs, the keys, the mouse, the loop.
+// Included once by software.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
 void say(const std::string& msg) { g.toast = msg; g.toastAt = Clock::now(); g.dirty = true; }
@@ -38,7 +38,7 @@ void spawn(const std::vector<std::string>& argv) {
 }
 
 // ---- the settings kept between runs ----------------------------------------------------------------------------------------------------
-std::string settingsPath() { return dataDir() + "/softwar3.txt"; }
+std::string settingsPath() { return dataDir() + "/software.txt"; }
 void loadSettings() {
     std::ifstream f(settingsPath());
     std::string line;
@@ -984,7 +984,7 @@ Buffer* acquireBuffer(int width, int height, double scale) {
     if (!spare) return nullptr;
     spare->clear();
     auto& frame = spare->frame;
-    if (!hidpi::begin(frame, width, height, scale, "end4pC-softwar3")) return nullptr;
+    if (!hidpi::begin(frame, width, height, scale, "rei-software")) return nullptr;
     wl_shm_pool* pool = wl_shm_create_pool(g.shm, frame.fd, static_cast<int32_t>(frame.size));
     if (pool) {
         spare->buffer = wl_shm_pool_create_buffer(pool, 0, frame.pw, frame.ph, frame.stride, WL_SHM_FORMAT_ARGB8888);
@@ -1098,10 +1098,10 @@ const wl_registry_listener kRegistryListener = {onGlobal, [](void*, wl_registry*
 
 bool connectWayland() {
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-softwar3: no Wayland display\n"); return false; }
+    if (!g.display) { std::fprintf(stderr, "rei-software: no Wayland display\n"); return false; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
-    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-softwar3: missing Wayland globals\n"); return false; }
+    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "rei-software: missing Wayland globals\n"); return false; }
     wl_display_roundtrip(g.display);
     g.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.slide.reset(); g.dirty = true; });
@@ -1109,8 +1109,8 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "Softwar3");
-    xdg_toplevel_set_app_id(g.toplevel, "end4pC-softwar3");
+    xdg_toplevel_set_title(g.toplevel, "Software");
+    xdg_toplevel_set_app_id(g.toplevel, "rei-software");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
     return true;

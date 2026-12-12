@@ -24,7 +24,7 @@ public:
         if (!unique || unique[0] != ':') { disconnect(); return false; }
         std::string sender = unique + 1;
         std::replace(sender.begin(), sender.end(), '.', '_');
-        const std::string token = "end4pc_notes_" + std::to_string(g_random_int());
+        const std::string token = "rei_notes_" + std::to_string(g_random_int());
         request = "/org/freedesktop/portal/desktop/request/" + sender + "/" + token;
 
         GVariantBuilder patterns;

@@ -28,8 +28,8 @@ for name, text in {
 }.items():
     with open(os.path.join(THEMES, name), "w", encoding="utf-8") as f:
         f.write(text)
-os.environ["END4PC_FOOT_THEMES"] = THEMES
-os.environ["END4PC_FOOT_CONF"] = os.path.join(TMP, "foot.ini")
+os.environ["REI_FOOT_THEMES"] = THEMES
+os.environ["REI_FOOT_CONF"] = os.path.join(TMP, "foot.ini")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(TMP, "config")
 os.environ["XDG_STATE_HOME"] = os.path.join(TMP, "state")
 os.environ.pop("MANGO_INSTANCE_SIGNATURE", None)
@@ -56,7 +56,7 @@ class MangoConfCase(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp(dir=TMP)
         self.cfgdir = os.path.join(self.dir, "mango")
-        self.statedir = os.path.join(self.dir, "state", "end4pC")
+        self.statedir = os.path.join(self.dir, "state", "rei")
         os.makedirs(self.cfgdir)
         mc.CONFIG_DIR, mc.STATE_DIR = self.cfgdir, self.statedir
         mc.BASELINE = os.path.join(self.statedir, "mango-baseline")
@@ -171,7 +171,7 @@ class FootThemeTests(unittest.TestCase):
         tpl.apply_foot({}, False, "nord")
         with open(conf, encoding="utf-8") as f:
             self.assertEqual(f.read(), "[main]\nfont=Foo\n")
-        self.assertFalse(os.path.exists(conf + ".end4pC-backup"))
+        self.assertFalse(os.path.exists(conf + ".rei-backup"))
 
 
 if __name__ == "__main__":

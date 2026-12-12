@@ -20,8 +20,8 @@ struct NotesPage final : ToolPage {
     NoteStore store;
     conv::Proc picker;
     MarkdownPortal portal;
-    enum class Picker { Fil3s, KDialog, Zenity };
-    Picker pickerKind = Picker::Fil3s;
+    enum class Picker { Files, KDialog, Zenity };
+    Picker pickerKind = Picker::Files;
     TextEditor ed;
     MdBar mdbar;
     Bubble tip;
@@ -59,7 +59,7 @@ struct NotesPage final : ToolPage {
         if (flush() || openIdx < 0 || !store.notes[openIdx].linked()) return;
         Note& draft = store.notes[store.create()];
         draft.content = ed.s;
-        if (!store.save(draft)) std::fprintf(stderr, "end4pC-tools: could not recover unsaved Markdown edits\n");
+        if (!store.save(draft)) std::fprintf(stderr, "rei-tools: could not recover unsaved Markdown edits\n");
     }
 
     void init() override {
@@ -170,7 +170,7 @@ struct NotesPage final : ToolPage {
         const std::string pattern = "*.md *.MD *.markdown *.MARKDOWN";
         std::vector<std::string> args;
         switch (pickerKind) {
-            case Picker::Fil3s: args = {projectDir() + "/build/end4pC-fil3s", "--pick-markdown"}; break;
+            case Picker::Files: args = {projectDir() + "/build/rei-files", "--pick-markdown"}; break;
             case Picker::KDialog: args = {"kdialog", "--title", title, "--getopenfilename", homeDir() + "/", pattern}; break;
             case Picker::Zenity: args = {"zenity", "--file-selection", "--title=" + title, "--file-filter=" + pattern}; break;
         }
@@ -180,10 +180,10 @@ struct NotesPage final : ToolPage {
         if (picker.active() || portal.waiting() || !flush()) return;
         GAppInfo* app = g_app_info_get_default_for_type("inode/directory", false);
         const char* id = app ? g_app_info_get_id(app) : nullptr;
-        const bool fil3s = id && std::strcmp(id, "end4pC-fil3s.desktop") == 0;
+        const bool files = id && std::strcmp(id, "rei-files.desktop") == 0;
         if (app) g_object_unref(app);
-        if (fil3s) {
-            pickerKind = Picker::Fil3s;
+        if (files) {
+            pickerKind = Picker::Files;
             launchPicker();
         } else openPortal();
     }
@@ -196,7 +196,7 @@ struct NotesPage final : ToolPage {
     }
     void finishPicker() {
         const int code = picker.exitCode();
-        if (pickerKind == Picker::Fil3s && (code == 127 || code == 2 || (code == 0 && picker.output().empty()))) {
+        if (pickerKind == Picker::Files && (code == 127 || code == 2 || (code == 0 && picker.output().empty()))) {
             openPortal();
             return;
         }

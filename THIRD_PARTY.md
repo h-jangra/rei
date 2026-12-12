@@ -1,6 +1,6 @@
 # Third-party material
 
-end4pC is released under the GNU General Public License v3.0 (see [LICENSE](LICENSE)). It includes or builds on the following; each part
+rei is released under the GNU General Public License v3.0 (see [LICENSE](LICENSE)). It includes or builds on the following; each part
 keeps its own license.
 
 | What | Where | License |

@@ -11,7 +11,7 @@ output_path = '~/.config/hypr/hyprland/colors.lua'
 
 [templates.niri]
 input_path = '~/.config/matugen/templates/niri/colors.kdl'
-output_path = '~/.config/niri/end4pC-colors.kdl'
+output_path = '~/.config/niri/rei-colors.kdl'
 
 [templates.hyprlock]
 input_path = '~/.config/matugen/templates/hyprland/hyprlock-colors.conf'

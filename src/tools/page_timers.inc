@@ -22,7 +22,7 @@ std::string sendToolsCommand(const std::string& cmd) {
     if (fd < 0) return "";
     sockaddr_un a{};
     a.sun_family = AF_UNIX;
-    const std::string path = runtimeDir() + "/end4pC.sock";
+    const std::string path = runtimeDir() + "/rei.sock";
     std::snprintf(a.sun_path, sizeof a.sun_path, "%s", path.c_str());
     std::string reply;
     if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0) {

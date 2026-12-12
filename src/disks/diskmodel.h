@@ -1,4 +1,4 @@
-// What Disk Manag3r knows about the disks of the machine, and how it reads what `lsblk` prints. No drawing and no process here, so the tests (tests/disks)
+// What Disk Manager knows about the disks of the machine, and how it reads what `lsblk` prints. No drawing and no process here, so the tests (tests/disks)
 // can run it alone. Everything that decides whether a disk may be written to (isSystem, writeBlock) is here too, and is tested.
 #pragma once
 #include <algorithm>

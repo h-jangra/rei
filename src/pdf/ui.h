@@ -1,4 +1,4 @@
-// What View3r draws. Included once by view3r.cpp, inside its anonymous namespace (after doc.h).
+// What Viewer draws. Included once by viewer.cpp, inside its anonymous namespace (after doc.h).
 #pragma once
 
 bool hot(const Rect& r, int id, int arg = 0) {
@@ -486,7 +486,7 @@ void drawHeader(cairo_t* cr, int W) {
     cairo_fill(cr);
     icon(cr, "document-text", x + (h - 24) / 2, y + (h - 24) / 2, 24, color("on_primary_container"));
     x += h + 10;
-    const double nameW = textWidth("View3r", 20, true);
+    const double nameW = textWidth("Viewer", 20, true);
     const bool doc = haveDoc();
     double rx = W - kPad - h;
     discButton(cr, {rx, y, h, h}, BtnClose, "close-circle", false, true);
@@ -516,7 +516,7 @@ void drawHeader(cairo_t* cr, int W) {
     discButton(cr, {rx, y, h, h}, BtnModes, "book", false, false, 0, doc);
     rx -= 14;
     if (rx - x >= nameW) {
-        text(cr, "View3r", x, y + (h - textHeight("View3r", 20, true)) / 2, 20, true, color("on_surface"));
+        text(cr, "Viewer", x, y + (h - textHeight("Viewer", 20, true)) / 2, 20, true, color("on_surface"));
         x += nameW + 18;
     }
     const double room = rx - x;

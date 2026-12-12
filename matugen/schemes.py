@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes ~/.cache/end4pC/schemes.txt: for each colour scheme, the three main colours (primary, secondary, tertiary) it would
+"""Writes ~/.cache/rei/schemes.txt: for each colour scheme, the three main colours (primary, secondary, tertiary) it would
 give the current wallpaper (or the accent colour) in the current mode. The settings window shows them as previews.
 
   schemes.py MODE [#ACCENT]
@@ -15,8 +15,8 @@ import tempfile
 SCHEMES = ["scheme-tonal-spot", "scheme-neutral", "scheme-content", "scheme-expressive", "scheme-fidelity",
            "scheme-fruit-salad", "scheme-monochrome", "scheme-rainbow", "scheme-vibrant", "scheme-smart"]
 HOME = os.path.expanduser("~")
-STATE = os.environ.get("XDG_STATE_HOME", HOME + "/.local/state") + "/end4pC"
-CACHE = os.environ.get("XDG_CACHE_HOME", HOME + "/.cache") + "/end4pC"
+STATE = os.environ.get("XDG_STATE_HOME", HOME + "/.local/state") + "/rei"
+CACHE = os.environ.get("XDG_CACHE_HOME", HOME + "/.cache") + "/rei"
 
 
 def main():

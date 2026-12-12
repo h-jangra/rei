@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the installer package (a zip) from this machine's dotfiles and from the shell's source.
 #
-#   tools/make-installer.sh [output-dir]      default output: ~/Public (end4pC-installer-<VERSION>.zip)
+#   tools/make-installer.sh [output-dir]      default output: ~/Public (rei-installer-<VERSION>.zip)
 #   tools/make-installer.sh --repo            instead of a zip, refresh installer/dots and installer/fonts: what install.sh uses when it runs from a clone
 #
 # The zip holds installer/install.sh, the package lists (and the per-compositor ones), the niri and sway templates (refreshed first from this
@@ -18,7 +18,7 @@ if [ "${1:-}" = "--repo" ]; then REPO_MODE=1; shift; fi  # --repo: refresh insta
 OUT="${1:-$HOME/Public}"
 STAMP="$(tr -d '[:space:]' < "$PROJECT/VERSION")"  # the release (VERSION): pre-alpha, ...
 WORK="$(mktemp -d)"
-NAME="end4pC-installer"
+NAME="rei-installer"
 STAGE="$WORK/$NAME"
 if [ -n "${KEEP_STAGE:-}" ]; then echo "(stage kept in $WORK)"; else trap 'rm -rf "$WORK"' EXIT; fi
 
@@ -47,11 +47,11 @@ else
 fi
 
 echo "==> the shell's source"
-mkdir -p "$STAGE/end4pC"
+mkdir -p "$STAGE/rei"
 tar -C "$PROJECT" \
     --exclude=./build --exclude=./.git --exclude=./.claude --exclude=./installer --exclude='__pycache__' --exclude='*.pyc' \
     --exclude=./config.json --exclude=./hyprland/local.lua \
-    -cf - . | tar -C "$STAGE/end4pC" -xf -
+    -cf - . | tar -C "$STAGE/rei" -xf -
 
 echo "==> dotfiles"
 for d in kitty foot btop fish geany gtk-3.0 gtk-4.0 hypr matugen kde-material-you-colors Kvantum; do
@@ -89,7 +89,7 @@ rm -rf "$D/hypr/custom/scripts/mpvpaper_thumbnails"
 find "$D" -name '__pycache__' -type d -prune -exec rm -rf {} +
 find "$D" -name '*.log' -delete
 find "$D" -name '*.bak' -delete
-find "$D" -name '*.end4pC-backup*' -delete                  # backups the shell made of GTK/KDE files of this machine
+find "$D" -name '*.rei-backup*' -delete                  # backups the shell made of GTK/KDE files of this machine
 rm -rf "$D/hypr/backup-quickshell"                          # the copy of the previous setup's binds: not part of the package
 
 # geany: the list of recent files has paths of this machine, and the file templates have the user's name and mail
@@ -107,7 +107,7 @@ LUA
 sed -i -E 's|^\$background_image *=.*$|$background_image = screenshot|' "$D/hypr/hyprlock/colors.conf" 2>/dev/null || true
 
 # hypridle: lock with the shell's own lock screen (the file named quickshell:lock is the previous setup's)
-sed -i -E "s|^\\\$lock_cmd = hyprctl dispatch 'hl.dsp.global\(\"quickshell:lock\"\)'.*$|\$lock_cmd = pidof end4pC-lock \|\| \$HOME/.config/end4pC/build/end4pC-lock|" "$D/hypr/hypridle.conf" 2>/dev/null || true
+sed -i -E "s|^\\\$lock_cmd = hyprctl dispatch 'hl.dsp.global\(\"quickshell:lock\"\)'.*$|\$lock_cmd = pidof rei-lock \|\| \$HOME/.config/rei/build/rei-lock|" "$D/hypr/hypridle.conf" 2>/dev/null || true
 
 # hypr/hyprland/execs.lua: the commands of the previous setup (Quickshell) are not part of this one
 if [ -f "$D/hypr/hyprland/execs.lua" ]; then

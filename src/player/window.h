@@ -1,4 +1,4 @@
-// The window of Play3r: Wayland, the buffers, the input and the loop. Included once by player.cpp, inside its anonymous namespace.
+// The window of Player: Wayland, the buffers, the input and the loop. Included once by player.cpp, inside its anonymous namespace.
 #pragma once
 
 void onFrameDone(void*, wl_callback* cb, uint32_t) {
@@ -21,7 +21,7 @@ Buffer* acquireBuffer(int width, int height, double scale) {
     if (!spare) return nullptr;
     spare->clear();
     auto& frame = spare->frame;
-    if (!hidpi::begin(frame, width, height, scale, "end4pC-play3r")) return nullptr;
+    if (!hidpi::begin(frame, width, height, scale, "rei-player")) return nullptr;
     wl_shm_pool* pool = wl_shm_create_pool(g.shm, frame.fd, static_cast<int32_t>(frame.size));
     if (pool) {
         spare->buffer = wl_shm_pool_create_buffer(pool, 0, frame.pw, frame.ph, frame.stride, WL_SHM_FORMAT_ARGB8888);
@@ -65,7 +65,7 @@ void render() {
         drawProgress(cr);
         cairo_destroy(cr);
     }
-    if (std::getenv("PLAY3R_STATS")) {
+    if (std::getenv("PLAYER_STATS")) {
         static double total = 0;
         static int frames = 0, full = 0;
         static auto since = Clock::now();
@@ -73,7 +73,7 @@ void render() {
         frames++;
         if (!fast) full++;
         if (Clock::now() - since > std::chrono::seconds(2)) {
-            std::fprintf(stderr, "play3r: %.1f frames/s (%d full), %.2f ms per frame\n", frames / 2.0, full, total / frames);
+            std::fprintf(stderr, "player: %.1f frames/s (%d full), %.2f ms per frame\n", frames / 2.0, full, total / frames);
             total = 0; frames = 0; full = 0; since = Clock::now();
         }
     }
@@ -449,10 +449,10 @@ const wl_registry_listener kRegistryListener = {onGlobal, [](void*, wl_registry*
 
 bool connectWayland() {
     g.display = wl_display_connect(nullptr);
-    if (!g.display) { std::fprintf(stderr, "end4pC-play3r: no Wayland display\n"); return false; }
+    if (!g.display) { std::fprintf(stderr, "rei-player: no Wayland display\n"); return false; }
     g.registry = wl_display_get_registry(g.display);
     wl_registry_add_listener(g.registry, &kRegistryListener, nullptr);
-    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "end4pC-play3r: missing Wayland globals\n"); return false; }
+    if (wl_display_roundtrip(g.display) < 0 || !g.compositor || !g.shm || !g.wm) { std::fprintf(stderr, "rei-player: missing Wayland globals\n"); return false; }
     wl_display_roundtrip(g.display);
     g.surface = wl_compositor_create_surface(g.compositor);
     hidpi::attach(g.scale, g.surface, g.viewporter, g.fscaleMgr, [] { g.dirty = true; });
@@ -460,8 +460,8 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "Play3r");
-    xdg_toplevel_set_app_id(g.toplevel, "end4pC-play3r");
+    xdg_toplevel_set_title(g.toplevel, "Player");
+    xdg_toplevel_set_app_id(g.toplevel, "rei-player");
     xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
     return true;
@@ -593,7 +593,7 @@ int run(int argc, char** argv) {
         } else openMusic({homeDir() + "/Music"}, false);
     } else openMusic(inputs, autoplay);
     const bool haveMpris = g_mpris.start(mprisControl());
-    if (!haveMpris) std::fprintf(stderr, "end4pC-play3r: no D-Bus session: the bar and the media keys will not see the player\n");
+    if (!haveMpris) std::fprintf(stderr, "rei-player: no D-Bus session: the bar and the media keys will not see the player\n");
 
     std::signal(SIGTERM, onTermSignal);
     std::signal(SIGINT, onTermSignal);

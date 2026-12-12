@@ -1,7 +1,7 @@
 # Custom color schemes
 
 A color scheme is one JSON file. Built-in ones live in this folder; yours go in
-`~/.local/share/end4pC/themes/` (a file there with the same name as a built-in one replaces it).
+`~/.local/share/rei/themes/` (a file there with the same name as a built-in one replaces it).
 
 The easiest way: **Settings > Themes > Add theme**, pick your `.json` and it is validated and installed.
 Or copy [`_template.json`](_template.json), edit it and drop it into the folder above, then reopen Settings.

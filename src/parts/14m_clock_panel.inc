@@ -91,7 +91,7 @@ void clkAdvance(ClockTimer& T, std::chrono::steady_clock::time_point now) {
     T.end = now + std::chrono::milliseconds(static_cast<long>(T.left * 1000));
     const char* phase = clkLongBreak(T) ? "Long break" : T.isBreak ? "Break" : "Focus";
     const std::string body = std::string(i18n::tr(phase)) + " · " + std::to_string(static_cast<int>(T.left) / 60) + " min";
-    runDetached({"notify-send", "-a", "end4pC", "-i", "alarm-symbolic", "Pomodoro", body.c_str()});
+    runDetached({"notify-send", "-a", "rei", "-i", "alarm-symbolic", "Pomodoro", body.c_str()});
 }
 
 struct ClkZoneInfo { std::string tz, name, country, hay; };
@@ -1635,7 +1635,7 @@ void drawClockPanel(App& app) {
     }
     const int W = kClkSurfW, H = kClkSurfH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "end4pC-clock")) return;
+    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "rei-clock")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
 
     const double rev = std::max(0.0, P.reveal);
@@ -1780,7 +1780,7 @@ void openClockPanel(App& app, Bar* bar, int kind = 0, int provider = 0, const st
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, kR = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
     P.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, P.scale, P.surface, [&app] { drawClockPanel(app); });
-    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, kind == 2 ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-clock");
+    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, kind == 2 ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-clock");
     const double inset = app.cfg.frame + 12, room = kClkRoom;
     const double along = kClkW;
     if (vert) {

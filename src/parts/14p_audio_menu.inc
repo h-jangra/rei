@@ -518,7 +518,7 @@ void drawAudioMenu(App& app) {
     else A.cardTop = app.cfg.barPosition == "bottom" ? area - h : 0.0;
     A.cardTop = std::round(A.cardTop);
     PopupFrame frame;
-    if (!popupCanvasBegin(frame, "end4pC-audio-menu", A.cardW, static_cast<int>(area), A.scale, &app, &A.rendering)) return;
+    if (!popupCanvasBegin(frame, "rei-audio-menu", A.cardW, static_cast<int>(area), A.scale, &app, &A.rendering)) return;
     const double rev = std::max(0.0, A.anim.reveal);
     if (rev > 0.001) {
         cairo_identity_matrix(frame.cr);
@@ -633,7 +633,7 @@ void openAudioMenu(App& app, Bar* bar) {
     A.inTop = A.inH = -1;
     A.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, A.scale, A.surface, [&app] { drawAudioMenu(app); });
-    A.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, A.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-audio-menu");
+    A.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, A.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-audio-menu");
     const PopOrigin origin = placePopupBeside(app, A.layer, A.ax, A.ay, A.cardW, A.regionH, bar);
     A.ox = origin.x;
     A.oy = origin.y;

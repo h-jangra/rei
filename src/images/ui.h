@@ -1,4 +1,4 @@
-// What Imag3s draws. Included once by images.cpp, inside its anonymous namespace.
+// What Images draws. Included once by images.cpp, inside its anonymous namespace.
 #pragma once
 
 bool hot(const Rect& r, int id, int arg = 0) {
@@ -301,8 +301,8 @@ void drawHeader(cairo_t* cr, int W) {
         cairo_fill(cr);
         icon(cr, "gallery", x + (h - 24) / 2, y + (h - 24) / 2, 24, color("on_primary_container"));
         x += h + 10;
-        const double nameW = textWidth("Imag3s", 20, true);
-        text(cr, "Imag3s", x, y + (h - textHeight("Imag3s", 20, true)) / 2, 20, true, color("on_surface"));
+        const double nameW = textWidth("Images", 20, true);
+        text(cr, "Images", x, y + (h - textHeight("Images", 20, true)) / 2, 20, true, color("on_surface"));
         x += nameW + 18;
     }
     const bool several = g.siblings.size() > 1;

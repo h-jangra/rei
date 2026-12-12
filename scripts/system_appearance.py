@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""end4pC system appearance: list and apply the cursor theme, the icon theme and the fonts.
+"""rei system appearance: list and apply the cursor theme, the icon theme and the fonts.
 
 No KDE tools needed. A change is written everywhere an app might look:
   - GTK 3 / 4: ~/.config/gtk-3.0|gtk-4.0/settings.ini, and gsettings when it exists
@@ -202,7 +202,7 @@ def set_cursor(theme, size):
     d = os.path.join(HOME, ".icons", "default")
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, "index.theme"), "w") as f:
-        f.write(f"[Icon Theme]\nName=Default\nComment=Default cursor theme (end4pC)\nInherits={theme}\n")
+        f.write(f"[Icon Theme]\nName=Default\nComment=Default cursor theme (rei)\nInherits={theme}\n")
     # Qt / KDE apps read kcminputrc
     if shutil.which("kwriteconfig6"):
         run("kwriteconfig6", "--file", "kcminputrc", "--group", "Mouse", "--key", "cursorTheme", theme)
@@ -210,7 +210,7 @@ def set_cursor(theme, size):
     if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
         run("hyprctl", "setcursor", theme, str(size))
     if on_niri():
-        # niri takes its cursor (and the XCURSOR_* of the programs it starts) from its own config: the end4pC file of Settings -> Niri
+        # niri takes its cursor (and the XCURSOR_* of the programs it starts) from its own config: the rei file of Settings -> Niri
         run(NIRICONF, "--set", "cursorTheme", theme, "cursorSize", str(size))
     if on_sway():
         sway_cursor(theme, size)

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# end4pC brightness helper.
+# rei brightness helper.
 #   brightness.sh get [<percent> <output>]   -> prints "<current> <max>", then "done"
 #   brightness.sh set <percent> [<output>]   -> prints "done"
 # <output> is the connector of the monitor (eDP-1, HDMI-A-1, DP-2...). The screen of a laptop (a /sys/class/backlight device and an internal
@@ -9,7 +9,7 @@ set -u
 verb="${1:-get}"
 pct="${2:-50}"
 out="${3:-}"
-cache="${XDG_CACHE_HOME:-$HOME/.cache}/end4pC"
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/rei"
 mkdir -p "$cache"
 
 has_backlight() { compgen -G "/sys/class/backlight/*" >/dev/null; }

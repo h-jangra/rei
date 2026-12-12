@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install (or update) the end4pC login screen: greetd starts end4pC-greet inside a private
+# Install (or update) the rei login screen: greetd starts rei-greet inside a private
 # host compositor (mango, niri, Hyprland or sway). Run from the repo as yourself; it asks for sudo once.
 #   install-system.sh [--no-enable] [--yes] [--dry-run]
 #     --no-enable: install everything, leave the current login manager and greetd config alone
@@ -8,10 +8,10 @@
 #   install-system.sh --system USER --bin FILE [--prev-dm DM] [--no-enable] [--bin-only]
 #   install-system.sh --uninit       greetd's config and display managers back as they were
 # systemd/OpenRC switch at the next boot; runit defers via a self-removing stage-1 hook.
-# The previous greetd config is kept once as config.toml.end4pC-orig.
+# The previous greetd config is kept once as config.toml.rei-orig.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-BASE=/var/lib/end4pC-greet
+BASE=/var/lib/rei-greet
 LOOK=$BASE/look STATE=$BASE/state LOGD=$BASE/log
 REPLACED=$BASE/replaced
 CONF=/etc/greetd/config.toml
@@ -59,10 +59,10 @@ seat_setup() {
 
 # runit starts/stops a service as soon as its link comes or goes, so a switch now would end
 # the running session: defer it to a stage-1 hook at the next boot, which removes itself.
-RUNIT_HOOK=/etc/runit/core-services/90-end4pC-greetd.sh
+RUNIT_HOOK=/etc/runit/core-services/90-rei-greetd.sh
 runit_switch() {
   if [[ -d /etc/runit/core-services ]]; then
-    { echo "# end4pC: switches the login manager at this boot (install-system.sh), then removes itself"
+    { echo "# rei: switches the login manager at this boot (install-system.sh), then removes itself"
       printf '%s\n' "$@"
       echo "rm -f $RUNIT_HOOK"; } >"$RUNIT_HOOK.new" && mv -f "$RUNIT_HOOK.new" "$RUNIT_HOOK"
     echo "runit: the login manager switches at the next boot (this session is untouched)"
@@ -106,12 +106,12 @@ enable_greetd() {
 uninit() {
   local kind s d lines=() found=0
   INIT="$(init_kind)"
-  if [[ -f $CONF.end4pC-orig ]]; then
-    cp -p "$CONF.end4pC-orig" "$CONF"
-    echo "greetd config restored from $CONF.end4pC-orig"
-  elif head -n1 "$CONF" 2>/dev/null | grep -q '^# end4pC:'; then
+  if [[ -f $CONF.rei-orig ]]; then
+    cp -p "$CONF.rei-orig" "$CONF"
+    echo "greetd config restored from $CONF.rei-orig"
+  elif head -n1 "$CONF" 2>/dev/null | grep -q '^# rei:'; then
     rm -f "$CONF"  # there was no greetd config before ours; ours must not outlive the undo
-    echo "greetd config removed (there was none before end4pC)"
+    echo "greetd config removed (there was none before rei)"
   fi
   case "$INIT" in
     systemd)
@@ -163,8 +163,8 @@ system() {
   ((EUID == 0)) || { echo "install-system.sh --system runs as root" >&2; exit 1; }
   [[ $user =~ ^[a-z_][a-z0-9_.-]*\$?$ ]] && getent passwd "$user" >/dev/null || { echo "no such user: $user" >&2; exit 1; }
   if [[ -n $bin ]]; then
-    install -Dm755 "$bin" /usr/local/bin/.end4pC-greet.new && mv -f /usr/local/bin/.end4pC-greet.new /usr/local/bin/end4pC-greet
-    relabel /usr/local/bin/end4pC-greet
+    install -Dm755 "$bin" /usr/local/bin/.rei-greet.new && mv -f /usr/local/bin/.rei-greet.new /usr/local/bin/rei-greet
+    relabel /usr/local/bin/rei-greet
   fi
   ((only)) && return 0
   command -v greetd >/dev/null || { echo "greetd is not installed" >&2; exit 1; }
@@ -186,20 +186,20 @@ system() {
     done
     printf '%s\n%s\n' "$user" "$ses" >"$tmp" && chown "$g:$gg" "$tmp" && chmod 600 "$tmp" && mv -fT "$tmp" "$STATE/last" || rm -f -- "$tmp"
   fi
-  install -Dm755 "$ROOT/installer/greetd/greet-session" /usr/local/lib/end4pC/greet-session
+  install -Dm755 "$ROOT/installer/greetd/greet-session" /usr/local/lib/rei/greet-session
   seat_setup "$g"
   mkdir -p /etc/greetd
-  if [[ -f $CONF ]] && ! head -n1 "$CONF" | grep -q '^# end4pC:' && [[ ! -e $CONF.end4pC-orig ]]; then
-    cp -p "$CONF" "$CONF.end4pC-orig"
+  if [[ -f $CONF ]] && ! head -n1 "$CONF" | grep -q '^# rei:' && [[ ! -e $CONF.rei-orig ]]; then
+    cp -p "$CONF" "$CONF.rei-orig"
   fi
   local vt=""
-  vt="$(awk '/^[[:space:]]*\[/ { s = $0 } s ~ /terminal/ && /^[[:space:]]*vt[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/, ""); print; exit }' "$CONF.end4pC-orig" 2>/dev/null)"
+  vt="$(awk '/^[[:space:]]*\[/ { s = $0 } s ~ /terminal/ && /^[[:space:]]*vt[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/, ""); print; exit }' "$CONF.rei-orig" 2>/dev/null)"
   [[ $vt =~ ^([0-9]+|\"[a-z]+\")$ ]] || vt=1
   [[ $INIT != systemd && $vt == 1 ]] && vt=7
-  printf '%s\n' "# end4pC: the login screen (install-system.sh; --uninit puts the old file back)" \
-    "[terminal]" "vt = $vt" "" "[default_session]" "command = \"/usr/local/lib/end4pC/greet-session\"" "user = \"$g\"" >"$CONF.new"
+  printf '%s\n' "# rei: the login screen (install-system.sh; --uninit puts the old file back)" \
+    "[terminal]" "vt = $vt" "" "[default_session]" "command = \"/usr/local/lib/rei/greet-session\"" "user = \"$g\"" >"$CONF.new"
   mv -f "$CONF.new" "$CONF"
-  relabel "$BASE" /usr/local/lib/end4pC /etc/greetd
+  relabel "$BASE" /usr/local/lib/rei /etc/greetd
   ((enable)) && enable_greetd
   return 0
 }
@@ -223,18 +223,18 @@ for a in "$@"; do
     *) echo "unknown: $a" >&2; exit 2 ;;
   esac
 done
-GREET="$ROOT/build/end4pC-greet"
+GREET="$ROOT/build/rei-greet"
 if ((DRY)); then
-  echo "dry run: would install $GREET to /usr/local/bin/end4pC-greet,"
-  echo "  greet-session to /usr/local/lib/end4pC/,"
-  echo "  create $BASE/{look,state,log}, and point $CONF at end4pC-greet (backup: $CONF.end4pC-orig)"
+  echo "dry run: would install $GREET to /usr/local/bin/rei-greet,"
+  echo "  greet-session to /usr/local/lib/rei/,"
+  echo "  create $BASE/{look,state,log}, and point $CONF at rei-greet (backup: $CONF.rei-orig)"
   echo "  init: $(init_kind); greeter user: $(greeter_user 2>/dev/null || echo none found)"
   (( ${#ENABLE[@]} )) && echo "  --no-enable: the login manager and greetd config stay untouched"
   exit 0
 fi
 ((EUID != 0)) || { echo "run it as yourself: it asks for the password itself" >&2; exit 1; }
 if ((!YES)) && [[ -t 0 && -t 1 ]]; then
-  read -r -p "Install the end4pC login screen? It replaces the current login manager from the next boot and needs sudo. [y/N] " a || a=n
+  read -r -p "Install the rei login screen? It replaces the current login manager from the next boot and needs sudo. [y/N] " a || a=n
   [[ $a =~ ^[yY] ]] || { echo "cancelled"; exit 1; }
 fi
 SU=sudo
@@ -249,10 +249,10 @@ if ! command -v greetd >/dev/null; then
   else echo "install greetd with your package manager first" >&2; exit 1; fi
 fi
 [[ -x $GREET ]] || {
-  if [[ -f $ROOT/build/build.ninja ]]; then ninja -C "$ROOT/build" end4pC-greet; fi
-  [[ -x $GREET ]] || { echo "no $GREET: build it first (meson setup build && ninja -C build end4pC-greet)" >&2; exit 1; }
+  if [[ -f $ROOT/build/build.ninja ]]; then ninja -C "$ROOT/build" rei-greet; fi
+  [[ -x $GREET ]] || { echo "no $GREET: build it first (meson setup build && ninja -C build rei-greet)" >&2; exit 1; }
 }
 $SU "$ROOT/installer/greetd/install-system.sh" --system "$(id -un)" --bin "$GREET" "${ENABLE[@]}"
 "$GREET" --sync >/dev/null 2>&1 || true
-echo "login screen: end4pC-greet in greetd ($("$GREET" --version))"
+echo "login screen: rei-greet in greetd ($("$GREET" --version))"
 echo "It takes over at the next boot; this session is untouched. Undo: sudo installer/greetd/install-system.sh --uninit"

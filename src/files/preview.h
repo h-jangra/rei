@@ -1,4 +1,4 @@
-// Fil3s: the preview that the space bar opens on a file, like the quick look of macOS. Only what can be shown without trouble: pictures, videos (a frame),
+// Files: the preview that the space bar opens on a file, like the quick look of macOS. Only what can be shown without trouble: pictures, videos (a frame),
 // text and code, and PDFs (the first page). For anything else the space bar does nothing here. Included once by window.h, inside the anonymous namespace.
 #pragma once
 

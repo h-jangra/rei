@@ -13,7 +13,7 @@ std::string homeDir() {
 }
 std::string stateDir() {
     const char* d = std::getenv("XDG_STATE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.local/state") + "/end4pC";
+    return (d ? std::string(d) : homeDir() + "/.local/state") + "/rei";
 }
 struct CookieChoice { const char* key; const char* def; std::vector<std::string> allowed; };
 const std::vector<CookieChoice> kCookieChoices = {
@@ -99,9 +99,9 @@ std::string xdgDataHome() {
     const char* d = std::getenv("XDG_DATA_HOME");
     return d && *d ? std::string(d) : homeDir() + "/.local/share";
 }
-std::string legacyConfigDir() { return xdgConfigHome() + "/end4pC"; }
-std::string legacyUserDir() { return xdgConfigHome() + "/end4pC-user"; }
-std::string configDir() { return xdgDataHome() + "/end4pC"; }
+std::string legacyConfigDir() { return xdgConfigHome() + "/rei"; }
+std::string legacyUserDir() { return xdgConfigHome() + "/rei-user"; }
+std::string configDir() { return xdgDataHome() + "/rei"; }
 std::string configPath() { return configDir() + "/config.json"; }
 
 std::string assetsDir();
@@ -119,7 +119,7 @@ void migrateConfig() {
             if (!seedDefaults) return;
             const std::string pic = assetsDir() + "/wallpapers/default.jpg";
             if (!fs2::exists(pic, e) || !currentWallpaper().empty()) return;
-            const std::string dir = expandHome("~/Pictures/Wallpapers"), dst = dir + "/end4pC-default.jpg";
+            const std::string dir = expandHome("~/Pictures/Wallpapers"), dst = dir + "/rei-default.jpg";
             fs2::create_directories(dir, e);
             if (!fs2::exists(dst, e)) fs2::copy_file(pic, dst, e);
             const std::string apply = assetsDir() + "/../matugen/apply.sh";
@@ -1717,12 +1717,12 @@ void drawWallpaper(Bar& bar, App& app) {
     if (!bar.wpSurface || bar.wpW == 0 || bar.wpH == 0) return;
     const CollageSpec collage = collageForOutput(app, bar.connector);
     if (collage.on && !collageReady(bar, app, collage)) return;
-#ifdef END4PC_HAVE_WALLPAPER_EGL
+#ifdef REI_HAVE_WALLPAPER_EGL
     bar.wpTransition.reset();
 #endif
     const int w = bar.wpW, h = bar.wpH;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, w, h, bar.wpScale.factor(), "end4pC-wallpaper")) return;
+    if (!hidpi::begin(hf, w, h, bar.wpScale.factor(), "rei-wallpaper")) return;
     cairo_surface_t* surface = hf.surface;
     cairo_t* cr = mkcr(surface);
     setSource(cr, app.color("surface"));

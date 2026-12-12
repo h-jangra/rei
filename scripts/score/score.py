@@ -16,7 +16,7 @@ from urllib.request import Request, urlopen
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0 Safari/537.36"
 SITE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
 CORE = "https://sports.core.api.espn.com/v2/sports/soccer/leagues"
-CACHE = os.path.expanduser("~/.cache/end4pC/score")
+CACHE = os.path.expanduser("~/.cache/rei/score")
 
 LEAGUES = [
     {"id": "esp.1", "name": "LaLiga", "country": "ES", "goals": 1.30, "domestic": True},
@@ -766,7 +766,7 @@ def safest_pick(match, prices=None):
 # Predictions are only ever saved before kickoff: they can't be rebuilt for past matches,
 # because the model's inputs (season stats) have moved on since.
 
-HISTORY = os.path.expanduser("~/.local/share/end4pC/tools/score-history.json")
+HISTORY = os.path.expanduser("~/.local/share/rei/tools/score-history.json")
 PICKS_FILE = os.path.join(CACHE, "picks.json")
 
 

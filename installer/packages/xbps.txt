@@ -1,7 +1,7 @@
 # Core packages for the Void Linux minimal shell build + runtime (xbps).
 # Optional app build deps are in apps-build.xbps.txt (installed only when those apps are selected).
 
-# --- build (core: end4pC, end4pC-settings, end4pC-tools, end4pC-lock, end4pC-greet)
+# --- build (core: rei, rei-settings, rei-tools, rei-lock, rei-greet)
 meson
 ninja
 gcc
@@ -23,6 +23,7 @@ xdg-desktop-portal-gtk
 xdg-utils
 xdg-user-dirs
 dbus
+greetd
 gnome-keyring
 libsecret
 
@@ -42,6 +43,7 @@ libnotify
 # --- audio/media controls (core bar/media integration)
 pipewire
 wireplumber
+pulseaudio-utils
 playerctl
 
 # --- network/bluetooth/power/brightness (core modules)

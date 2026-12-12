@@ -80,7 +80,7 @@ void drawConfirmCard(App& app) {
     const ConfirmGeom G = confirmGeom(confirmBodyLines(body));
     const int W = static_cast<int>(kCfW), H = static_cast<int>(std::ceil(G.h));
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, S.scale.factor(), "end4pC-confirm")) return;
+    if (!hidpi::begin(hf, W, H, S.scale.factor(), "rei-confirm")) return;
     cairo_surface_t* surf = hf.surface;
     cairo_t* cr = mkcr(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -156,7 +156,7 @@ void openClearCacheConfirm(App& app) {
     const Bar* bar = mainBar(app);
     S.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, S.scale, S.surface, [&app] { drawConfirmCard(app); });
-    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-confirm");
+    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-confirm");
     zwlr_layer_surface_v1_set_anchor(S.layer, 0);
     zwlr_layer_surface_v1_set_size(S.layer, static_cast<uint32_t>(kCfW), static_cast<uint32_t>(std::ceil(G.h)));
     zwlr_layer_surface_v1_set_exclusive_zone(S.layer, -1);
@@ -172,7 +172,7 @@ void clearShellCache() {
     for (const std::string& d : cacheDirsToClear()) std::filesystem::remove_all(root + "/" + d, ec);
     for (const std::string& f : cacheFilesToClear()) std::filesystem::remove(root + "/" + f, ec);
     const std::string freed = confirmSizeText(before);
-    runDetached({"notify-send", "-a", "end4pC", "-i", "edit-clear-all", i18n::tr("Cache cleared"), (std::string(i18n::tr("Freed")) + " " + freed).c_str()});
+    runDetached({"notify-send", "-a", "rei", "-i", "edit-clear-all", i18n::tr("Cache cleared"), (std::string(i18n::tr("Freed")) + " " + freed).c_str()});
 }
 
 int confirmHit(App& app, double x, double y) {

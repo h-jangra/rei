@@ -1,8 +1,8 @@
 # sway (SwayFX) files
 
-- `end4pC.sway`: the blur behind the shell's panels (`layer_effects`). Include it from `~/.config/sway/config`:
-  `include ~/.config/end4pC/sway/end4pC.sway`.
-- Start the shell from the sway config with `exec ~/.config/end4pC/build/end4pC run` (it does nothing when it is already running).
+- `rei.sway`: the blur behind the shell's panels (`layer_effects`). Include it from `~/.config/sway/config`:
+  `include ~/.config/rei/sway/rei.sway`.
+- Start the shell from the sway config with `exec ~/.config/rei/build/rei run` (it does nothing when it is already running).
 - The shell talks to sway through `swaymsg` (workspaces, windows, focus, keyboard layouts, outputs) and a `swaymsg -m -t subscribe`
   child for the events (src/parts/13c_compositor.inc, src/parts/16_registry_ipc.inc). It runs when `SWAYSOCK` is set and
   neither `HYPRLAND_INSTANCE_SIGNATURE` nor `NIRI_SOCKET` is.
@@ -12,8 +12,8 @@
 
 ## Title bars: the shell's colours and a glyph per app
 
-- `scripts/sway-palette` writes `~/.config/sway/end4pC-colors` (`$xbg`, `$xfg`, `$x0`..`$x15`, the names the sway config always used) from the
-  shell's palette (`~/.local/state/end4pC/generated/colors.json`: wallpaper, mode, scheme or theme). `~/.config/sway/config` includes that file
+- `scripts/sway-palette` writes `~/.config/sway/rei-colors` (`$xbg`, `$xfg`, `$x0`..`$x15`, the names the sway config always used) from the
+  shell's palette (`~/.local/state/rei/generated/colors.json`: wallpaper, mode, scheme or theme). `~/.config/sway/config` includes that file
   instead of the original `colors`.
 - `scripts/title-glyphs` is a small daemon (start it from the sway autostart: `exec ~/.config/sway/scripts/title-glyphs`; one instance, it
   ends with sway). It sets every window's `title_format` to a big dot in the app's colour with the app's Material Symbols glyph drawn inside it (the filled glyph, dark on the dot), followed by the title, and it

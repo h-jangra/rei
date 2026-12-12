@@ -1,6 +1,6 @@
 // The conversions, the archives and the extractions of the right-click menu: each one is a list of commands for the worker (ffmpeg, magick,
 // zip, 7z, tar, bsdtar...). One click makes the file next to the original; the window shows a progress bar while it works.
-// Included once by fil3s.cpp, inside its anonymous namespace, after model.h.
+// Included once by files.cpp, inside its anonymous namespace, after model.h.
 #pragma once
 
 enum class Group { Image, Video, Audio };

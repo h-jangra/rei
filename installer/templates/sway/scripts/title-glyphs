@@ -6,8 +6,8 @@
 
 What it does: for every window (the ones that exist when it starts and every new one) it looks the app up in ~/.config/sway/app-glyphs.tsv
 and sets that window's `title_format` to  <big dot in the app's colour with the glyph inside it><title>. It also watches the shell's palette (the file matugen
-writes through the shell: ~/.local/state/end4pC/generated/colors.json): when it changes it rewrites ~/.config/sway/end4pC-colors
-(scripts/sway-palette), reloads sway and applies the new colours to every window. Edit app-glyphs.tsv or end4pC-colors and the change is
+writes through the shell: ~/.local/state/rei/generated/colors.json): when it changes it rewrites ~/.config/sway/rei-colors
+(scripts/sway-palette), reloads sway and applies the new colours to every window. Edit app-glyphs.tsv or rei-colors and the change is
 applied within two seconds. One instance only; it exits when sway does. Quiet on errors.
 """
 import fcntl
@@ -26,8 +26,8 @@ CONFIG = os.environ.get("XDG_CONFIG_HOME") or HOME + "/.config"
 STATE = os.environ.get("XDG_STATE_HOME") or HOME + "/.local/state"
 SWAYDIR = CONFIG + "/sway"
 TSV = SWAYDIR + "/app-glyphs.tsv"
-COLORS = SWAYDIR + "/end4pC-colors"
-PALETTE_SRC = STATE + "/end4pC/generated/colors.json"
+COLORS = SWAYDIR + "/rei-colors"
+PALETTE_SRC = STATE + "/rei/generated/colors.json"
 PALETTE_SCRIPT = SWAYDIR + "/scripts/sway-palette"
 LOCK = RUN + "/sway-title-glyphs.lock"
 # The pill: a big coloured dot with the app's glyph drawn INSIDE it (the dot's negative letter_spacing pulls the glyph back over the
@@ -167,7 +167,7 @@ class Glyphs:
 def apply_colours():
     """The title bars' colours, now, without reloading sway: a reload freezes the whole screen for a third of a second (more with many
     windows) every time the wallpaper's palette changes. The `client.*` lines of ~/.config/sway/appearance are run as commands, with
-    the $variables of end4pC-colors put in; if there are none (another layout of the config), it falls back to the reload."""
+    the $variables of rei-colors put in; if there are none (another layout of the config), it falls back to the reload."""
     try:
         with open(COLORS, encoding="utf-8") as f:
             colours = dict(re.findall(r"^set\s+\$(\w+)\s+(#[0-9a-fA-F]{6,8})", f.read(), re.M))
@@ -179,7 +179,7 @@ def apply_colours():
     cmds = []
     for line in lines:
         line = re.sub(r"\"?\$(\w+)\"?", lambda m: colours.get(m.group(1), m.group(0)), line)
-        if "$" in line:  # a variable that end4pC-colors does not have
+        if "$" in line:  # a variable that rei-colors does not have
             cmds = []
             break
         cmds.append(line)

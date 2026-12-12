@@ -9,29 +9,29 @@ floating_modifier $mod normal
 bindsym --to-code {
     # >> The shell
     $mod+space exec $menu
-    $mod+v exec $end4pc 'launcher clipboard'
-    $mod+w exec $end4pc selector toggle
-    $mod+m exec $end4pc media toggle
-    $mod+Escape exec $end4pc settings
-    $mod+i exec $end4pc settings
-    $mod+slash exec $end4pc tools
-    $mod+p exec $end4pc power toggle
-    $mod+grave exec $end4pc control
-    $mod+r exec bash $HOME/.config/end4pC/scripts/restart.sh
-    $mod+Control+r exec bash $HOME/.config/end4pC/scripts/restart.sh
+    $mod+v exec $rei 'launcher clipboard'
+    $mod+w exec $rei selector toggle
+    $mod+m exec $rei media toggle
+    $mod+Escape exec $rei settings
+    $mod+i exec $rei settings
+    $mod+slash exec $rei tools
+    $mod+p exec $rei power toggle
+    $mod+grave exec $rei control
+    $mod+r exec bash $HOME/.config/rei/scripts/restart.sh
+    $mod+Control+r exec bash $HOME/.config/rei/scripts/restart.sh
     # Alt+Tab: the shell's window switcher (letting go of Alt picks the window); Shift goes backwards
-    Mod1+Tab exec $end4pc 'switcher next'
-    Mod1+Shift+Tab exec $end4pc 'switcher prev'
+    Mod1+Tab exec $rei 'switcher next'
+    Mod1+Shift+Tab exec $rei 'switcher prev'
     # Rofi stays available as a second launcher / window switcher
     $mod+d exec $sway/rofi-sway
 
     # >> Lock and session
-    $mod+l exec end4pC-lock
-    $mod+Control+l exec end4pC-lock
+    $mod+l exec rei-lock
+    $mod+Control+l exec rei-lock
     $mod+Shift+l exec sh -c 'systemctl suspend || loginctl suspend'
     Control+Shift+Mod1+$mod+Delete exec sh -c 'systemctl poweroff || loginctl poweroff'
     $mod+Shift+e exec swaymsg exit
-    XF86PowerOff exec $end4pc power toggle
+    XF86PowerOff exec $rei power toggle
 
     # >> Apps
     $mod+Return exec $term
@@ -153,13 +153,13 @@ bindsym --to-code {
     $mod+Control+Shift+r reload
 
     # >> Screenshots, recording, pickers
-    $mod+Shift+s exec $end4pc screenshot region
-    $mod+Mod1+s exec $end4pc screenshot edit
+    $mod+Shift+s exec $rei screenshot region
+    $mod+Mod1+s exec $rei screenshot edit
     Print exec sh -c 'grim - | wl-copy'
     Control+Print exec sh -c 'mkdir -p "$HOME/Pictures/Screenshots" && grim "$HOME/Pictures/Screenshots/Screenshot_$(date +%Y-%m-%d_%H.%M.%S).png"'
     Mod1+Print exec sh -c 'grim -g "$(swaymsg -t get_tree | jq -r ".. | select(.focused?) | .rect | \"\\(.x),\\(.y) \\(.width)x\\(.height)\\"")" - | wl-copy'
-    $mod+Shift+r exec $end4pc 'quick 1'
-    $mod+Mod1+r exec $end4pc 'quick 1'
+    $mod+Shift+r exec $rei 'quick 1'
+    $mod+Mod1+r exec $rei 'quick 1'
     $mod+Shift+c exec hyprpicker -a
     $mod+Shift+a exec sh -c 'pidof slurp || $HOME/.config/hypr/hyprland/scripts/snip_to_search.sh'
 

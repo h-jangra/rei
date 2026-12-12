@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Software
+GenericName=Software Store
+Comment=Find, install and update apps and packages: Flatpak, pacman and the AUR
+# @DIR@ is the folder of the shell (~/.config/rei); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
+Exec=rei-software
+Icon=@DIR@/assets/software.svg
+Terminal=false
+Categories=System;PackageManager;
+StartupWMClass=rei-software
+Keywords=software;store;apps;packages;flatpak;pacman;aur;install;update;

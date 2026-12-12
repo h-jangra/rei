@@ -209,7 +209,7 @@ bool EglRenderer::initializeProgram() {
     logicalSize_ = glGetUniformLocation(program_, "logicalSize");
     panelTransform_ = glGetUniformLocation(program_, "panelTransform");
     accent_ = glGetUniformLocation(program_, "accent");
-    std::fprintf(stderr, "end4pC: EGL renderer: %s\n", renderer);
+    std::fprintf(stderr, "rei: EGL renderer: %s\n", renderer);
     return true;
 }
 

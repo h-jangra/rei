@@ -1,18 +1,18 @@
-[← end4pC docs](README.md)
+[← rei docs](README.md)
 
 # Command line reference
 
-`end4pC` with no arguments starts the shell. With arguments it **talks to the running shell** over a socket and prints the reply, so everything here works from a terminal, a key bind or a script.
+`rei` with no arguments starts the shell. With arguments it **talks to the running shell** over a socket and prints the reply, so everything here works from a terminal, a key bind or a script.
 
 > [!IMPORTANT]
-> **Put the whole command in quotes** when it has more than one word: `end4pC "volume up"`, `end4pC "brightness set 70"`, `end4pC "set dock 1"`. Without the quotes only the first word reaches the shell (`end4pC volume up` is read as `end4pC volume`). Commands of one word, like `end4pC settings` or `end4pC ping`, need no quotes. Every example below with arguments is meant to be written this way.
+> **Put the whole command in quotes** when it has more than one word: `rei "volume up"`, `rei "brightness set 70"`, `rei "set dock 1"`. Without the quotes only the first word reaches the shell (`rei volume up` is read as `rei volume`). Commands of one word, like `rei settings` or `rei ping`, need no quotes. Every example below with arguments is meant to be written this way.
 
 ```text
-end4pC                          start the shell (foreground)
-end4pC run                      start it detached (no-op if already running)
-end4pC <command> [args]         send a command to the running shell
-end4pC --version                installed version
-end4pC help                     the built-in summary
+rei                          start the shell (foreground)
+rei run                      start it detached (no-op if already running)
+rei <command> [args]         send a command to the running shell
+rei --version                installed version
+rei help                     the built-in summary
 ```
 
 ### Shell and settings
@@ -31,10 +31,10 @@ end4pC help                     the built-in summary
 | `update [--check\|-y\|--rollback]` | Update the shell (see [Update](install.md#update)) |
 
 ```bash
-end4pC set barPosition bottom
-end4pC set barStyle notch
-end4pC set selectorShape cookie9
-end4pC set dock 1
+rei set barPosition bottom
+rei set barStyle notch
+rei set selectorShape cookie9
+rei set dock 1
 ```
 
 ### Panels and popups
@@ -57,15 +57,15 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | `game [open\|close]` | Game overlay |
 | `settings` | Settings window |
 | `tools` | Tools window |
-| `play3r [song or folder]` | The music player: opens it (closes it when open); with a path it plays it |
-| `fil3s [folder]` | The file manager: a new window, on that folder if given |
-| `t3xt [file]` | The text editor: a new window, with that file open if given |
-| `imag3s [picture]` | The image viewer: a new window, with that picture open if given |
-| `calculat3 [expression]` | The calculator: a new window, floating in the middle, starting on that expression if given |
-| `part3d` | The disk manager: a new window, floating in the middle; it also makes bootable USB drives from an ISO |
-| `view3r [file.pdf]` | The PDF viewer: a new window, with that document open if given |
-| `vid3os [video]` | The video player: a new window, playing that video if given |
-| `softwar3` | The software store: a new window |
+| `player [song or folder]` | The music player: opens it (closes it when open); with a path it plays it |
+| `files [folder]` | The file manager: a new window, on that folder if given |
+| `text [file]` | The text editor: a new window, with that file open if given |
+| `images [picture]` | The image viewer: a new window, with that picture open if given |
+| `calculator [expression]` | The calculator: a new window, floating in the middle, starting on that expression if given |
+| `disks` | The disk manager: a new window, floating in the middle; it also makes bootable USB drives from an ISO |
+| `viewer [file.pdf]` | The PDF viewer: a new window, with that document open if given |
+| `videos [video]` | The video player: a new window, playing that video if given |
+| `software` | The software store: a new window |
 | `tasks` | Task Manager window |
 | `osd volume \| osd brightness` | Show the on-screen display |
 
@@ -118,11 +118,11 @@ All take `toggle` (the default), `open` or `close` unless noted.
 They keep running and ring with every window closed.
 
 ```bash
-end4pC "timer add 25:00 pomodoro"     # 5m, 1h30m, 90 (seconds) or MM:SS
-end4pC "timer pause|resume|reset|remove|clear|list"
-end4pC "stopwatch start|pause|reset|lap|get"
-end4pC "reminder add 08:30 weekdays stand up"   # once | daily | weekdays | YYYY-MM-DD
-end4pC "reminder remove|toggle|list"
+rei "timer add 25:00 pomodoro"     # 5m, 1h30m, 90 (seconds) or MM:SS
+rei "timer pause|resume|reset|remove|clear|list"
+rei "stopwatch start|pause|reset|lap|get"
+rei "reminder add 08:30 weekdays stand up"   # once | daily | weekdays | YYYY-MM-DD
+rei "reminder remove|toggle|list"
 ```
 
 ### Introspection (for scripts)
@@ -146,4 +146,4 @@ periph <pct> <state> <kind> [name]   fake a peripheral battery; `periph off` cle
 ```
 
 > [!TIP]
-> Quote the command when it has arguments so the shell hands it over as one string: `end4pC "launcher query firefox"`.
+> Quote the command when it has arguments so the shell hands it over as one string: `rei "launcher query firefox"`.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local presets for end4pC: a preset is a snapshot of the look of the shell (config.json) and of the wallpaper.
+"""Local presets for rei: a preset is a snapshot of the look of the shell (config.json) and of the wallpaper.
 
   presets.py --list                      one line per preset: name TAB description TAB wallpaper TAB mode TAB scheme TAB theme
   presets.py --save "NAME[, DESCRIPTION]"  snapshot the shell as it is now (a name that exists is overwritten)
@@ -9,7 +9,7 @@
   presets.py --apply NAME                put the preset's settings in config.json (the shell reloads it), set its wallpaper and
                                          show the desktop widgets it had (and hide the others), where they were
 
-Presets live in ~/.local/share/end4pC/presets/NAME.json. Only the look is saved: what belongs to this machine or to the person
+Presets live in ~/.local/share/rei/presets/NAME.json. Only the look is saved: what belongs to this machine or to the person
 (language, units, weather city, pinned apps, volume limits, the terminal, ...) is left out, so a preset never changes those.
 """
 import json
@@ -22,10 +22,10 @@ import time
 
 DATA = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
 STATE = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
-CONFIG = DATA + "/end4pC/config.json"
-PRESETS = DATA + "/end4pC/presets"
-WALLPAPER_FILE = STATE + "/end4pC/wallpaper.txt"
-WIDGETS = ["todo", "weather", "player", "resources", "calendar", "clock", "usercard", "image"]  # Each widget keeps its state in ~/.local/state/end4pC/NAME.txt
+CONFIG = DATA + "/rei/config.json"
+PRESETS = DATA + "/rei/presets"
+WALLPAPER_FILE = STATE + "/rei/wallpaper.txt"
+WIDGETS = ["todo", "weather", "player", "resources", "calendar", "clock", "usercard", "image"]  # Each widget keeps its state in ~/.local/state/rei/NAME.txt
 
 # Keys of config.json that are not part of the look.
 EXCLUDE = {
@@ -80,7 +80,7 @@ def widget_state(name: str) -> dict:
     """enabled, size and pos of a desktop widget, from its state file (the other lines, like the To-Do items, are not part of a look)."""
     state = {"enabled": 0}
     try:
-        with open("%s/end4pC/%s.txt" % (STATE, name), encoding="utf-8") as f:
+        with open("%s/rei/%s.txt" % (STATE, name), encoding="utf-8") as f:
             for line in f:
                 parts = line.rstrip("\n").split("\t")
                 if parts[0] == "enabled" and len(parts) > 1:
@@ -94,7 +94,7 @@ def widget_state(name: str) -> dict:
 
 def set_widget_state(name: str, state: dict) -> None:
     """Writes enabled, size and pos into the widget's state file; every other line stays as it is."""
-    path = "%s/end4pC/%s.txt" % (STATE, name)
+    path = "%s/rei/%s.txt" % (STATE, name)
     try:
         with open(path, encoding="utf-8") as f:
             lines = [l.rstrip("\n") for l in f]
@@ -117,7 +117,7 @@ def set_widget_state(name: str, state: dict) -> None:
         f.write("\n".join(out) + "\n")
 
 
-VIDEO_FILE = STATE + "/end4pC/video-wallpaper.txt"
+VIDEO_FILE = STATE + "/rei/video-wallpaper.txt"
 
 
 def current_video() -> str:
@@ -194,7 +194,7 @@ def cmd_rename(old: str, new: str) -> int:
 
 
 def ipc(command: str) -> str:
-    path = (os.environ.get("XDG_RUNTIME_DIR") or "/tmp") + "/end4pC.sock"
+    path = (os.environ.get("XDG_RUNTIME_DIR") or "/tmp") + "/rei.sock"
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.settimeout(2)

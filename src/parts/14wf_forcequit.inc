@@ -50,7 +50,7 @@ void drawForceQuit(App& app) {
     const FqGeom G = fqGeom(S.wins.size());
     const int W = static_cast<int>(kFqW), H = static_cast<int>(std::ceil(G.h));
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, S.scale.factor(), "end4pC-forcequit")) return;
+    if (!hidpi::begin(hf, W, H, S.scale.factor(), "rei-forcequit")) return;
     cairo_surface_t* surf = hf.surface;
     cairo_t* cr = mkcr(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
@@ -150,7 +150,7 @@ void openForceQuit(App& app) {
     const Bar* bar = mainBar(app);
     S.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, S.scale, S.surface, [&app] { drawForceQuit(app); });
-    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-forcequit");
+    S.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, S.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-forcequit");
     zwlr_layer_surface_v1_set_anchor(S.layer, 0);
     zwlr_layer_surface_v1_set_size(S.layer, static_cast<uint32_t>(kFqW), static_cast<uint32_t>(std::ceil(G.h)));
     zwlr_layer_surface_v1_set_exclusive_zone(S.layer, -1);
@@ -192,7 +192,7 @@ void fqAct(App& app, bool force) {
     if (force) {
         kill(w.pid, SIGKILL);
         const std::string label = w.cls.empty() ? w.title : w.cls;
-        runDetached({"notify-send", "-a", "end4pC", i18n::tr("Force quit"), label.c_str()});
+        runDetached({"notify-send", "-a", "rei", i18n::tr("Force quit"), label.c_str()});
         S.wins.erase(std::remove_if(S.wins.begin(), S.wins.end(), [&](const FqWin& o) { return o.pid == w.pid; }), S.wins.end());
     } else {
         wmCloseWindow(w.address);

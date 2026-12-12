@@ -304,7 +304,7 @@ CapBuf* capFreeBuf(App& app) {
             b = CapBuf{};
         }
         if (!b.buf) {
-            const int fd = memfd_create("end4pC-capture", MFD_CLOEXEC);
+            const int fd = memfd_create("rei-capture", MFD_CLOEXEC);
             if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); return nullptr; }
             void* data = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
             wl_shm_pool* pool = wl_shm_create_pool(app.shm, fd, size);
@@ -692,7 +692,7 @@ bool capWrite(const App& app, const std::string& file) {
 
 std::string capCacheDir() {
     const char* x = std::getenv("XDG_CACHE_HOME");
-    return (x && *x ? std::string(x) : homeDir() + "/.cache") + "/end4pC";
+    return (x && *x ? std::string(x) : homeDir() + "/.cache") + "/rei";
 }
 
 void captureFinish(App& app, bool save) {
@@ -729,7 +729,7 @@ void captureFinish(App& app, bool save) {
         const std::string cmd = "wl-copy --type image/png < '" + quoted + "'";
         runDetached({"bash", "-c", cmd.c_str()});
     }
-    if (ok && saved) runDetached({"notify-send", "-a", "end4pC", "-i", file.c_str(), "Screenshot saved", file.c_str()});
+    if (ok && saved) runDetached({"notify-send", "-a", "rei", "-i", file.c_str(), "Screenshot saved", file.c_str()});
     closeCapture(app);
 }
 
@@ -801,16 +801,16 @@ void captureRecognize(App& app, int mode) {
     if (mode == 2) {
         static const char* kScript =
             "f=\"$1\"; text=$(ZXingReader -single -bytes \"$f\" 2>/dev/null || zbarimg -q --raw \"$f\" 2>/dev/null); rm -f \"$f\"; "
-            "if [ -n \"$text\" ]; then printf %s \"$text\" | wl-copy; notify-send -a end4pC 'QR code read, copied' \"$(printf %s \"$text\" | head -c 240)\"; "
-            "else notify-send -a end4pC 'No QR code found' 'Try a selection that holds the whole code'; fi";
+            "if [ -n \"$text\" ]; then printf %s \"$text\" | wl-copy; notify-send -a rei 'QR code read, copied' \"$(printf %s \"$text\" | head -c 240)\"; "
+            "else notify-send -a rei 'No QR code found' 'Try a selection that holds the whole code'; fi";
         runDetached({"bash", "-c", kScript, "bash", file.c_str()});
         return;
     }
     if (lens) {
         static const char* kScript =
-            "f=\"$1\"; notify-send -a end4pC 'Google Lens' 'Uploading the area to uguu.se (kept for about 3 hours)'; "
+            "f=\"$1\"; notify-send -a rei 'Google Lens' 'Uploading the area to uguu.se (kept for about 3 hours)'; "
             "url=$(curl -sf -m 30 -F \"files[]=@$f\" https://uguu.se/upload | jq -r '.files[0].url // empty'); rm -f \"$f\"; "
-            "if [ -n \"$url\" ]; then xdg-open \"https://lens.google.com/uploadbyurl?url=$url\"; else notify-send -a end4pC 'Google Lens' 'The upload failed'; fi";
+            "if [ -n \"$url\" ]; then xdg-open \"https://lens.google.com/uploadbyurl?url=$url\"; else notify-send -a rei 'Google Lens' 'The upload failed'; fi";
         runDetached({"bash", "-c", kScript, "bash", file.c_str()});
         return;
     }
@@ -819,8 +819,8 @@ void captureRecognize(App& app, int mode) {
         "for l in $want; do printf '%s\\n' \"$have\" | grep -qx \"$l\" && langs=\"${langs:+$langs+}$l\"; done; [ -n \"$langs\" ] || langs=eng; "
         "text=$(tesseract \"$f\" stdout -l \"$langs\" 2>/dev/null | sed -e 's/[[:space:]]*$//' | cat -s); rm -f \"$f\"; "
         "if [ -n \"$(printf %s \"$text\" | tr -d '[:space:]')\" ]; then printf %s \"$text\" | wl-copy; "
-        "notify-send -a end4pC 'Text copied' \"$(printf %s \"$text\" | head -c 240)\"; "
-        "else notify-send -a end4pC 'No text found' 'Try a larger or sharper selection'; fi";
+        "notify-send -a rei 'Text copied' \"$(printf %s \"$text\" | head -c 240)\"; "
+        "else notify-send -a rei 'No text found' 'Try a larger or sharper selection'; fi";
     runDetached({"bash", "-c", kScript, "bash", file.c_str(), langs.c_str()});
 }
 
@@ -861,7 +861,7 @@ void openCapture(App& app, bool record, int autoAct) {
         ? capWindowMonitor(mon) : "";
     captureArgv({"grim", "-o", mon, shot});
     GdkPixbuf* pb = gdk_pixbuf_new_from_file(shot.c_str(), nullptr);
-    if (!pb) { runDetached({"notify-send", "-a", "end4pC", "Screenshot", "The screen could not be captured (is grim installed?)"}); return; }
+    if (!pb) { runDetached({"notify-send", "-a", "rei", "Screenshot", "The screen could not be captured (is grim installed?)"}); return; }
     c = Capture{};
     c.record = record;
     c.autoAct = autoAct;
@@ -879,7 +879,7 @@ void openCapture(App& app, bool record, int autoAct) {
     attachScale(app, c.scale, c.surface, [&app] { captureRedraw(app); });
     wl_output* output = nullptr;
     for (const auto& bar : app.bars) if (bar->connector == mon) { output = bar->output; break; }
-    c.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, c.surface, output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-capture");
+    c.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, c.surface, output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-capture");
     zwlr_layer_surface_v1_set_anchor(c.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_size(c.layer, 0, 0);
     zwlr_layer_surface_v1_set_exclusive_zone(c.layer, -1);

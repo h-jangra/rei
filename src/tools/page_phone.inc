@@ -160,9 +160,9 @@ struct PhonePage final : ToolPage {
         return out;
     }
     void newQr() {
-        qrName = "end4pC-" + randomText(6);
+        qrName = "rei-" + randomText(6);
         qrPass = randomText(12);
-        const std::string file = runtimeDir() + "/end4pC-phone-qr.png", text = "WIFI:T:ADB;S:" + qrName + ";P:" + qrPass + ";;";
+        const std::string file = runtimeDir() + "/rei-phone-qr.png", text = "WIFI:T:ADB;S:" + qrName + ";P:" + qrPass + ";;";
         if (qrImage) { cairo_surface_destroy(qrImage); qrImage = nullptr; }
         qrModules = 0;
         if (!trRunSync({"qrencode", "-s", "1", "-m", "0", "-l", "M", "-o", file, "--", text}, "", nullptr, 3000)) { qrStatus = phT("Could not make the QR code"); return; }
@@ -245,7 +245,7 @@ struct PhonePage final : ToolPage {
         if (!cmdJob.start(argv, "", 15000)) say(phT("Could not run adb"));
     }
     void mirror(const PhoneDevice& d) {
-        std::vector<std::string> a = {"scrcpy", "-s", d.serial, "--window-title", "end4pC \xC2\xB7 " + (d.model.empty() ? d.serial : d.model)};
+        std::vector<std::string> a = {"scrcpy", "-s", d.serial, "--window-title", "rei \xC2\xB7 " + (d.model.empty() ? d.serial : d.model)};
         if (screenOff) a.push_back("--turn-screen-off");
         if (awake) a.push_back("--stay-awake");
         if (noAudio) a.push_back("--no-audio");

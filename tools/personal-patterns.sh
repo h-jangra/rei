@@ -10,7 +10,7 @@ DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
     git config user.name 2>/dev/null
     git config user.email 2>/dev/null | cut -d@ -f1
     # the shell's own settings: the weather place, the pictures, the tray items it is told to hide
-    python3 -I - "$DATA/end4pC/config.json" <<'PY' 2>/dev/null
+    python3 -I - "$DATA/rei/config.json" <<'PY' 2>/dev/null
 import json, sys
 try:
     d = json.load(open(sys.argv[1]))

@@ -34,7 +34,7 @@ int g_weatherFd = -1, g_weatherWrite = -1;
 
 std::string wsCachePath() {
     const char* home = std::getenv("HOME");
-    return std::string(home ? home : "") + "/.cache/end4pC/weather-service.txt";
+    return std::string(home ? home : "") + "/.cache/rei/weather-service.txt";
 }
 
 void wsSaveCache(const WeatherData& w) {

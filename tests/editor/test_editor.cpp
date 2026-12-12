@@ -1,4 +1,4 @@
-// T3xt: the highlighter and the document, without a window. `meson test -C build`.
+// Text: the highlighter and the document, without a window. `meson test -C build`.
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -134,7 +134,7 @@ static void testFind() {
 }
 
 static void testFiles() {
-    const std::string dir = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/t3xt-test-" + std::to_string(getpid());
+    const std::string dir = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/text-test-" + std::to_string(getpid());
     mkdir(dir.c_str(), 0700);
     const std::string file = dir + "/a.txt";
     { std::ofstream f(file, std::ios::binary); f << "one\r\ntwo\r\n"; }

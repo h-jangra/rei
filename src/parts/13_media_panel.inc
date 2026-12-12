@@ -277,7 +277,7 @@ int cavaLowRateConfig(const std::string& path) {
     const auto pos = config.find(frameRate);
     if (pos == std::string::npos) return -1;
     config.replace(pos, frameRate.size(), "\nframerate = 30");
-    const int fd = memfd_create("end4pC-cava-config", MFD_CLOEXEC);
+    const int fd = memfd_create("rei-cava-config", MFD_CLOEXEC);
     if (fd < 0) return -1;
     if (write(fd, config.data(), config.size()) != static_cast<ssize_t>(config.size()) || lseek(fd, 0, SEEK_SET) < 0) {
         close(fd);
@@ -648,7 +648,7 @@ void drawMediaPanel(App& app) {
     const auto lerp = [&](double a, double b) { return a + (b - a) * t; };
     const int W = kMediaSurfW, H = kMediaSurfH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&M.rendering, app.cfg.renderOptimizations, app.shm, W, H, M.scale.factor(), "end4pC-media")) return;
+    if (!frame.begin(&M.rendering, app.cfg.renderOptimizations, app.shm, W, H, M.scale.factor(), "rei-media")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
     popGroupBegin(cr);
 
@@ -983,7 +983,7 @@ void openMediaPanel(App& app, Bar* bar = nullptr) {
 
     M.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, M.scale, M.surface, [&app] { drawMediaPanel(app); });
-    M.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, M.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-media");
+    M.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, M.surface, bar ? bar->output : nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-media");
     constexpr uint32_t kB = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, kT = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, kL = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, kR = ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT;
     M.anchoredBottom = !vert && atBottom;
     const bool right = vert && app.cfg.barPosition == "right";
@@ -1313,137 +1313,137 @@ void tickMediaPanel(App& app, std::chrono::steady_clock::time_point now) {
 }
 
 void toggleSettings() {
-    const std::string lockPath = runtimeDir() + "/end4pC-settings.lock";
+    const std::string lockPath = runtimeDir() + "/rei-settings.lock";
     const int lock = open(lockPath.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     const bool running = lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0;
     if (lock >= 0) close(lock);
-    if (running) { runDetached({"pkill", "-x", "end4pC-settings"}); return; }
+    if (running) { runDetached({"pkill", "-x", "rei-settings"}); return; }
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-settings";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-settings";
     runDetached({path.c_str()});
 }
 
 void toggleTools() {
-    const int lock = open((runtimeDir() + "/end4pC-tools.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    const int lock = open((runtimeDir() + "/rei-tools.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     const bool running = lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0;
     if (lock >= 0) close(lock);
-    if (running) { runDetached({"pkill", "-x", "end4pC-tools"}); return; }
+    if (running) { runDetached({"pkill", "-x", "rei-tools"}); return; }
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-tools";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-tools";
     runDetached({path.c_str()});
 }
 
 // The Task Manager is the same program as Tools in another mode: a window of its own, with its own process name.
 void toggleTasks() {
-    const int lock = open((runtimeDir() + "/end4pC-tasks.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    const int lock = open((runtimeDir() + "/rei-tasks.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     const bool running = lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0;
     if (lock >= 0) close(lock);
-    if (running) { runDetached({"pkill", "-x", "end4pC-tasks"}); return; }
+    if (running) { runDetached({"pkill", "-x", "rei-tasks"}); return; }
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-tools";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-tools";
     runDetached({path.c_str(), "tasks"});
 }
 
-// The music player (end4pC-play3r) is a program of its own. No path: it opens, or closes when it is open. With a path (a song or a folder): it plays
+// The music player (rei-player) is a program of its own. No path: it opens, or closes when it is open. With a path (a song or a folder): it plays
 // it, in the open window or in a new one.
-void togglePlay3r(const std::string& argument) {
-    const int lock = open((runtimeDir() + "/end4pC-play3r.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+void togglePlayer(const std::string& argument) {
+    const int lock = open((runtimeDir() + "/rei-player.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     const bool running = lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0;
     if (lock >= 0) close(lock);
     if (running) {
-        if (argument.empty()) runDetached({"pkill", "-x", "end4pC-play3r"});
-        else runDetached({"playerctl", "-p", "play3r", "open", ("file://" + argument).c_str()});
+        if (argument.empty()) runDetached({"pkill", "-x", "rei-player"});
+        else runDetached({"playerctl", "-p", "player", "open", ("file://" + argument).c_str()});
         return;
     }
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-play3r";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-player";
     if (argument.empty()) runDetached({path.c_str()});
     else runDetached({path.c_str(), argument.c_str()});
 }
 
-// The file manager (end4pC-fil3s): every call opens a window (a folder given is the one it shows).
-void openFil3s(const std::string& argument) {
+// The file manager (rei-files): every call opens a window (a folder given is the one it shows).
+void openFiles(const std::string& argument) {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-fil3s";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-files";
     if (argument.empty()) runDetached({path.c_str()});
     else runDetached({path.c_str(), argument.c_str()});
 }
 
-// The text editor (end4pC-t3xt): every call opens a window (files given are opened in tabs).
-void openT3xt(const std::string& argument) {
+// The text editor (rei-text): every call opens a window (files given are opened in tabs).
+void openText(const std::string& argument) {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-t3xt";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-text";
     if (argument.empty()) runDetached({path.c_str()});
     else runDetached({path.c_str(), argument.c_str()});
 }
 
-// The image viewer (end4pC-imag3s): every call opens a window (on the picture given, if any).
-void openImag3s(const std::string& argument) {
+// The image viewer (rei-images): every call opens a window (on the picture given, if any).
+void openImages(const std::string& argument) {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-imag3s";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-images";
     if (argument.empty()) runDetached({path.c_str()});
     else runDetached({path.c_str(), argument.c_str()});
 }
 
-// The calculator (end4pC-calculat3): every call opens a window (starting on the expression given, if any).
-void openCalculat3(const std::string& argument) {
+// The calculator (rei-calculator): every call opens a window (starting on the expression given, if any).
+void openCalculator(const std::string& argument) {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-calculat3";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-calculator";
     if (argument.empty()) runDetached({path.c_str()});
     else runDetached({path.c_str(), argument.c_str()});
 }
 
-// The document viewer (end4pC-view3r): every call opens a window (on the PDF given, if any).
-void openView3r(const std::string& argument) {
+// The document viewer (rei-viewer): every call opens a window (on the PDF given, if any).
+void openViewer(const std::string& argument) {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-view3r";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-viewer";
     if (argument.empty()) runDetached({path.c_str()});
     else runDetached({path.c_str(), argument.c_str()});
 }
 
-// The disk manager (end4pC-part3d): every call opens a window.
-void openPart3d() {
+// The disk manager (rei-disks): every call opens a window.
+void openDisks() {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-part3d";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-disks";
     runDetached({path.c_str()});
 }
 
-// The video player (end4pC-vid3os): every call opens a window (playing the file given, if any).
-void openVid3os(const std::string& argument) {
+// The video player (rei-videos): every call opens a window (playing the file given, if any).
+void openVideos(const std::string& argument) {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-vid3os";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-videos";
     if (argument.empty()) runDetached({path.c_str()});
     else runDetached({path.c_str(), argument.c_str()});
 }
 
-// The software store (end4pC-softwar3): every call opens a window.
-void openSoftwar3() {
+// The software store (rei-software): every call opens a window.
+void openSoftware() {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-softwar3";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-software";
     runDetached({path.c_str()});
 }
 
@@ -1491,6 +1491,6 @@ void startLock() {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "end4pC-lock";
+    path = path.substr(0, path.rfind('/') + 1) + "rei-lock";
     runDetached({path.c_str()});
 }

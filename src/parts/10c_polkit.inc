@@ -1,18 +1,84 @@
 
 constexpr double kPkW = 450, kPkPad = 28;
 
+static const char* pkHelperPath() {
+    // Void Linux ships the setuid helper here; keep common fallbacks.
+    static const char* k[] = {
+        "/usr/lib/polkit-1/polkit-agent-helper-1",
+        "/usr/libexec/polkit-agent-helper-1",
+        "/usr/lib/polkit-1/libexec/polkit-agent-helper-1",
+    };
+    for (const char* p : k) if (access(p, X_OK) == 0) return p;
+    return nullptr;
+}
+
+static void pkStopHelper(PolkitDlg& P) {
+    if (P.fd >= 0) { close(P.fd); P.fd = -1; }
+    if (P.wfd >= 0) { close(P.wfd); P.wfd = -1; }
+    if (P.helperPid > 0) {
+        kill(P.helperPid, SIGTERM);
+        int st = 0;
+        // Non-blocking reap first; if it already exited this returns immediately.
+        if (waitpid(P.helperPid, &st, WNOHANG) == 0) {
+            // Helper should exit quickly after stdin closes/SIGTERM; reap briefly.
+            for (int i = 0; i < 20 && waitpid(P.helperPid, &st, WNOHANG) == 0; i++)
+                usleep(1000);
+            if (waitpid(P.helperPid, &st, WNOHANG) == 0) {
+                kill(P.helperPid, SIGKILL);
+                waitpid(P.helperPid, &st, 0);
+            }
+        }
+        P.helperPid = 0;
+    }
+}
+
 bool pkStartSession(App& app) {
     PolkitDlg& P = app.pk;
-    if (P.fd >= 0) { close(P.fd); P.fd = -1; }
-    const int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-    if (fd < 0) return false;
-    sockaddr_un a{};
-    a.sun_family = AF_UNIX;
-    std::snprintf(a.sun_path, sizeof a.sun_path, "/run/polkit/agent-helper.socket");
-    if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) < 0) { close(fd); return false; }
-    const std::string hello = P.user + "\n" + P.req.cookie + "\n";
-    if (write(fd, hello.data(), hello.size()) != static_cast<ssize_t>(hello.size())) { close(fd); return false; }
-    P.fd = fd;
+    pkStopHelper(P);
+    const char* helper = pkHelperPath();
+    if (!helper) {
+        std::fprintf(stderr, "polkit: polkit-agent-helper-1 not found\n");
+        return false;
+    }
+    int inPipe[2] = {-1, -1};   // parent writes password -> helper stdin
+    int outPipe[2] = {-1, -1};  // helper stdout -> parent reads prompts
+    if (pipe(inPipe) < 0) return false;
+    if (pipe(outPipe) < 0) { close(inPipe[0]); close(inPipe[1]); return false; }
+    const pid_t pid = fork();
+    if (pid < 0) {
+        close(inPipe[0]); close(inPipe[1]); close(outPipe[0]); close(outPipe[1]);
+        return false;
+    }
+    if (pid == 0) {
+        // Child: run the setuid helper with a clean stdio.
+        dup2(inPipe[0], STDIN_FILENO);
+        dup2(outPipe[1], STDOUT_FILENO);
+        dup2(outPipe[1], STDERR_FILENO);
+        close(inPipe[0]); close(inPipe[1]); close(outPipe[0]); close(outPipe[1]);
+        // Close unrelated fds (the Wayland/dbus fds) so the helper doesn't keep them.
+        long maxfd = sysconf(_SC_OPEN_MAX);
+        if (maxfd < 0) maxfd = 1024;
+        for (int fd = 3; fd < maxfd; fd++) close(fd);
+        execl(helper, helper, P.user.c_str(), static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    // Parent
+    close(inPipe[0]);
+    close(outPipe[1]);
+    P.helperPid = pid;
+    P.wfd = inPipe[1];
+    P.fd = outPipe[0];
+    // Non-blocking read end so pkRead behaves like before.
+    const int flags = fcntl(P.fd, F_GETFL, 0);
+    if (flags >= 0) fcntl(P.fd, F_SETFL, flags | O_NONBLOCK);
+
+    // Helper protocol: write the cookie on stdin, then read PAM prompts from stdout.
+    const std::string cookie = P.req.cookie + "\n";
+    const ssize_t wn = write(P.wfd, cookie.data(), cookie.size());
+    if (wn != static_cast<ssize_t>(cookie.size())) {
+        pkStopHelper(P);
+        return false;
+    }
     P.rbuf.clear();
     P.gotAnything = false;
     P.prompting = false;
@@ -26,6 +92,7 @@ void retractPolkitDialog(App& app);
 
 void closePolkitDialog(App& app) {
     PolkitDlg& P = app.pk;
+    pkStopHelper(P);
     if (P.layer) zwlr_layer_surface_v1_destroy(P.layer);
     releaseBlurSurface(P.blur);
     hidpi::detach(P.scale);
@@ -73,7 +140,7 @@ void openPolkitDialog(App& app) {
     popStartQuick(P.anim, 0.16, 0.11);
     P.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, P.scale, P.surface, [&app] { drawPolkit(app); });
-    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-polkit");
+    P.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, P.surface, nullptr, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-polkit");
     zwlr_layer_surface_v1_set_anchor(P.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_size(P.layer, 0, 0);
     zwlr_layer_surface_v1_set_exclusive_zone(P.layer, -1);
@@ -119,7 +186,7 @@ void pkBeginNext(App& app) {
 void pkFinishRequest(App& app, bool ok) {
     PolkitDlg& P = app.pk;
     if (!P.active) { closePolkitDialog(app); return; }
-    if (P.fd >= 0) { close(P.fd); P.fd = -1; }
+    pkStopHelper(P);
     polkitd_finish(P.req.handle, ok ? 1 : 0);
     P.req = PolkitReq{};
     P.active = false;
@@ -128,9 +195,9 @@ void pkFinishRequest(App& app, bool ok) {
 
 void pkSubmit(App& app) {
     PolkitDlg& P = app.pk;
-    if (!P.active || !P.prompting || P.busy || P.fd < 0) return;
+    if (!P.active || !P.prompting || P.busy || P.wfd < 0) return;
     const std::string line = P.text + "\n";
-    if (write(P.fd, line.data(), line.size()) < 0) return;
+    if (write(P.wfd, line.data(), line.size()) < 0) return;
     P.text.clear();
     P.prompting = false;
     P.busy = true;
@@ -181,7 +248,7 @@ void pkRead(App& app) {
             pkHandleLine(app, line);
             if (!P.active || P.fd < 0) return;
         }
-        if (P.fd >= 0) { close(P.fd); P.fd = -1; }
+        pkStopHelper(P);
         if (!P.gotAnything) { P.note = "The password helper stopped."; P.noteErr = true; pkFinishRequest(app, false); }
         else pkHandleLine(app, "FAILURE");
         return;
@@ -237,7 +304,7 @@ void drawPolkit(App& app) {
     if (!P.open() || !P.configured || P.w <= 0 || P.h <= 0) return;
     const int W = P.w, H = P.h;
     hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, P.scale.factor(), "end4pC-polkit")) return;
+    if (!hidpi::begin(hf, W, H, P.scale.factor(), "rei-polkit")) return;
     cairo_surface_t* surface = hf.surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);

@@ -1,5 +1,5 @@
-// Fil3s: drag and drop of files, the way every file manager does it. Included once by window.h, inside the anonymous namespace.
-//   as the source: drag the selected items out of the window (to the other pane, to another Fil3s, to any program that takes files);
+// Files: drag and drop of files, the way every file manager does it. Included once by window.h, inside the anonymous namespace.
+//   as the source: drag the selected items out of the window (to the other pane, to another Files, to any program that takes files);
 //   as the target: drop files from here or from another program on a folder, on a place of the sidebar, or on the folder shown.
 // The files travel as a list of file:// addresses (text/uri-list); plain drops move them, Ctrl copies, Shift moves (the compositor says which).
 #pragma once
@@ -47,7 +47,7 @@ void drawDragIcon() {
     label += "  ·  " + std::string(g.dragAction == kDndCopy ? i18n::tr("Copy") : i18n::tr("Move"));
     const int margin = 14, pillW = static_cast<int>(std::clamp(textWidth(label, 14, true) + 36, 120.0, 380.0)), pillH = 38;
     hidpi::Frame f;
-    if (!hidpi::begin(f, pillW + margin, pillH + margin, 1.0, "end4pC-fil3s-drag")) return;
+    if (!hidpi::begin(f, pillW + margin, pillH + margin, 1.0, "rei-files-drag")) return;
     cairo_t* cr = mkcr(f.surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, 0, 0, 0, 0);

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# end4pC screenshot tool.
+# rei screenshot tool.
 #   screenshot.sh region|screen|window|edit [border-colour #rrggbb]
 # Saves a PNG in <Pictures>/Screenshots, copies it to the clipboard and tells you where it went.
 # region: drag a rectangle (Esc cancels). screen: the monitor with the focus. window: the active window.
@@ -50,6 +50,6 @@ echo "$file"
 # The notification has an Edit button; notify-send waits for the answer (up to 15 minutes: the button also works from
 # the notification panel), so it runs in the background.
 (
-    answer="$(timeout 900 notify-send -a end4pC -i "$file" -A edit=Edit -w "Screenshot saved" "$file" 2>/dev/null || true)"
+    answer="$(timeout 900 notify-send -a rei -i "$file" -A edit=Edit -w "Screenshot saved" "$file" 2>/dev/null || true)"
     [ "$answer" = edit ] && exec swappy -f "$file" -o "$file"
 ) >/dev/null 2>&1 &

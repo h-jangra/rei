@@ -1,4 +1,4 @@
-// The Downloader tab of Play3r, the part that needs no window: what a link may be, the arguments given to yt-dlp, and how the lines it prints are read.
+// The Downloader tab of Player, the part that needs no window: what a link may be, the arguments given to yt-dlp, and how the lines it prints are read.
 // (tests/player/test_download.cpp runs it alone.)
 #pragma once
 #include <algorithm>

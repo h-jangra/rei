@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hyprland options for the end4pC settings page.
+"""Hyprland options for the rei settings page.
 
   hyprconf.py --dump KEY...              print "KEY=VALUE" for each option, as Hyprland has it now
   hyprconf.py --set KEY VALUE ...        save to the overrides file and apply it right away
@@ -11,10 +11,10 @@
   hyprconf.py --monitors                 print one line per screen: name|mode|x|y|scale|transform|disabled|bitdepth|cm|modes
   hyprconf.py --monitor NAME --set FIELD VALUE ...   change a screen (mode, position, scale, transform, bitdepth, cm, disabled)
 
-Before its first change this script keeps a copy of both files in ~/.local/state/end4pC/hypr-baseline.
+Before its first change this script keeps a copy of both files in ~/.local/state/rei/hypr-baseline.
 
 The file is the same one end4-pC writes: ~/.config/hypr/hyprland/shellOverrides/main.lua (animations.lua for presets).
-If it does not exist it is created, and the shell's own hyprland/end4pC.lua loads it when hyprland.lua does not.
+If it does not exist it is created, and the shell's own hyprland/rei.lua loads it when hyprland.lua does not.
 KEY is Hyprland's own "category:option" (e.g. decoration:blur:size).
 """
 import json
@@ -127,7 +127,7 @@ def marker(key):  # Text that identifies the line which sets this key, without i
 
 
 MONITORS = HOME + "/.config/hypr/monitors.lua"
-BASELINE = HOME + "/.local/state/end4pC/hypr-baseline"
+BASELINE = HOME + "/.local/state/rei/hypr-baseline"
 
 
 def snapshot():  # Keep the user's own setup once per file, before anything here changes it
@@ -367,7 +367,7 @@ def idle_timeout(block_lines):
 
 def idle_default_file():
     shell = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    return ("$lock_cmd = pidof end4pC-lock || %s/build/end4pC-lock\n$suspend_cmd = systemctl suspend || loginctl suspend\n\n"
+    return ("$lock_cmd = pidof rei-lock || %s/build/rei-lock\n$suspend_cmd = systemctl suspend || loginctl suspend\n\n"
             "general {\n    lock_cmd = $lock_cmd\n    before_sleep_cmd = loginctl lock-session\n    inhibit_sleep = 3\n}\n\n" % shell)
 
 

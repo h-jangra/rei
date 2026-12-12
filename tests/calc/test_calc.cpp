@@ -1,4 +1,4 @@
-// Tests of the maths of Calculat3 (src/calc/engine.h): the parser, the functions, the programming operations and the way numbers are written.
+// Tests of the maths of Calculator (src/calc/engine.h): the parser, the functions, the programming operations and the way numbers are written.
 #include <cstdio>
 #include <cstdlib>
 

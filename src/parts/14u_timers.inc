@@ -112,7 +112,7 @@ std::string clockText(double secs) {
 
 // The bell of a timer or a reminder: a notification that stays until you answer it (Snooze 5 min or Dismiss, or the cross), and the sound,
 // which repeats for about 20 seconds or until you answer. The notification is the island's when the island is on.
-void alarmStop() { runDetached({"pkill", "-f", "end4pC-alarm-loop"}); }
+void alarmStop() { runDetached({"pkill", "-f", "rei-alarm-loop"}); }
 std::string timersCommand(App& app, const std::string& what, const std::string& arg);
 
 void alarmAction(App& app, const Notif& n, const std::string& key) {
@@ -136,8 +136,8 @@ void timersRing(App& app, const std::string& title, const std::string& body) {
     const std::string snooze = i18n::tr("Snooze 5 min"), dismiss = i18n::tr("Dismiss");
     const NotifyAction actions[2] = {{"snooze", snooze.c_str()}, {"dismiss", dismiss.c_str()}};
     NotifyRequest r{};
-    r.app = "end4pC";
-    r.desktopEntry = "end4pC-alarm";  // (what marks the notification as the alarm of a timer or a reminder)
+    r.app = "rei";
+    r.desktopEntry = "rei-alarm";  // (what marks the notification as the alarm of a timer or a reminder)
     r.icon = "alarm-symbolic";
     r.summary = title.c_str();
     r.body = body.c_str();
@@ -145,7 +145,7 @@ void timersRing(App& app, const std::string& title, const std::string& body) {
     r.actions = actions;
     r.urgency = 2;
     onNotifyRequest(nullptr, &r);
-    runDetached({"bash", "-c", "# end4pC-alarm-loop\nf=/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga; for i in $(seq 1 10); do paplay \"$f\" 2>/dev/null || canberra-gtk-play -i alarm-clock-elapsed 2>/dev/null || pw-play \"$f\" 2>/dev/null; sleep 1; done"});
+    runDetached({"bash", "-c", "# rei-alarm-loop\nf=/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga; for i in $(seq 1 10); do paplay \"$f\" 2>/dev/null || canberra-gtk-play -i alarm-clock-elapsed 2>/dev/null || pw-play \"$f\" 2>/dev/null; sleep 1; done"});
 }
 
 void timersCheck(App& app) {

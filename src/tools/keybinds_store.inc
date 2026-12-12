@@ -26,7 +26,7 @@ const std::vector<KbKind>& kbKinds() {
     static const std::vector<KbKind> k = {
         {"exec", "Run a command", "code", "Command", true, true, {}},
         {"shell", "Shell action", "settings", "Action", true, true,
-         {{"settings", "Settings"}, {"tools", "Tools"}, {"tasks", "Task Manager"}, {"play3r", "Play3r"}, {"fil3s", "Fil3s"}, {"t3xt", "T3xt"}, {"imag3s", "Imag3s"}, {"calculat3", "Calculat3"}, {"view3r", "View3r"}, {"part3d", "Disk Manag3r"}, {"vid3os", "Vid3os"}, {"softwar3", "Softwar3"}, {"overview", "Overview"}, {"launcher toggle", "Launcher"},
+         {{"settings", "Settings"}, {"tools", "Tools"}, {"tasks", "Task Manager"}, {"player", "Player"}, {"files", "Files"}, {"text", "Text"}, {"images", "Images"}, {"calculator", "Calculator"}, {"viewer", "Viewer"}, {"disks", "Disk Manager"}, {"videos", "Videos"}, {"software", "Software"}, {"overview", "Overview"}, {"launcher toggle", "Launcher"},
           {"launcher clipboard", "Clipboard history"}, {"launcher emoji", "Emoji picker"}, {"selector toggle", "Wallpaper"}, {"media toggle", "Media"},
           {"panel toggle", "Notifications"}, {"control toggle", "Control center"}, {"control wifi", "Wi-Fi"}, {"control bt", "Bluetooth"},
           {"clockpanel toggle", "Calendar"}, {"weatherpanel toggle", "Weather"}, {"aipanel toggle", "AI chat"}, {"respanel toggle", "Resources"},
@@ -114,10 +114,10 @@ std::vector<Kb> kbLoad() {
 
 bool kbSave(const std::vector<Kb>& rows) {
     std::string s =
-        "# end4pC keybinds (edited in Tools > Keybinds). One bind per line, fields separated by a tab:\n"
+        "# rei keybinds (edited in Tools > Keybinds). One bind per line, fields separated by a tab:\n"
         "#   category  keys  action  argument  name  flags  repeat\n"
         "# flags: l works when locked, r repeats when held, e on key release, m mouse bind, n keeps the key for the app, h alternate, d disabled\n"
-        "# Delete this file to go back to the binds that ship with end4pC.\n";
+        "# Delete this file to go back to the binds that ship with rei.\n";
     for (const Kb& b : rows)
         s += kbEscape(b.cat) + "\t" + kbEscape(b.keys) + "\t" + kbEscape(b.kind) + "\t" + kbEscape(b.arg) + "\t" + kbEscape(b.desc) + "\t" + b.flags + "\t" + b.rng + "\n";
     const std::string path = kbUserPath(), tmp = path + ".tmp";

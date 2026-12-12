@@ -182,7 +182,7 @@ std::string thumbCachePath(const std::string& src) {
     char name[48];
     std::snprintf(name, sizeof name, "%016zx.png", std::hash<std::string>{}(src + "|" + std::to_string(st.st_mtim.tv_sec) + "." + std::to_string(st.st_mtim.tv_nsec) + "|" + std::to_string(st.st_size)));
     const char* c = std::getenv("XDG_CACHE_HOME");
-    return (c ? std::string(c) : homeDir() + "/.cache") + "/end4pC/thumbs/" + name;
+    return (c ? std::string(c) : homeDir() + "/.cache") + "/rei/thumbs/" + name;
 }
 std::string heroCachePath(const std::string& src) {
     std::string p = thumbCachePath(src);
@@ -432,7 +432,7 @@ void onlinePost(OnlineEvent ev) {
 std::string onlineScript() { return assetsDir() + "/../scripts/wallpaper_online.py"; }
 std::string onlineThumbDir() {
     const char* c = std::getenv("XDG_CACHE_HOME");
-    return (c ? std::string(c) : homeDir() + "/.cache") + "/end4pC/online-thumbs";
+    return (c ? std::string(c) : homeDir() + "/.cache") + "/rei/online-thumbs";
 }
 std::string firstLine(const std::string& t) { return t.substr(0, t.find('\n')); }
 
@@ -835,7 +835,7 @@ void drawSelector(App& app) {
     if (sel.rendering.defer([&app] { drawSelector(app); })) return;
     const int W = kSelW, H = kSelH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&sel.rendering, app.cfg.renderOptimizations, app.shm, W, H, sel.scale.factor(), "end4pC-selector")) return;
+    if (!frame.begin(&sel.rendering, app.cfg.renderOptimizations, app.shm, W, H, sel.scale.factor(), "rei-selector")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
 
     const bool grown = sel.anim.phase != kPopOpen;
@@ -1575,7 +1575,7 @@ void openSelector(App& app, const std::string& connector = {}) {
     if (!sel.wallpaperTarget.empty())
         for (const auto& output : app.outputs)
             if (output->connector == connector) { selectedOutput = output->output; break; }
-    sel.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, sel.surface, selectedOutput, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "end4pC-selector");
+    sel.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, sel.surface, selectedOutput, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-selector");
     zwlr_layer_surface_v1_set_size(sel.layer, kSelW, kSelH);
     zwlr_layer_surface_v1_set_exclusive_zone(sel.layer, -1);
     zwlr_layer_surface_v1_set_keyboard_interactivity(sel.layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
@@ -1654,7 +1654,7 @@ void applyWallpaperDestination(App& app, const std::string& wallpaper, const Wal
 void applyTheme(App& app, const std::string& wallpaper) {
     if (wallpaper.empty()) return;
     // The still picture of the playing video (dark/light switch and the like re-apply app.wallpaper): the palette changes, the video stays.
-    if (wallpaper.find("/end4pC/video-stills/") != std::string::npos) {
+    if (wallpaper.find("/rei/video-stills/") != std::string::npos) {
         changeWallpaper(app, wallpaper);
         runPalette(app, wallpaper, true);
         return;

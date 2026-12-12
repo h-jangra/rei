@@ -11,9 +11,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}"
-STATE="${XDG_DATA_HOME:-$HOME/.local/share}/end4pC-installer"
+STATE="${XDG_DATA_HOME:-$HOME/.local/share}/rei-installer"
 BACKUP="$STATE/backup-$(date +%Y%m%d-%H%M%S)"
-PROJECT="$CONFIG/end4pC"
+PROJECT="$CONFIG/rei"
 MODE="minimal"    # minimal|full
 DO_SERVICES=1
 DO_CONFIG=1
@@ -86,11 +86,16 @@ install_pkgs() {
 info "Installing packages (XBPS)"
 mapfile -t base_pkgs < <(read_list "$ROOT/installer/packages/xbps.txt")
 # minimal desktop extras needed for a usable MangoWC session
-desktop_pkgs=(make mangowc foot xdg-desktop-portal-wlr xdg-desktop-portal-gtk polkit-gnome wl-clipboard grim slurp
+desktop_pkgs=(make mangowc foot xdg-desktop-portal-wlr xdg-desktop-portal-gtk polkit wl-clipboard grim slurp
   pipewire wireplumber alsa-pipewire libspa-bluetooth NetworkManager dbus elogind greetd seatd
   font-hack-ttf noto-fonts-ttf noto-fonts-emoji dejavu-fonts-ttf)
 # remove duplicates/missing handled by install_pkgs
 all_pkgs=("${base_pkgs[@]}" "${desktop_pkgs[@]}")
+# optional app build deps (needed to build player/videos/viewer etc.)
+if [ -f "$ROOT/installer/packages/apps-build.xbps.txt" ]; then
+  mapfile -t build_pkgs < <(read_list "$ROOT/installer/packages/apps-build.xbps.txt" | awk -F'|' '{print $2}' | sed 's/[[:space:]]*$//')
+  all_pkgs+=("${build_pkgs[@]}")
+fi
 if [ "$MODE" = "full" ]; then
   mapfile -t full_pkgs < <(read_list "$ROOT/installer/packages/apps.xbps.txt" | awk -F'|' '{print $1}' | sed 's/[[:space:]]*$//')
   all_pkgs+=("${full_pkgs[@]}")
@@ -124,23 +129,83 @@ else
   info "Skipping service setup (--no-services)"
 fi
 
+# --- PAM config for lock screen (no pam_securetty; required for Wayland locker) ---
+install_pam() {
+  local src="$ROOT/installer/pam/rei-lock" dst="/etc/pam.d/rei-lock"
+  if [ -f "$src" ]; then
+    local needs=0
+    if [ ! -f "$dst" ]; then needs=1
+    elif grep -q 'pam_securetty' "$dst"; then needs=1  # broken for Wayland locker
+    elif ! grep -q '^auth' "$dst"; then needs=1
+    fi
+    if [ "$needs" = 1 ]; then
+      if [ -f "$dst" ]; then
+        local bak="$BACKUP$(dirname "$dst")"
+        if [ "$DRY" = 1 ]; then printf '[dry-run] backup %s -> %s/%s
+' "$dst" "$bak" "$(basename "$dst")"
+        else mkdir -p "$bak"; if [ -n "$SUDO" ]; then run $SUDO cp -a "$dst" "$bak/"; else run cp -a "$dst" "$bak/"; fi; fi
+      fi
+      if [ "$DRY" = 1 ]; then printf '[dry-run] install %s -> %s
+' "$src" "$dst"
+      elif [ -n "$SUDO" ]; then run $SUDO install -Dm644 "$src" "$dst"; else run install -Dm644 "$src" "$dst"; fi
+      info "installed PAM config: $dst"
+    else
+      info "PAM config exists: $dst"
+    fi
+  fi
+  # polkit helper needs /etc/pam.d/polkit-1 (Void ships it in /usr/lib/pam.d)
+  if [ ! -f /etc/pam.d/polkit-1 ] && [ -f /usr/lib/pam.d/polkit-1 ]; then
+    if [ "$DRY" = 1 ]; then printf '[dry-run] install /usr/lib/pam.d/polkit-1 -> /etc/pam.d/polkit-1
+'
+    elif [ -n "$SUDO" ]; then run $SUDO install -Dm644 /usr/lib/pam.d/polkit-1 /etc/pam.d/polkit-1
+    else run install -Dm644 /usr/lib/pam.d/polkit-1 /etc/pam.d/polkit-1; fi
+    info "installed PAM config: /etc/pam.d/polkit-1"
+  fi
+}
+install_pam
+
+# --- polkit agent: REI has a built-in agent; do not autostart a second one ---
+install_polkit_autostart() {
+  local dir="$CONFIG/autostart"
+  local f="$dir/polkit-gnome-authentication-agent-1.desktop"
+  # Remove the autostart we previously created for REI sessions; it conflicts with
+  # REI's built-in polkit agent (only one agent can register per session).
+  if [ -f "$f" ] && grep -q 'polkit-gnome-authentication-agent-1' "$f"; then
+    if grep -q 'OnlyShowIn=mango;sway;niri;Hyprland' "$f" || grep -q 'rei' "$f"; then
+      if [ "$DRY" = 1 ]; then printf '[dry-run] disable conflicting polkit autostart: %s
+' "$f"
+      else mv "$f" "$f.rei-disabled"; info "disabled conflicting polkit autostart: $f (REI has a built-in agent)"; fi
+    else
+      info "polkit autostart left untouched (not REI-owned): $f"
+    fi
+  fi
+  # Also disable common system/user agent autostarts only inside the REI session by
+  # not creating any replacement. REI starts its own agent from the shell binary.
+}
+install_polkit_autostart
+
 # --- PipeWire config (system-wide, per Void docs) ---
 setup_pipewire() {
-  local conf=/etc/pipewire/pipewire.conf.d
+  local conf=/etc/pipewire/pipewire.conf.d alsa=/etc/alsa/conf.d
   if [ "$DRY" = 1 ]; then
     printf '[dry-run] mkdir -p %s && ln -s wireplumber/pipewire-pulse examples\n' "$conf"
+    printf '[dry-run] mkdir -p %s && ln -s alsa-pipewire confs\n' "$alsa"
     return 0
   fi
   if [ -n "$SUDO" ]; then
-    run $SUDO mkdir -p "$conf"
-    [ -e "$conf/10-wireplumber.conf" ] || run $SUDO ln -s /usr/share/examples/wireplumber/10-wireplumber.conf "$conf/10-wireplumber.conf"
-    [ -e "$conf/20-pipewire-pulse.conf" ] || run $SUDO ln -s /usr/share/examples/pipewire/20-pipewire-pulse.conf "$conf/20-pipewire-pulse.conf"
+    run $SUDO mkdir -p "$conf" "$alsa"
+    [ -e "$conf/10-wireplumber.conf" ] || [ ! -f /usr/share/examples/wireplumber/10-wireplumber.conf ] || run $SUDO ln -s /usr/share/examples/wireplumber/10-wireplumber.conf "$conf/10-wireplumber.conf"
+    [ -e "$conf/20-pipewire-pulse.conf" ] || [ ! -f /usr/share/examples/pipewire/20-pipewire-pulse.conf ] || run $SUDO ln -s /usr/share/examples/pipewire/20-pipewire-pulse.conf "$conf/20-pipewire-pulse.conf"
+    [ -e "$alsa/50-pipewire.conf" ] || [ ! -f /usr/share/alsa/alsa.conf.d/50-pipewire.conf ] || run $SUDO ln -s /usr/share/alsa/alsa.conf.d/50-pipewire.conf "$alsa/50-pipewire.conf"
+    [ -e "$alsa/99-pipewire-default.conf" ] || [ ! -f /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf ] || run $SUDO ln -s /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf "$alsa/99-pipewire-default.conf"
   else
-    run mkdir -p "$conf"
-    [ -e "$conf/10-wireplumber.conf" ] || run ln -s /usr/share/examples/wireplumber/10-wireplumber.conf "$conf/10-wireplumber.conf"
-    [ -e "$conf/20-pipewire-pulse.conf" ] || run ln -s /usr/share/examples/pipewire/20-pipewire-pulse.conf "$conf/20-pipewire-pulse.conf"
+    run mkdir -p "$conf" "$alsa"
+    [ -e "$conf/10-wireplumber.conf" ] || [ ! -f /usr/share/examples/wireplumber/10-wireplumber.conf ] || run ln -s /usr/share/examples/wireplumber/10-wireplumber.conf "$conf/10-wireplumber.conf"
+    [ -e "$conf/20-pipewire-pulse.conf" ] || [ ! -f /usr/share/examples/pipewire/20-pipewire-pulse.conf ] || run ln -s /usr/share/examples/pipewire/20-pipewire-pulse.conf "$conf/20-pipewire-pulse.conf"
+    [ -e "$alsa/50-pipewire.conf" ] || [ ! -f /usr/share/alsa/alsa.conf.d/50-pipewire.conf ] || run ln -s /usr/share/alsa/alsa.conf.d/50-pipewire.conf "$alsa/50-pipewire.conf"
+    [ -e "$alsa/99-pipewire-default.conf" ] || [ ! -f /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf ] || run ln -s /usr/share/alsa/alsa.conf.d/99-pipewire-default.conf "$alsa/99-pipewire-default.conf"
   fi
-  info "PipeWire/WirePlumber/Pulse config linked in $conf"
+  info "PipeWire/WirePlumber/Pulse config linked in $conf (ALSA: $alsa)"
 }
 setup_pipewire
 
@@ -151,8 +216,7 @@ if [ "$DRY" = 1 ]; then
   printf '[dry-run] meson setup build --prefix=/usr/local -Dbuildtype=release -Db_lto=true -Dapps=\n'
   printf '[dry-run] ninja -C build && sudo meson install -C build\n'
 else
-  APPS_OPT="-Dapps="
-  [ "$MODE" = "full" ] && APPS_OPT="-Dapps=play3r,fil3s,t3xt,imag3s,calculat3,view3r,vid3os,softwar3,part3d"
+  APPS_OPT="-Dapps=player,files,text,images,calculator,viewer,videos,software,disks"
   if [ -d build/meson-private ]; then
     meson setup --reconfigure build --prefix=/usr/local -Dbuildtype=release -Db_lto=true $APPS_OPT >/dev/null
   else
@@ -174,13 +238,74 @@ copy_if_missing() {
   info "installed config: $dst"
 }
 
+fix_mango_polkit() {
+  # Idempotent repair: old configs started polkit-gnome, which conflicts with
+  # REI's built-in polkit agent (only one agent can register per session).
+  local f
+  for f in "$CONFIG/mango/config.conf" "$CONFIG/mango/rei.conf"; do
+    [ -f "$f" ] || continue
+    grep -q "polkit-gnome-authentication-agent-1" "$f" || continue
+    if [ "$DRY" = 1 ]; then printf '[dry-run] remove conflicting polkit-gnome autostart in %s\n' "$f"; continue; fi
+    if python3 - "$f" <<'PY2'
+import sys
+p = sys.argv[1]; s = open(p).read()
+old = "exec_once=sh -c 'pgrep -af polkit-.*authentication-agent-1 >/dev/null || exec /usr/libexec/polkit-gnome-authentication-agent-1'\n"
+if old not in s:
+    raise SystemExit(1)
+open(p, 'w').write(s.replace(old, "# Polkit agent is built into the rei shell (do not start a second agent).\n"))
+PY2
+    then info "removed conflicting polkit-gnome autostart from $f"; fi
+  done
+}
+
+fix_mango_audio() {
+  # Idempotent repair: old configs started only pipewire (no session manager / pulse compat).
+  local f
+  for f in "$CONFIG/mango/config.conf" "$CONFIG/mango/rei.conf"; do
+    [ -f "$f" ] || continue
+    grep -q "pgrep -x pipewire" "$f" || continue
+    grep -q "wireplumber" "$f" && continue
+    if [ "$DRY" = 1 ]; then printf '[dry-run] patch audio autostart in %s\n' "$f"; continue; fi
+    if python3 - "$f" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+old = "exec_once=sh -c 'pgrep -x pipewire >/dev/null || pipewire'"
+new = ("exec_once=sh -c 'pgrep -x pipewire >/dev/null || pipewire &'\n"
+       "exec_once=sh -c 'pgrep -x wireplumber >/dev/null || wireplumber &'\n"
+       "exec_once=sh -c 'pgrep -x pipewire-pulse >/dev/null || pipewire-pulse &'")
+if old not in s:
+    raise SystemExit(1)
+open(p, 'w').write(s.replace(old, new))
+PY
+    then info "fixed audio autostart in $f"; fi
+  done
+  f="$CONFIG/mango/config.toml"
+  if [ -f "$f" ] && ! grep -q "wireplumber" "$f"; then
+    if [ "$DRY" = 1 ]; then printf '[dry-run] patch audio autostart in %s\n' "$f"; else
+      if python3 - "$f" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+old = 'exec_once = ['
+ins = old + '''
+  "sh -c 'pgrep -x pipewire >/dev/null || pipewire &'",
+  "sh -c 'pgrep -x wireplumber >/dev/null || wireplumber &'",
+  "sh -c 'pgrep -x pipewire-pulse >/dev/null || pipewire-pulse &'",'''
+if old not in s:
+    raise SystemExit(1)
+open(p, 'w').write(s.replace(old, ins, 1))
+PY
+      then info "fixed audio autostart in $f"; fi
+    fi
+  fi
+}
+
 if [ "$DO_CONFIG" = 1 ]; then
   info "Setting up minimal desktop config"
-  mkdir -p "$CONFIG" "$STATE" "$HOME/.local/state/end4pC/generated" "$HOME/.local/share/end4pC"
-  # end4pC config
-  if [ ! -f "$HOME/.local/share/end4pC/config.json" ] && [ ! -f "$PROJECT/assets/default-config.json" ]; then :; fi
-  if [ ! -f "$HOME/.local/share/end4pC/config.json" ] && [ -f "$ROOT/assets/default-config.json" ]; then
-    copy_if_missing "$ROOT/assets/default-config.json" "$HOME/.local/share/end4pC/config.json"
+  mkdir -p "$CONFIG" "$STATE" "$HOME/.local/state/rei/generated" "$HOME/.local/share/rei"
+  # rei config
+  if [ ! -f "$HOME/.local/share/rei/config.json" ] && [ ! -f "$PROJECT/assets/default-config.json" ]; then :; fi
+  if [ ! -f "$HOME/.local/share/rei/config.json" ] && [ -f "$ROOT/assets/default-config.json" ]; then
+    copy_if_missing "$ROOT/assets/default-config.json" "$HOME/.local/share/rei/config.json"
   fi
   # MangoWC session config
   if [ -d "$ROOT/installer/templates/mango" ]; then
@@ -195,22 +320,24 @@ if [ "$DO_CONFIG" = 1 ]; then
       info "mango config exists, kept"
     fi
   fi
+  fix_mango_audio
+  fix_mango_polkit
   # wayland session entry for display managers
   if [ -d /usr/share/wayland-sessions ] || [ "$DRY" = 1 ]; then
     session_tmp="$(mktemp)"
     cat > "$session_tmp" <<SESSION
 [Desktop Entry]
-Name=end4pC (MangoWC)
-Comment=Minimal MangoWC session with end4pC shell
+Name=rei (MangoWC)
+Comment=Minimal MangoWC session with rei shell
 Exec=mango
 Type=Application
 DesktopNames=mango
 SESSION
-    if [ "$DRY" = 1 ]; then printf '[dry-run] install /usr/share/wayland-sessions/end4pc-mango.desktop\n'
+    if [ "$DRY" = 1 ]; then printf '[dry-run] install /usr/share/wayland-sessions/rei-mango.desktop\n'
     else
-      if [ -n "$SUDO" ]; then run $SUDO mkdir -p /usr/share/wayland-sessions; run $SUDO cp "$session_tmp" /usr/share/wayland-sessions/end4pc-mango.desktop
-      else run mkdir -p /usr/share/wayland-sessions; run cp "$session_tmp" /usr/share/wayland-sessions/end4pc-mango.desktop; fi
-      info "installed session: /usr/share/wayland-sessions/end4pc-mango.desktop"
+      if [ -n "$SUDO" ]; then run $SUDO mkdir -p /usr/share/wayland-sessions; run $SUDO cp "$session_tmp" /usr/share/wayland-sessions/rei-mango.desktop
+      else run mkdir -p /usr/share/wayland-sessions; run cp "$session_tmp" /usr/share/wayland-sessions/rei-mango.desktop; fi
+      info "installed session: /usr/share/wayland-sessions/rei-mango.desktop"
     fi
     rm -f "$session_tmp"
   fi
@@ -220,7 +347,7 @@ fi
 
 info "Done."
 echo "Next steps:"
-echo "  - log out and select 'end4pC (MangoWC)' in your display manager, or run: mango"
+echo "  - log out and select 'rei (MangoWC)' in your display manager, or run: mango"
 echo "  - if services were enabled, a reboot may be needed for dbus/elogind/NetworkManager"
 echo "  - optional greetd login screen: installer/greetd/install-system.sh"
-echo "  - update later: end4pC update"
+echo "  - update later: rei update"

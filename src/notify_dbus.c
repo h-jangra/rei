@@ -18,7 +18,7 @@ static int on_get_capabilities(sd_bus_message* m, void* userdata, sd_bus_error* 
 static int on_get_server_information(sd_bus_message* m, void* userdata, sd_bus_error* err) {
     (void)userdata;
     (void)err;
-    return sd_bus_reply_method_return(m, "ssss", "end4pC", "end4pC", "1.0", "1.2");
+    return sd_bus_reply_method_return(m, "ssss", "rei", "rei", "1.0", "1.2");
 }
 
 static int on_close_notification(sd_bus_message* m, void* userdata, sd_bus_error* err) {

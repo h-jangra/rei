@@ -50,19 +50,19 @@ int main() {
     assert(mg.find("numlock_on = 1") != std::string::npos);
     assert(buildMangoConfig("us\";evil", "", false, false).find("evil") == std::string::npos);
     assert(buildMangoConfig("us", "", false, true).find("xkb") == std::string::npos);
-    const std::string sw = buildSwayConfig("us,de", "grp:alt_shift_toggle", true, false, "/usr/local/bin/end4pC-greet");
+    const std::string sw = buildSwayConfig("us,de", "grp:alt_shift_toggle", true, false, "/usr/local/bin/rei-greet");
     assert(sw.find("xkb_layout \"us,de\"") != std::string::npos);
-    assert(sw.find("exec \"/usr/local/bin/end4pC-greet\"") != std::string::npos);
-    const std::string ni = buildNiriConfig("us,ru", "grp:alt_shift_toggle", true, false, "/usr/local/bin/end4pC-greet");
+    assert(sw.find("exec \"/usr/local/bin/rei-greet\"") != std::string::npos);
+    const std::string ni = buildNiriConfig("us,ru", "grp:alt_shift_toggle", true, false, "/usr/local/bin/rei-greet");
     assert(ni.find("layout \"us,ru\"") != std::string::npos);
     assert(ni.find("numlock") != std::string::npos);
-    assert(ni.find("spawn-at-startup \"/usr/local/bin/end4pC-greet\"") != std::string::npos);
+    assert(ni.find("spawn-at-startup \"/usr/local/bin/rei-greet\"") != std::string::npos);
     assert(buildNiriConfig("us\";evil", "", false, false, "/g").find("evil") == std::string::npos);
     assert(buildNiriConfig("us", "", false, true, "/g").find("xkb") == std::string::npos);
-    const std::string hy = buildHyprlandConfig("us,ru", "grp:alt_shift_toggle", true, false, "/usr/local/bin/end4pC-greet");
+    const std::string hy = buildHyprlandConfig("us,ru", "grp:alt_shift_toggle", true, false, "/usr/local/bin/rei-greet");
     assert(hy.find("kb_layout = \"us,ru\"") != std::string::npos);
     assert(hy.find("numlock_by_default = true") != std::string::npos);
-    assert(hy.find("hl.exec_cmd(\"/usr/local/bin/end4pC-greet\")") != std::string::npos);
+    assert(hy.find("hl.exec_cmd(\"/usr/local/bin/rei-greet\")") != std::string::npos);
     assert(buildHyprlandConfig("us\";evil", "", false, false, "/g").find("evil") == std::string::npos);
     assert(buildHyprlandConfig("us", "", false, true, "/g").find("kb_layout") == std::string::npos);
 

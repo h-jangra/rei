@@ -1,4 +1,4 @@
-// Softwar3: the pieces that need no window (so they can be tested alone): what the package tools print turned into lists of packages, a small JSON
+// Software: the pieces that need no window (so they can be tested alone): what the package tools print turned into lists of packages, a small JSON
 // reader for the AUR, how well a package matches what was typed, and the checks on names before they are given to a program.
 #pragma once
 #include <algorithm>

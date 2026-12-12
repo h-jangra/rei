@@ -655,7 +655,7 @@ void runDetachedArgs(std::vector<const char*> argv) {
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     if (const char* home = std::getenv("HOME"); home && *home)
-        posix_spawn_file_actions_addchdir_np(&actions, home);  // programs the user starts open in the home folder, not in the shell's own (~/.config/end4pC)
+        posix_spawn_file_actions_addchdir_np(&actions, home);  // programs the user starts open in the home folder, not in the shell's own (~/.config/rei)
     pid_t pid = 0;
     posix_spawnp(&pid, argv[0], &actions, &attr, const_cast<char* const*>(argv.data()), environ);
     posix_spawnattr_destroy(&attr);
@@ -769,7 +769,7 @@ std::string percentDecode(const std::string& in) {
 
 std::string artCachePath(const std::string& url) {
     const char* c = std::getenv("XDG_CACHE_HOME");
-    const std::string dir = (c ? std::string(c) : homeDir() + "/.cache") + "/end4pC/art";
+    const std::string dir = (c ? std::string(c) : homeDir() + "/.cache") + "/rei/art";
     char name[32];
     std::snprintf(name, sizeof name, "%016zx", std::hash<std::string>{}(url));
     return dir + "/" + name;

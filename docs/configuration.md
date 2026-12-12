@@ -1,8 +1,8 @@
-[← end4pC docs](README.md)
+[← rei docs](README.md)
 
 # Configuration
 
-Your settings live in `~/.local/share/end4pC/` (or `$XDG_DATA_HOME/end4pC/`), **not** in the project folder:
+Your settings live in `~/.local/share/rei/` (or `$XDG_DATA_HOME/rei/`), **not** in the project folder:
 
 | Path | Holds |
 |---|---|
@@ -11,15 +11,15 @@ Your settings live in `~/.local/share/end4pC/` (or `$XDG_DATA_HOME/end4pC/`), **
 | `actions/` | Your own launcher actions |
 | `i18n/<lang>.json` | Your own translation fixes |
 
-The folder is created the first time the shell runs. Older versions kept it inside the project or in `~/.config/end4pC-user`: it is copied over once and nothing is deleted.
+The folder is created the first time the shell runs. Older versions kept it inside the project or in `~/.config/rei-user`: it is copied over once and nothing is deleted.
 
 You normally change it from Settings, but `set` does the same from a terminal:
 
 ```bash
-end4pC "set barPosition top"
-end4pC "set barStyle split"
-end4pC "set fakeRounding 1"
-end4pC config
+rei "set barPosition top"
+rei "set barStyle split"
+rei "set fakeRounding 1"
+rei config
 ```
 
 Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop). The Hyprland page of Settings writes to `~/.config/hypr/hyprland/shellOverrides/`, and the monitor and idle options to `~/.config/hypr/monitors.lua` and `hypridle.conf`.

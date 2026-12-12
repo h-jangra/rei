@@ -971,7 +971,7 @@ void refreshBarShadow(Bar& bar) {
     bar.shSig = sig;
     const int w = static_cast<int>(bar.shW), h = static_cast<int>(bar.shH);
     hidpi::Frame frame;
-    if (!hidpi::begin(frame, w, h, bar.shScale.factor(), "end4pC-bar-shadow")) return;
+    if (!hidpi::begin(frame, w, h, bar.shScale.factor(), "rei-bar-shadow")) return;
     cairo_t* cr = cairo_create(frame.surface);
     if (sideBar(app)) {
         cairo_matrix_t m;
@@ -1849,7 +1849,7 @@ void drawSide(Bar& bar) {
     if (!app.avatarTried) loadAvatar(app);
     const int W = kSideBarW + static_cast<int>(bar.extra), H = static_cast<int>(bar.width);
     hidpi::PopupBuffer frameBuf;
-    if (!frameBuf.begin(&bar.rendering, app.cfg.renderOptimizations, app.shm, W, H, bar.scale.factor(), "end4pC-buffer")) { std::perror("shm"); std::exit(1); }
+    if (!frameBuf.begin(&bar.rendering, app.cfg.renderOptimizations, app.shm, W, H, bar.scale.factor(), "rei-buffer")) { std::perror("shm"); std::exit(1); }
     hidpi::Frame& frame = frameBuf.pixels();
     cairo_t* cr = mkcr(frame.surface);
 
@@ -2785,7 +2785,7 @@ void draw(Bar& bar) {
 
     const int totalH = static_cast<int>(bar.height + bar.extra);
     hidpi::PopupBuffer frameBuf;
-    if (!frameBuf.begin(&bar.rendering, app.cfg.renderOptimizations, app.shm, static_cast<int>(bar.width), totalH, bar.scale.factor(), "end4pC-buffer")) {
+    if (!frameBuf.begin(&bar.rendering, app.cfg.renderOptimizations, app.shm, static_cast<int>(bar.width), totalH, bar.scale.factor(), "rei-buffer")) {
         std::perror("shm");
         std::exit(1);
     }

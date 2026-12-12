@@ -1,5 +1,5 @@
-// What Fil3s knows about folders: the listing (read in a thread, so a big or slow folder never freezes the window), the kind of every file,
-// the thumbnails (decoded in worker threads), the trash and the file operations. Included once by fil3s.cpp, inside its anonymous namespace.
+// What Files knows about folders: the listing (read in a thread, so a big or slow folder never freezes the window), the kind of every file,
+// the thumbnails (decoded in worker threads), the trash and the file operations. Included once by files.cpp, inside its anonymous namespace.
 #pragma once
 
 namespace fs = std::filesystem;
@@ -90,8 +90,8 @@ std::string formatDate(time_t t) {
 
 // ---- preferences -----------------------------------------------------------------------------------------------------------------------
 // The favorite folders (one path per line) and whether they are listed first.
-std::string favoritesFile() { return dataDir() + "/fil3s-favorites.txt"; }
-std::string favoritesFirstFile() { return dataDir() + "/fil3s-favorites-first"; }
+std::string favoritesFile() { return dataDir() + "/files-favorites.txt"; }
+std::string favoritesFirstFile() { return dataDir() + "/files-favorites-first"; }
 std::set<std::string> loadFavorites() {
     std::set<std::string> out;
     std::ifstream f(favoritesFile());
@@ -125,7 +125,7 @@ bool rememberFavoritesFirst(bool on) {
     return static_cast<bool>(f);
 }
 
-std::string hiddenPreferenceFile() { return dataDir() + "/fil3s-show-hidden"; }
+std::string hiddenPreferenceFile() { return dataDir() + "/files-show-hidden"; }
 
 bool rememberHidden(bool show) {
     std::error_code ec;
@@ -161,8 +161,8 @@ Place makePlace(const std::string& path) {
     const std::string name = fs::path(path).filename().string();
     return {name.empty() ? path : name, path, "folder", -1, folderIcon};
 }
-std::string lastDirFile() { return dataDir() + "/fil3s-lastdir.txt"; }
-std::string placesFile() { return dataDir() + "/fil3s-places.txt"; }
+std::string lastDirFile() { return dataDir() + "/files-lastdir.txt"; }
+std::string placesFile() { return dataDir() + "/files-places.txt"; }
 std::vector<std::string> defaultPlacePaths() {
     std::vector<std::string> out;
     const std::string home = homeDir();
@@ -313,7 +313,7 @@ bool editDirectoryFile(const std::string& folder, const auto& edit) {
         G_FILE_CREATE_NONE, nullptr, nullptr, nullptr);
 
     // Publish a complete new file without replacing one that another file manager just created.
-    std::string temp = (fs::path(folder) / ".fil3s-directory-XXXXXX").string();
+    std::string temp = (fs::path(folder) / ".files-directory-XXXXXX").string();
     const int fd = g_mkstemp(temp.data());
     if (fd < 0) return false;
     gsize written = 0;
@@ -675,7 +675,7 @@ cairo_surface_t* surfaceFromPixbuf(GdkPixbuf* pb) {
 }
 
 // The thumbnail cache of the desktop (freedesktop.org thumbnail spec): ~/.cache/thumbnails/large/<md5 of the file:// uri>.png, with the modification
-// time of the picture inside the PNG. Fil3s reads what other file managers made and writes what they can read, so a folder seen once is instant
+// time of the picture inside the PNG. Files reads what other file managers made and writes what they can read, so a folder seen once is instant
 // the next time (and in the next session).
 struct ThumbKey { std::string uri, name; };
 ThumbKey thumbKey(const std::string& path) {
@@ -713,7 +713,7 @@ void writeCachedThumb(GdkPixbuf* pb, const ThumbKey& key, time_t mtime, const st
     chmod(dir.c_str(), 0700);
     const std::string tmp = dir + "/." + key.name + "." + std::to_string(getpid()) + ".tmp", target = dir + "/" + key.name;
     const std::string mt = std::to_string(static_cast<long long>(mtime));
-    if (gdk_pixbuf_save(pb, tmp.c_str(), "png", nullptr, "tEXt::Thumb::URI", key.uri.c_str(), "tEXt::Thumb::MTime", mt.c_str(), "tEXt::Software", "end4pC Fil3s", nullptr)) {
+    if (gdk_pixbuf_save(pb, tmp.c_str(), "png", nullptr, "tEXt::Thumb::URI", key.uri.c_str(), "tEXt::Thumb::MTime", mt.c_str(), "tEXt::Software", "rei Files", nullptr)) {
         chmod(tmp.c_str(), 0600);
         if (rename(tmp.c_str(), target.c_str()) != 0) unlink(tmp.c_str());
     } else unlink(tmp.c_str());
@@ -1063,7 +1063,7 @@ struct Worker {
 
     bool copyText(const std::string& text) {
         // Use stdin so even a large selection is independent of the OS argument length limit.
-        const int fd = memfd_create("fil3s-clipboard", MFD_CLOEXEC);
+        const int fd = memfd_create("files-clipboard", MFD_CLOEXEC);
         if (fd < 0) return false;
         size_t done = 0;
         while (done < text.size()) {
