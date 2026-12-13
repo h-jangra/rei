@@ -8,6 +8,24 @@ info() { printf '[..] %s\n' "$*"; }
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
+RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
+running() { pgrep -f "$1" >/dev/null 2>&1; }
+asroot() {
+  if [ "$(id -u)" -eq 0 ]; then "$@"
+  elif have pkexec; then pkexec "$@"
+  elif have sudo; then sudo "$@"
+  else warn "pkexec/sudo not found; run as root: $*"; return 1
+  fi
+}
+ensure_pkg() {
+  local p missing=()
+  have xbps-query || { warn "xbps-query not found; install by hand: $*"; return 0; }
+  for p in "$@"; do xbps-query "$p" >/dev/null 2>&1 || missing+=("$p"); done
+  [ "${#missing[@]}" -eq 0 ] && return 0
+  fix "installing ${missing[*]}"
+  asroot xbps-install -S -y "${missing[@]}"
+}
+
 TIMEOUT=""
 if have timeout; then TIMEOUT="timeout 2s"
 elif have gtimeout; then TIMEOUT="gtimeout 2s"
@@ -23,55 +41,79 @@ echo "========================="
 # 1) PipeWire / WirePlumber / wpctl
 echo
 echo "Audio (pipewire/wireplumber/wpctl)"
+ensure_pkg pipewire wireplumber
+need_restart=0
 if ! have wpctl; then
   warn "wpctl not found (install wireplumber)."
+  need_restart=1
+elif out=$(run_timeout wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) && [ -n "$out" ]; then
+  ok "wpctl responds: $out"
 else
+  warn "wpctl is not responding (hung or pipewire session broken)."
+  need_restart=1
+fi
+for p in pipewire wireplumber; do
+  pgrep -u "$(id -u)" -x "$p" >/dev/null 2>&1 || { warn "$p is not running"; need_restart=1; }
+done
+if [ "$need_restart" = 0 ]; then
+  ok "pipewire, wireplumber and pipewire-pulse are running"
+else
+  fix "restarting pipewire/wireplumber/pipewire-pulse..."
+  # Kill hung clients first so they don't hold bad state.
+  pkill -u "$(id -u)" -x wpctl 2>/dev/null || true
+  pkill -u "$(id -u)" -x pipewire-pulse 2>/dev/null || true
+  pkill -u "$(id -u)" -x wireplumber 2>/dev/null || true
+  pkill -u "$(id -u)" -x pipewire 2>/dev/null || true
+  sleep 0.5
+  rm -f "$RUNTIME/pipewire-0" "$RUNTIME/pipewire-0.lock" "$RUNTIME/pipewire-0-manager" "$RUNTIME/pulse/native" "$RUNTIME/pulse/pid" 2>/dev/null || true
+  # Restart in dependency order. Runs as user session daemons (Void/runit typical setup).
+  if have pipewire; then pipewire >/dev/null 2>&1 & disown 2>/dev/null || true; fi
+  for _ in 1 2 3 4 5; do [ -S "$RUNTIME/pipewire-0" ] && break; sleep 0.2; done
+  if have wireplumber && ! pgrep -u "$(id -u)" -x wireplumber >/dev/null 2>&1; then wireplumber >/dev/null 2>&1 & disown 2>/dev/null || true; fi
+  if have pipewire-pulse && ! pgrep -u "$(id -u)" -x pipewire-pulse >/dev/null 2>&1; then pipewire-pulse >/dev/null 2>&1 & disown 2>/dev/null || true; fi
+  sleep 1
   if out=$(run_timeout wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null); then
-    if [ -n "$out" ]; then
-      ok "wpctl responds: $out"
-    else
-      warn "wpctl returned empty output."
-    fi
+    ok "wpctl now responds: $out"
   else
-    warn "wpctl is not responding (hung or pipewire session broken)."
-    if have pipewire || have wireplumber || have pipewire-pulse; then
-      fix "restarting pipewire/wireplumber/pipewire-pulse..."
-      # Kill hung clients first so they don't hold bad state.
-      pkill -u "$(id -u)" -x wpctl 2>/dev/null || true
-      pkill -u "$(id -u)" -x pipewire-pulse 2>/dev/null || true
-      pkill -u "$(id -u)" -x wireplumber 2>/dev/null || true
-      pkill -u "$(id -u)" -x pipewire 2>/dev/null || true
-      sleep 0.5
-      rm -f "$RUNTIME/pipewire-0" "$RUNTIME/pipewire-0.lock" "$RUNTIME/pipewire-0-manager" "$RUNTIME/pulse/native" "$RUNTIME/pulse/pid" 2>/dev/null || true
-      # Restart in dependency order. Runs as user session daemons (Void/runit typical setup).
-      if have pipewire; then pipewire >/dev/null 2>&1 & disown 2>/dev/null || true; fi
-      for _ in 1 2 3 4 5; do [ -S "$RUNTIME/pipewire-0" ] && break; sleep 0.2; done
-      if have wireplumber && ! pgrep -u "$(id -u)" -x wireplumber >/dev/null 2>&1; then wireplumber >/dev/null 2>&1 & disown 2>/dev/null || true; fi
-      if have pipewire-pulse && ! pgrep -u "$(id -u)" -x pipewire-pulse >/dev/null 2>&1; then pipewire-pulse >/dev/null 2>&1 & disown 2>/dev/null || true; fi
-      sleep 1
-      if out=$(run_timeout wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null); then
-        ok "wpctl now responds: $out"
-      else
-        warn "wpctl still not responding. Check that your user PipeWire session is set up (Void: run pipewire, wireplumber, pipewire-pulse in your session/autostart)."
-      fi
-    else
-      warn "pipewire/wireplumber not installed."
-    fi
+    warn "wpctl still not responding. Check that your user PipeWire session is set up (Void: run pipewire, wireplumber, pipewire-pulse in your session/autostart)."
   fi
 fi
 
-for p in pipewire wireplumber pipewire-pulse; do
-  if pgrep -u "$(id -u)" -x "$p" >/dev/null 2>&1 || pgrep -u "$(id -u)" -af "$p" >/dev/null 2>&1; then
-    ok "$p is running"
-  else
-    warn "$p is not running"
+# 2) system services (runit): install the package when missing, enable and restart
+svc_fix() {  # svc_fix <label> <service> <package> <process pattern>
+  local label=$1 name=$2 pkg=$3 pat=$4
+  local dir="/etc/sv/$name" link="/var/service/$name"
+  echo
+  echo "$label ($name)"
+  ensure_pkg "$pkg"
+  if [ ! -d "$dir" ]; then
+    warn "$name: no service in /etc/sv (is $pkg installed?)"
+    return
   fi
-done
+  if [ -e "$link" ]; then
+    ok "$name: enabled"
+  else
+    fix "$name: enabling"
+    asroot ln -sf "$dir" "$link"
+  fi
+  if running "$pat"; then
+    ok "$name: running"
+    return
+  fi
+  fix "$name: restarting"
+  asroot sv restart "$link" >/dev/null 2>&1 || asroot sv up "$link" >/dev/null 2>&1
+  sleep 1
+  if running "$pat"; then ok "$name: running now"; else warn "$name: still not running (as root: sv status $link)"; fi
+}
 
-# 2) Stale rei socket / hung rei
+svc_fix "DBus" dbus dbus 'dbus-daemon.*--system'
+svc_fix "Network" NetworkManager NetworkManager '(^|/)NetworkManager( |$)'
+svc_fix "Bluetooth" bluetoothd bluez 'bluetoothd'
+svc_fix "Power profiles" power-profiles-daemon power-profiles-daemon 'power-profiles-daemon'
+
+# 3) Stale rei socket / hung rei
 echo
 echo "rei runtime"
-RUNTIME="${XDG_RUNTIME_DIR:-/tmp}"
 SOCK="$RUNTIME/rei.sock"
 if [ -S "$SOCK" ]; then
   if [ -n "$TIMEOUT" ] && have rei; then
@@ -97,7 +139,7 @@ else
   ok "no stale rei socket"
 fi
 
-# 3) Build/install mismatch
+# 4) Build/install mismatch
 echo
 echo "rei binary"
 if have rei; then

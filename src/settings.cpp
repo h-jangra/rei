@@ -29,6 +29,7 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <filesystem>
 #include <chrono>
@@ -576,16 +577,6 @@ std::vector<Page> makePages() {
         {Text, "prefixWeb", "Web", "Type this first to search the web."},
         {Text, "prefixKeybind", "Keybinds", "Type this first to search keybinds."},
         {Text, "prefixTranslate", "Translator", "Type this first to translate between English and Spanish."},
-        {Info, "svc:dbus:status", "DBus", "System message bus (needed by most desktop services)."},
-        {Action, "svc:dbus:fix", "Fix DBus", "Enable and restart the dbus service.", {}, 0, 100, 1, "Fix"},
-        {Info, "svc:net:status", "Network (Wi-Fi/Ethernet)", "NetworkManager status."},
-        {Action, "svc:net:fix", "Fix network", "Install NetworkManager if missing, then enable and restart it.", {}, 0, 100, 1, "Fix"},
-        {Info, "svc:bt:status", "Bluetooth", "Bluetooth service (bluez) status."},
-        {Action, "svc:bt:fix", "Fix Bluetooth", "Install bluez if missing, then enable and restart bluetoothd.", {}, 0, 100, 1, "Fix"},
-        {Info, "svc:audio:status", "Audio (PipeWire)", "PipeWire / pipewire-pulse / wireplumber status."},
-        {Action, "svc:audio:fix", "Fix audio", "Install PipeWire packages if missing, then restart the audio services.", {}, 0, 100, 1, "Fix"},
-        {Info, "svc:power:status", "Power profiles", "power-profiles-daemon status (for performance/balanced/saver)."},
-        {Action, "svc:power:fix", "Fix power profiles", "Install power-profiles-daemon if missing, then enable and restart it.", {}, 0, 100, 1, "Fix"},
     }});
     p.push_back({"System", "cpu", {
         {Split, "sys:cursor", "Cursor theme", "The mouse pointer, for every app.", {}},
@@ -725,7 +716,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
-        else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"svc:dbus:status", "Troubleshoot"}});
+        else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
         for (auto& r : pg.rows) if (r.kind == Split && (r.key.compare(0, 4, "sys:") == 0 || r.key == "fontFamily")) r.splitW = 280;
@@ -741,59 +732,6 @@ std::vector<Page> makePages() {
     };
     std::stable_sort(p.begin(), p.end(), [&](const Page& a, const Page& b) { return rank(a) < rank(b); });
     return p;
-}
-
-struct SvcDef { const char* id; const char* svc; const char* pkg; const char* extra; bool user; };
-static const SvcDef kSvcDefs[] = {
-    {"dbus", "dbus", "dbus", "", false},
-    {"net", "NetworkManager", "NetworkManager", "dbus", false},
-    {"bt", "bluetoothd", "bluez", "dbus", false},
-    {"audio", "pipewire", "pipewire", "pipewire-pulse wireplumber", false},
-    {"power", "power-profiles-daemon", "power-profiles-daemon", "dbus", false},
-};
-
-static std::string svcRun(const std::string& cmd) {
-    std::string out; FILE* p = popen(cmd.c_str(), "r"); if (!p) return out;
-    char buf[256]; while (fgets(buf, sizeof buf, p)) out += buf; pclose(p);
-    while (!out.empty() && (out.back()=='\n' || out.back()=='\r' || out.back()==' ')) out.pop_back();
-    return out;
-}
-static bool pkgInstalled(const char* pkg) { return std::system((std::string("xbps-query ") + pkg + " >/dev/null 2>&1").c_str()) == 0; }
-static std::string svcStatusText(const SvcDef& d) {
-    const bool installed = pkgInstalled(d.pkg);
-    if (!installed) return std::string("Not installed (") + d.pkg + ")";
-    if (std::string(d.id) == "audio") {
-        const bool pw = std::system("pgrep -x pipewire >/dev/null 2>&1") == 0;
-        const bool wp = std::system("pgrep -x wireplumber >/dev/null 2>&1") == 0;
-        std::string s = std::string("pipewire: ") + (pw?"running":"not running") + ", wireplumber: " + (wp?"running":"not running");
-        return s;
-    }
-    const std::string linked = svcRun((std::string("test -L /var/service/") + d.svc + " && echo yes || echo no").c_str());
-    const std::string st = svcRun((std::string("sv status /var/service/") + d.svc + " 2>/dev/null | awk '{print $1}' | tr -d ':'").c_str());
-    std::string s = linked == "yes" ? "enabled" : "not enabled";
-    if (!st.empty()) s += ", " + st;
-    else s += ", not running";
-    return s;
-}
-static void fixSvc(const SvcDef& d) {
-    // Install missing packages (pkexec asks for password).
-    std::string pkgs;
-    auto add = [&](const char* name){ if (!name || !*name) return; std::istringstream in(name); for (std::string p; in>>p;) if (!pkgInstalled(p.c_str())) { if(!pkgs.empty()) pkgs+=" "; pkgs+=p; } };
-    add(d.pkg); add(d.extra);
-    if (!pkgs.empty()) {
-        std::system((std::string("pkexec --disable-internal-agent xbps-install -Sy ") + pkgs + " >/dev/null 2>&1").c_str());
-    }
-    if (std::string(d.id) == "audio") {
-        // Restart user-level PipeWire processes (common Void setup).
-        std::system("pkill -x pipewire >/dev/null 2>&1; pkill -x pipewire-pulse >/dev/null 2>&1; pkill -x wireplumber >/dev/null 2>&1; "
-                    "nohup pipewire >/tmp/pipewire.log 2>&1 & nohup wireplumber >/tmp/wireplumber.log 2>&1 & nohup pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 &");
-        return;
-    }
-    // Enable (symlink) and restart system runit service.
-    const std::string svc = d.svc;
-    const std::string cmd = std::string("pkexec --disable-internal-agent sh -c ") +
-        "\"[ -d /etc/sv/" + svc + " ] || exit 0; [ -L /var/service/" + svc + " ] || ln -s /etc/sv/" + svc + " /var/service/" + svc + "; sv restart /var/service/" + svc + " >/dev/null 2>&1 || sv up /var/service/" + svc + " >/dev/null 2>&1\"";
-    std::system(cmd.c_str());
 }
 
 struct ModInfo { const char* id; const char* label; const char* icon; };
@@ -1570,10 +1508,14 @@ std::string sysCmd(const std::string& script, const std::string& args) { return 
 std::string g_sysBundle;
 std::thread g_sysThread;
 bool g_sysStarted = false;
+std::atomic<bool> g_sysDone{false};
 void sysPreload() {
     if (g_sysStarted) return;
     g_sysStarted = true;
-    g_sysThread = std::thread([] { g_sysBundle = runCapture(sysCmd("system_session.py", "--bundle")); });
+    g_sysThread = std::thread([] {
+        g_sysBundle = runCapture(sysCmd("system_session.py", "--bundle"));
+        g_sysDone = true;
+    });
 }
 std::string sysPretty(const std::string& key, const std::string& v) {
     if (key == "sys:power") return v == "power-saver" ? "Power saver" : v == "balanced" ? "Balanced" : v == "performance" ? "Performance" : v;
@@ -1581,8 +1523,9 @@ std::string sysPretty(const std::string& key, const std::string& v) {
 }
 void loadSystem() {
     if (g_sysLoaded) return;
-    g_sysLoaded = true;
     sysPreload();
+    if (!g_sysDone) return;  // the bundle runs in the background: the window opens now and the page fills in when it is done
+    g_sysLoaded = true;
     if (g_sysThread.joinable()) g_sysThread.join();
     std::map<std::string, std::vector<std::string>> sec;
     std::string cur;
@@ -4194,9 +4137,6 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             cairo_fill(cr);
             if (live) g.hits.push_back({{t.x, rl.ctrl.y - 2, t.w, t.h}, static_cast<int>(i), -1, Toggle});
         } else if (r.kind == Info) {
-            if (r.key.rfind("svc:", 0) == 0 && valStr(r).empty()) {
-                for (const auto& d : kSvcDefs) if (r.key == std::string("svc:") + d.id + ":status") { g.val[r.key] = svcStatusText(d); break; }
-            }
             const std::string v = valStr(r);
             double vw = 0, vh = 0;
             measure(v, 15, false, 0, vw, vh);
@@ -5719,10 +5659,6 @@ void click() {
         else if (r.key == "layoutEditor") { g_armed.clear(); clearLayout(); }
         else if (r.key == "oskToggle") ipc("osk toggle");
         else if (r.key == "updCheck") { ipc("updates check"); g.updChecking = true; g.updCheckStart = Clock::now(); }
-        else if (r.key.rfind("svc:", 0) == 0 && r.key.size() > 8 && r.key.substr(r.key.size()-4) == ":fix") {
-            const std::string id = r.key.substr(4, r.key.size() - 8);
-            for (const auto& d : kSvcDefs) if (id == d.id) { fixSvc(d); g.val[std::string("svc:") + id + ":status"] = svcStatusText(d); break; }
-        }
     } else if (h.kind == Rule) {
         const std::string id = r.key.substr(5, r.key.rfind(':') - 5);
         if (h.opt == 0) { g_ruleOpen = g_ruleOpen == id ? "" : id; g_rulesRebuild = true; }
@@ -6141,6 +6077,7 @@ int main() {
         }
         if (g_rulesRebuild) { g_rulesRebuild = false; rebuildRuleRows(); }
         if (g.configured && g.animT >= 1 && !g_sysStarted) sysPreload();
+        if (g_sysDone && !g_sysLoaded && g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General" || g.pages[g.page].name == "Interface")) loadSystem();
         if (g_bubbleMoving) g.dirty = true;
         if (g.selDrag && std::chrono::duration<double>(now - g.dragTick).count() >= 0.04) {
             g.dragTick = now;

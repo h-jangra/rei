@@ -81,18 +81,33 @@ inline std::optional<std::string> jsonField(const std::string& json, const std::
             case 'f': out += '\f'; break;
             case 'u': {
                 if (p + 4 >= json.size()) return std::nullopt;
+                auto hex4 = [&json](size_t at, unsigned& v) {
+                    v = 0;
+                    for (int j = 0; j < 4; j++) {
+                        const char h = json[at + j];
+                        v <<= 4;
+                        if (h >= '0' && h <= '9') v += static_cast<unsigned>(h - '0');
+                        else if (h >= 'a' && h <= 'f') v += static_cast<unsigned>(h - 'a' + 10);
+                        else if (h >= 'A' && h <= 'F') v += static_cast<unsigned>(h - 'A' + 10);
+                        else return false;
+                    }
+                    return true;
+                };
                 unsigned v = 0;
-                for (int j = 0; j < 4; j++) {
-                    const char h = json[++p];
-                    v <<= 4;
-                    if (h >= '0' && h <= '9') v += static_cast<unsigned>(h - '0');
-                    else if (h >= 'a' && h <= 'f') v += static_cast<unsigned>(h - 'a' + 10);
-                    else if (h >= 'A' && h <= 'F') v += static_cast<unsigned>(h - 'A' + 10);
-                    else return std::nullopt;
+                if (!hex4(p + 1, v)) return std::nullopt;
+                p += 4;
+                // A character outside the basic plane comes as two \u escapes (a high then a low surrogate): joined, as everywhere else.
+                if (v >= 0xD800 && v <= 0xDBFF && p + 6 < json.size() && json[p + 1] == '\\' && json[p + 2] == 'u') {
+                    unsigned lo = 0;
+                    if (hex4(p + 3, lo) && lo >= 0xDC00 && lo <= 0xDFFF) {
+                        v = 0x10000 + ((v - 0xD800) << 10) + (lo - 0xDC00);
+                        p += 6;
+                    }
                 }
                 if (v < 0x80) out += static_cast<char>(v);
                 else if (v < 0x800) { out += static_cast<char>(0xC0 | (v >> 6)); out += static_cast<char>(0x80 | (v & 63)); }
-                else { out += static_cast<char>(0xE0 | (v >> 12)); out += static_cast<char>(0x80 | ((v >> 6) & 63)); out += static_cast<char>(0x80 | (v & 63)); }
+                else if (v < 0x10000) { out += static_cast<char>(0xE0 | (v >> 12)); out += static_cast<char>(0x80 | ((v >> 6) & 63)); out += static_cast<char>(0x80 | (v & 63)); }
+                else { out += static_cast<char>(0xF0 | (v >> 18)); out += static_cast<char>(0x80 | ((v >> 12) & 63)); out += static_cast<char>(0x80 | ((v >> 6) & 63)); out += static_cast<char>(0x80 | (v & 63)); }
                 break;
             }
             default: out += e;

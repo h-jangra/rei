@@ -82,6 +82,12 @@ int main() {
     assert(e.type == "error" && e.errorType == "auth_error" && e.description == "no\"pe");
     assert(greetproto::parseReply("{\"type\":\"success\"}").type == "success");
     assert(greetproto::jsonField("{\"n\":3}", "n") == std::nullopt);
+    // \u escapes: one code unit, one above the basic plane (a surrogate pair, as UTF-8), and the plain ASCII case
+    assert(greetproto::jsonField("{\"s\":\"\\u00e9t\\u00e9\"}", "s") == std::string("\xc3\xa9t\xc3\xa9"));
+    assert(greetproto::jsonField("{\"s\":\"\\ud83d\\ude00\"}", "s") == std::string("\xf0\x9f\x98\x80"));
+    assert(greetproto::jsonField("{\"s\":\"a\\u0041\"}", "s") == std::string("aA"));
+    assert(greetproto::jsonField("{\"s\":\"\\ud83d\"}", "s") == std::string("\xed\xa0\xbd"));  // a lone half is kept as it is
+    assert(greetproto::jsonField("{\"s\":\"\\uZZZZ\"}", "s") == std::nullopt);
 
     // Fake greetd over a socketpair: wrong password, then right password with
     // an info message and a visible second prompt.

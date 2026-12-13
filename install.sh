@@ -303,7 +303,6 @@ if [ "$DO_CONFIG" = 1 ]; then
   info "Setting up minimal desktop config"
   mkdir -p "$CONFIG" "$STATE" "$HOME/.local/state/rei/generated" "$HOME/.local/share/rei"
   # rei config
-  if [ ! -f "$HOME/.local/share/rei/config.json" ] && [ ! -f "$PROJECT/assets/default-config.json" ]; then :; fi
   if [ ! -f "$HOME/.local/share/rei/config.json" ] && [ -f "$ROOT/assets/default-config.json" ]; then
     copy_if_missing "$ROOT/assets/default-config.json" "$HOME/.local/share/rei/config.json"
   fi

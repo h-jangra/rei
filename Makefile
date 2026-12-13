@@ -7,6 +7,8 @@ PREFIX ?= /usr/local
 DESTDIR ?=
 # Installing to $(PREFIX) and writing build/meson-logs needs root unless staging with DESTDIR.
 SUDO := $(if $(DESTDIR),,$(shell [ "$$(id -u)" -eq 0 ] || echo sudo))
+# Apps are built by default; `make build APPS=none` (or a subset) leaves them out.
+APPS ?= all
 ALL_APPS := player,files,text,images,calculator,disks,viewer,videos,software
 
 ifeq ($(APPS),all)
@@ -19,7 +21,7 @@ else
 APPS_OPT :=
 endif
 
-.PHONY: all setup build test install uninstall clean help
+.PHONY: all setup build compile test install uninstall restart clean help
 
 all: setup
 
@@ -29,14 +31,17 @@ setup:
 help:
 	@printf '%s\n' \
 		'make / make setup       full Void Linux setup (standalone installer)' \
-		'make build              build only' \
+		'make build              build, install and restart the shell' \
+		'make build APPS=none    build the shell only (no separate apps)' \
+		'make compile            build only, without installing' \
 		'make test               run tests' \
 		'make install            install built binaries to $(PREFIX)/bin' \
 		'make install DESTDIR=…  staged install' \
+		'make restart            restart the running shell' \
 		'make uninstall          remove installed binaries and menu entries' \
 		'make clean              delete build/'
 
-build:
+compile:
 	@if [ -d "$(BUILD)/meson-private" ]; then \
 		meson setup --reconfigure "$(BUILD)" --prefix="$(PREFIX)" -Dbuildtype=release -Db_lto=true $(APPS_OPT) >/dev/null; \
 	else \
@@ -44,14 +49,20 @@ build:
 	fi
 	ninja -C "$(BUILD)" $(if $(JOBS),-j$(JOBS))
 
+build: install
+	@[ -n "$(DESTDIR)" ] || $(MAKE) --no-print-directory restart
+
 test:
 	meson test -C "$(BUILD)" --print-errorlogs
 
-install: build
+install: compile
 	$(SUDO) meson install -C "$(BUILD)" --no-rebuild $(if $(DESTDIR),--destdir "$(DESTDIR)")
 	./scripts/install-desktop-entries.sh
 	@if [ -n "$(SUDO)" ] && [ -e "$(BUILD)/meson-logs/install-log.txt" ]; then $(SUDO) chown "$$(id -u):$$(id -g)" "$(BUILD)/meson-logs/install-log.txt"; fi
 	@echo "installed binaries to $(DESTDIR)$(PREFIX)/bin (no build/ symlinks)"
+
+restart:
+	./scripts/restart.sh
 
 uninstall:
 	@for b in rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-disks rei-disks-write rei-videos rei-software rei-portal-filechooser; do \

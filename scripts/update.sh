@@ -103,17 +103,21 @@ say "building"
 cd "$PROJECT"
 if ! { if [ -d "$BUILD" ]; then meson setup --reconfigure "$BUILD" --prefix="${PREFIX:-/usr/local}" -Dbuildtype=release -Db_lto=true >/dev/null; else meson setup "$BUILD" --prefix="${PREFIX:-/usr/local}" -Dbuildtype=release -Db_lto=true; fi; } || ! ninja -C "$BUILD"; then
     echo "${R}the build failed:${N} going back to the previous version" >&2
-    git reset --hard "$PREV" >/dev/null
-    [ "$STASHED" = 1 ] && git stash pop --quiet
     restore_bins
+    git reset --hard "$PREV" >/dev/null
+    if [ "$STASHED" = 1 ] && ! git stash pop --quiet; then
+        echo "${R}your changes could not come back cleanly: they are kept in git stash${N} (git -C \"$PROJECT\" stash list)" >&2
+    fi
     exit 1
 fi
 say "installing"
 if ! (meson install -C "$BUILD" ${DESTDIR:+--destdir "$DESTDIR"} || sudo meson install -C "$BUILD" ${DESTDIR:+--destdir "$DESTDIR"}); then
     echo "${R}install failed:${N} going back to the previous version" >&2
-    git reset --hard "$PREV" >/dev/null
-    [ "$STASHED" = 1 ] && git stash pop --quiet
     restore_bins
+    git reset --hard "$PREV" >/dev/null
+    if [ "$STASHED" = 1 ] && ! git stash pop --quiet; then
+        echo "${R}your changes could not come back cleanly: they are kept in git stash${N} (git -C \"$PROJECT\" stash list)" >&2
+    fi
     (meson install -C "$BUILD" ${DESTDIR:+--destdir "$DESTDIR"} || sudo meson install -C "$BUILD" ${DESTDIR:+--destdir "$DESTDIR"}) || true
     exit 1
 fi

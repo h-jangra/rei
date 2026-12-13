@@ -228,6 +228,21 @@ MON_BOOL = {"disabled"}
 MON_ORDER = ["output", "mode", "position", "scale", "transform", "bitdepth", "cm", "disabled", "mirror", "vrr"]
 
 
+def mon_unquote(raw):
+    """The value mon_lua wrote between the quotes, its escapes undone (\\\\, \\", \\n, \\r)."""
+    out, i = [], 0
+    while i < len(raw):
+        if raw[i] == "\\" and i + 1 < len(raw):
+            nxt = {"\\": "\\", '"': '"', "n": "\n", "r": "\r"}.get(raw[i + 1])
+            if nxt is not None:
+                out.append(nxt)
+                i += 2
+                continue
+        out.append(raw[i])
+        i += 1
+    return "".join(out)
+
+
 def mon_read():
     """Every hl.monitor({...}) in the file, one dict per output (a later block overrides an earlier one).
     Anything that is not a block is ignored, so a file with stray lines is read as far as it makes sense."""
@@ -240,7 +255,7 @@ def mon_read():
         fields = {}
         for m in re.finditer(r'([A-Za-z_][A-Za-z0-9_]*)\s*=\s*("(?:[^"\\]|\\.)*"|[^,\n}]+)', block.group(1)):
             raw = m.group(2).strip()
-            fields[m.group(1)] = raw[1:-1] if raw.startswith('"') else raw
+            fields[m.group(1)] = mon_unquote(raw[1:-1]) if raw.startswith('"') else raw
         if "output" in fields:
             out.setdefault(fields["output"], {}).update(fields)
     return out
@@ -482,4 +497,5 @@ def main():
         edit(sets, resets)
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -226,6 +226,7 @@ struct PhonePage final : ToolPage {
     Clock::time_point toastUntil{};
     std::vector<std::string> addrs;
     size_t addrIndex = 0;
+    Clock::time_point addrsAt{};  // when the address list was last read (the network can change while the page is open)
 
     // The port field: the port to share on (empty: any), and the firewall button for it.
     std::string portText;
@@ -286,6 +287,18 @@ struct PhonePage final : ToolPage {
     bool tick() override {
         bool changed = dirty;
         dirty = false;
+        // Another WiFi, a VPN coming up: the address the phone must open changes too. Read the list again now and then
+        // (getifaddrs is cheap but not free), and make the QR follow when it does.
+        if (Clock::now() - addrsAt > std::chrono::seconds(3)) {
+            addrsAt = Clock::now();
+            std::vector<std::string> now = phone_share::ShareServer::localAddresses();
+            if (now != addrs) {
+                addrs = std::move(now);
+                if (addrIndex >= addrs.size()) addrIndex = 0;
+                makeQr(displayUrl());
+                changed = true;
+            }
+        }
         if (server.running()) {
             auto now = server.snapshot();
             if (now.revision != shown.revision || now.running != shown.running) changed = true;
@@ -405,7 +418,8 @@ struct PhonePage final : ToolPage {
             script += "firewall-cmd --add-port=" + p + "/tcp";
         } else if (fwTool == "nft") {
             // The rule says rei-share, so it is found by handle and deleted before the new one: applying again changes nothing twice.
-            script += "for h in $(nft list chain inet filter input 2>/dev/null | awk '/rei-share/ {print $NF}'); do nft delete rule inet filter input handle $h; done; ";
+            // -a prints the handle ("# handle 12") at the end of each rule line: without it the last word is the comment, not a number.
+            script += "for h in $(nft -a list chain inet filter input 2>/dev/null | awk '/rei-share/ {print $NF}'); do nft delete rule inet filter input handle $h; done; ";
             script += "nft insert rule inet filter input tcp dport " + p + " accept comment \"rei-share\"";
         } else if (fwTool == "iptables") {
             if (appliedPort > 0) script += "while iptables -D INPUT -p tcp --dport " + old + " -j ACCEPT 2>/dev/null; do :; done; ";

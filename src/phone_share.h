@@ -335,6 +335,7 @@ private:
 
     struct State {
         std::atomic<bool> running{true};
+        std::atomic<int> live{0};  // connections handled now: a LAN peer cannot make the shell start threads without end
         int listenFd = -1;
         std::string dest, token, page;
         uint16_t port = 0;
@@ -382,6 +383,8 @@ private:
         return true;
     }
 
+    static constexpr int kMaxLive = 32;  // a phone sends a few files at a time; beyond this the LAN is flooding, not sharing
+
     static void acceptLoop(std::shared_ptr<State> st) {
         while (st->running) {
             sockaddr_in peer{};
@@ -391,9 +394,15 @@ private:
                 if (errno == EINTR) continue;
                 break;  // the listener was shut down by stop()
             }
+            if (st->live.fetch_add(1) >= kMaxLive) {  // no thread past the cap: the extra connection is simply dropped
+                st->live.fetch_sub(1);
+                close(fd);
+                continue;
+            }
             try {
-                std::thread(handle, st, fd).detach();
+                std::thread([st, fd] { handle(st, fd); st->live.fetch_sub(1); }).detach();
             } catch (const std::system_error&) {  // out of threads: this connection is dropped, the shell is not
+                st->live.fetch_sub(1);
                 close(fd);
             }
         }

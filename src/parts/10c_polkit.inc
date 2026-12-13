@@ -242,12 +242,14 @@ void pkRead(App& app) {
         const ssize_t n = read(P.fd, buf, sizeof buf);
         if (n > 0) { P.rbuf.append(buf, n); continue; }
         if (n < 0 && (errno == EAGAIN || errno == EINTR)) break;
+        const int endedFd = P.fd;  // the helper whose output ended (a FAILURE line may start a new one)
         for (size_t nl; (nl = P.rbuf.find('\n')) != std::string::npos;) {
             const std::string line = P.rbuf.substr(0, nl);
             P.rbuf.erase(0, nl + 1);
             pkHandleLine(app, line);
             if (!P.active || P.fd < 0) return;
         }
+        if (P.fd != endedFd) return;  // a FAILURE line already started the next try: do not stop it or fail it again
         pkStopHelper(P);
         if (!P.gotAnything) { P.note = "The password helper stopped."; P.noteErr = true; pkFinishRequest(app, false); }
         else pkHandleLine(app, "FAILURE");
