@@ -19,7 +19,7 @@ std::string mib(double v) {
 
 // The five steps, each a circle with a number (a check once done, a cross where it failed) and its name, joined by a line.
 void drawSteps(cairo_t* cr, double x, double y, double w) {
-    const char* names[5] = {i18n::tr("Checking"), i18n::tr("Downloading"), i18n::tr("Installing"), i18n::tr("Hooks"), i18n::tr("Done")};
+    const char* names[5] = {("Checking"), ("Downloading"), ("Installing"), ("Hooks"), ("Done")};
     const double col = w / 5, r = 14;
     const bool ok = !g.jobRunning && g.transactionOk;
     for (int i = 0; i < 5; i++) {
@@ -113,7 +113,7 @@ void drawTransaction(cairo_t* cr, int W, int H) {
     const auto prompt = g.jobRunning ? sw::packagePrompt(g.transactionPartial) : sw::Prompt::None;
     const bool known = !g.txn.packages.empty() || g.txn.phase > 0;
     const bool asking = prompt != sw::Prompt::None;
-    const bool log = g.transactionDetails || asking || !known || (!g.jobRunning && !g.transactionOk);
+    const bool log = g.transactionDetails || asking || !known;
     const Rect r = dialogBox(cr, W, H, known ? 860 : 760, known ? 640 : 520);
     const double x = r.x + kPadX, width = r.w - 2 * kPadX;
     double y = r.y + 26;
@@ -123,9 +123,9 @@ void drawTransaction(cairo_t* cr, int W, int H) {
     const double elapsed = std::chrono::duration<double>(Clock::now() - g.txnStart).count();
     text(cr, g.jobName, x, y, 24, true, color("on_surface"), 1, width - 90);
     if (known) text(cr, std::to_string(static_cast<int>(p * 100 + 0.5)) + "%", x + width - 80, y, 24, true, color(g.jobRunning || g.transactionOk ? "primary" : "error"), 1, 80, 2);
-    const char* phases[5] = {i18n::tr("Checking"), i18n::tr("Downloading"), i18n::tr("Installing"), i18n::tr("Hooks"), i18n::tr("Done")};
-    const std::string sub = g.jobRunning ? (known ? std::string(phases[std::min(g.txn.phase, 4)]) + (p > 0.06 ? " · " + std::string(i18n::tr("Time left")) + " " + clock(elapsed * (1 - p) / p) : std::string()) : std::string(i18n::tr("Waiting for the package manager…")))
-                                          : g.transactionOk ? i18n::tr("Package manager finished") : i18n::tr("Operation did not complete");
+    const char* phases[5] = {("Checking"), ("Downloading"), ("Installing"), ("Hooks"), ("Done")};
+    const std::string sub = g.jobRunning ? (known ? std::string(phases[std::min(g.txn.phase, 4)]) + (p > 0.06 ? " · " + std::string(("Time left")) + " " + clock(elapsed * (1 - p) / p) : std::string()) : std::string(("Waiting for the package manager…")))
+                                          : g.transactionOk ? ("Package manager finished") : ("Operation did not complete");
     text(cr, sub, x, y + 34, 14, false, color("on_surface_variant"), 1, width);
     y += 74;
 
@@ -150,10 +150,10 @@ void drawTransaction(cairo_t* cr, int W, int H) {
     if (known) {  // the counters
         const double gap = 12, cw = (width - 3 * gap) / 4, ch = 62;
         const int n = std::max<int>(g.txn.total, static_cast<int>(g.txn.packages.size()));
-        drawStat(cr, {x, y, cw, ch}, i18n::tr("Packages"), std::to_string(g.txn.installedCount) + " / " + std::to_string(n));
-        drawStat(cr, {x + (cw + gap), y, cw, ch}, i18n::tr("Speed"), g.jobRunning && g.txn.phase == sw::TxnState::Downloading && g.txn.speedMiB > 0 ? mib(g.txn.speedMiB) + "/s" : "—");
-        drawStat(cr, {x + 2 * (cw + gap), y, cw, ch}, i18n::tr("Downloaded"), mib(g.txn.downloadedMiB) + (g.txn.totalDownloadMiB > 0 ? " / " + mib(g.txn.totalDownloadMiB) : ""));
-        drawStat(cr, {x + 3 * (cw + gap), y, cw, ch}, i18n::tr("Time left"), g.jobRunning && p > 0.06 ? clock(elapsed * (1 - p) / p) : "—");
+        drawStat(cr, {x, y, cw, ch}, ("Packages"), std::to_string(g.txn.installedCount) + " / " + std::to_string(n));
+        drawStat(cr, {x + (cw + gap), y, cw, ch}, ("Speed"), g.jobRunning && g.txn.phase == sw::TxnState::Downloading && g.txn.speedMiB > 0 ? mib(g.txn.speedMiB) + "/s" : "—");
+        drawStat(cr, {x + 2 * (cw + gap), y, cw, ch}, ("Downloaded"), mib(g.txn.downloadedMiB) + (g.txn.totalDownloadMiB > 0 ? " / " + mib(g.txn.totalDownloadMiB) : ""));
+        drawStat(cr, {x + 3 * (cw + gap), y, cw, ch}, ("Time left"), g.jobRunning && p > 0.06 ? clock(elapsed * (1 - p) / p) : "—");
         y += ch + 16;
     }
 
@@ -176,7 +176,7 @@ void drawTransaction(cairo_t* cr, int W, int H) {
     const std::string status = g.jobRunning ? (!g.transactionPartial.empty() && !asking ? g.transactionPartial : g.jobText) : "";
     if (!g.jobRunning && g.transactionOk && g.txn.kernel) {
         icon(cr, "danger-triangle", x, statusY - 2, 22, color("tertiary"));
-        text(cr, i18n::tr("Reboot recommended: a kernel was updated"), x + 30, statusY, 14, true, color("tertiary"), 1, width - 30);
+        text(cr, ("Reboot recommended: a kernel was updated"), x + 30, statusY, 14, true, color("tertiary"), 1, width - 30);
     } else if (!asking) text(cr, status, x, statusY, 13, false, color("on_surface_variant"), 0.9, width);
 
     double right = x + width;
@@ -186,14 +186,14 @@ void drawTransaction(cairo_t* cr, int W, int H) {
         pillButton(cr, {right, buttonY, w, 36}, id, 0, label, style);
         right -= 8;
     };
-    if (!g.jobRunning) button(i18n::tr("Close"), TransactionClose, 0);
+    if (!g.jobRunning) button(("Close"), TransactionClose, 0);
     if (prompt == sw::Prompt::YesNo) {
-        button(i18n::tr("Yes"), TransactionYes, 0);
-        button(i18n::tr("No"), TransactionNo, 1);
+        button(("Yes"), TransactionYes, 0);
+        button(("No"), TransactionNo, 1);
     } else if (prompt == sw::Prompt::Selection) {
-        button(i18n::tr("Send"), TransactionSend, 0);
-        const std::string reply = g.transactionInput.empty() ? i18n::tr("Type a selection, or press Enter for the default") : g.transactionInput;
+        button(("Send"), TransactionSend, 0);
+        const std::string reply = g.transactionInput.empty() ? ("Type a selection, or press Enter for the default") : g.transactionInput;
         text(cr, reply, x, buttonY + 10, 14, false, color("on_surface"), 1, right - x);
     }
-    if (!asking) button(g.transactionDetails ? i18n::tr("Hide details") : i18n::tr("Show details"), TransactionDetails, 1);
+    if (!asking) button(g.transactionDetails ? ("Hide details") : ("Show details"), TransactionDetails, 1);
 }

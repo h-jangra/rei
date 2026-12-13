@@ -242,7 +242,9 @@ void startPick(int leafId) {
     g_pickLeaf = leafId;
     g_pickCollageMonitor = g.val["collageTarget"];
     std::remove(pickFile().c_str());
-    const std::string cmd = "p=$(zenity --file-selection --title='Choose a picture' --file-filter='Images | *.png *.jpg *.jpeg *.webp *.bmp *.gif *.avif') && [ -n \"$p\" ] && printf '%s' \"$p\" > " + shq(pickFile());
+    const std::string files = filesProgram();
+    if (files.empty()) return;
+    const std::string cmd = "p=$('" + files + "' --pick --title='Choose a picture' --filter='*.png;*.jpg;*.jpeg;*.webp;*.bmp;*.gif;*.avif') && [ -n \"$p\" ] && printf '%s' \"$p\" > " + shq(pickFile());
     g_pickPid = spawn({"bash", "-c", cmd});
 }
 

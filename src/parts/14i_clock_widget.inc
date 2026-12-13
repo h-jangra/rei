@@ -71,7 +71,7 @@ std::string clockWeatherLine(const WeatherData& w) {
 }
 std::string clockStrftime(const char* fmt, const std::tm& tm) {
     char b[64];
-    i18n::strftime(b, sizeof b, fmt, &tm);
+    std::strftime(b, sizeof b, fmt, &tm);
     return b;
 }
 
@@ -352,7 +352,7 @@ void clockPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
         if (app.cfg.clock24) std::snprintf(hm, sizeof hm, "%02d:%02d", tm.tm_hour, tm.tm_min);
         else std::snprintf(hm, sizeof hm, "%d:%02d", tm.tm_hour % 12 == 0 ? 12 : tm.tm_hour % 12, tm.tm_min);
         char dateBuf[64];
-        i18n::strftime(dateBuf, sizeof dateBuf, "%a, %d %b", &tm);
+        std::strftime(dateBuf, sizeof dateBuf, "%a, %d %b", &tm);
         std::string date = dateBuf;
         for (char& ch : date) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
         const double pad = W * 0.03, px = std::min(H * 0.78, (W - 2 * pad) / 2.9);

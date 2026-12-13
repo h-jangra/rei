@@ -227,8 +227,8 @@ void btDrawHero(App& app, cairo_t* cr, PangoLayout* L) {
     clkText(cr, L, on && first ? (first->name.empty() ? first->mac : first->name) : "Bluetooth", 15, false, x + 20, y + 108, ink, 0.88);
     double cx = x + 18;
     std::vector<std::string> chips;
-    if (on && connected > 0) chips.push_back(std::string(i18n::tr("Connected")) + " " + std::to_string(connected));
-    if (on && first && first->battery >= 0) chips.push_back(std::string(i18n::tr("Battery")) + " " + std::to_string(first->battery) + "%");
+    if (on && connected > 0) chips.push_back(std::string(("Connected")) + " " + std::to_string(connected));
+    if (on && first && first->battery >= 0) chips.push_back(std::string(("Battery")) + " " + std::to_string(first->battery) + "%");
     for (const std::string& label : chips) {
         const int tw = clkTextWidth(L, label, 12, true);
         roundedRect(cr, cx, y + h - 46, tw + 20, 28, 10);
@@ -251,7 +251,7 @@ void btDrawRow(App& app, cairo_t* cr, PangoLayout* L, Rect r, const CcDev& d, bo
     drawIcon(cr, rdDeviceIcon(d.icon), r.x + 20, cy - 12, 24, app.color("primary"), false);
     const double tx = r.x + 10 + 44 + 14, textW = r.x + r.w - 12 - kBtDisconnectD - 12 - tx;
     clkText(cr, L, d.name.empty() ? d.mac : d.name, 15, true, tx, cy - 10, app.color("on_surface"), a, textW);
-    const std::string state = d.battery >= 0 ? std::string(i18n::tr("Connected")) + " · " + std::to_string(d.battery) + "%" : std::string(i18n::tr("Connected"));
+    const std::string state = d.battery >= 0 ? std::string(("Connected")) + " · " + std::to_string(d.battery) + "%" : std::string(("Connected"));
     clkText(cr, L, state, 12, false, tx, cy + 12, app.color("on_surface_variant"), a, textW);
 }
 
@@ -304,7 +304,7 @@ void btDrawItem(App& app, cairo_t* cr, PangoLayout* L, size_t k) {
             setSource(cr, app.color("on_primary_container"), pressed ? 0.12 : 0.08);
             cairo_fill(cr);
         }
-        clkText(cr, L, i18n::tr("Manage devices"), 15, true, r.x, r.y + r.h / 2, app.color("on_primary_container"), 1, r.w, 1);
+        clkText(cr, L, ("Manage devices"), 15, true, r.x, r.y + r.h / 2, app.color("on_primary_container"), 1, r.w, 1);
         drawIcon(cr, "alt-arrow-right", r.x + r.w - 20 - 20, r.y + (r.h - 20) / 2, 20, app.color("on_primary_container"), false);
         break;
     }

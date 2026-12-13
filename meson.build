@@ -137,6 +137,9 @@ test('greetdata', executable('greetdata-test', 'tests/greet/test_greetdata.cpp',
 # The shared flat JSON reader (src/jsonmini.h): the escape round-trips the old per-binary copies got wrong.
 test('json', executable('json-test', 'tests/json/test_jsonmini.cpp', install: false))
 
+# Phone Share (src/phone_share.h): the file name rules, the multipart reader and the HTTP server on loopback.
+test('phone', executable('phone-test', 'tests/phone/test_phone.cpp', dependencies: threads, install: false), timeout: 60)
+
 # Python script tests (they existed but only ran by hand: no meson entry)
 python3 = find_program('python3', required: false)
 if python3.found()

@@ -78,7 +78,12 @@ struct Proc {
         }
         if (fd >= 0) return changed;
         int st = 0;
-        if (waitpid(pid, &st, WNOHANG) != pid) return changed;
+        const pid_t r = waitpid(pid, &st, WNOHANG);
+        if (r != pid) {
+            // ECHILD: another reaper got the child first (a GLib child watch, for one). It is over; its code is unknown.
+            if (r < 0 && errno == ECHILD) { pid = -1; exited = true; code = -1; return true; }
+            return changed;
+        }
         pid = -1;
         exited = true;
         code = WIFEXITED(st) ? WEXITSTATUS(st) : -1;

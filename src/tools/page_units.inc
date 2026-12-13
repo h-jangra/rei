@@ -224,7 +224,7 @@ struct UnitsPage final : ToolPage {
         if (rates.empty()) return fetchFailed ? "Rates unavailable (offline?)" : "No rates yet";
         const long long age = static_cast<long long>(time(nullptr)) - ratesAt;
         std::string s = age < 90 ? "just now" : age < 5400 ? std::to_string(age / 60) + " min ago" : age < 172800 ? std::to_string(age / 3600) + " h ago" : std::to_string(age / 86400) + " days ago";
-        return std::string(i18n::tr("Rates updated")) + " " + s + (fetchFailed ? " · " + std::string(i18n::tr("offline")) : "");
+        return std::string(("Rates updated")) + " " + s + (fetchFailed ? " · " + std::string(("offline")) : "");
     }
 
     void drawTo(cairo_t* cr) {
@@ -332,7 +332,7 @@ struct UnitsPage final : ToolPage {
         searchBox = searchH > 0 ? Rect{popArea.x + pad, popArea.y + pad, popArea.w - 2 * pad, searchH} : Rect{};
         if (searchH > 0) {
             curFilter = std::min(curFilter, filter.size());
-            trLine(cr, filter.empty() ? std::string(i18n::tr("Type to search")) : filter, popArea.x + pad + 8, popArea.y + pad + 7, popArea.w - 2 * pad - 16, 15, !filter.empty(), g.color("on_surface_variant"), filter.empty() ? 0.6 : 1);
+            trLine(cr, filter.empty() ? std::string(("Type to search")) : filter, popArea.x + pad + 8, popArea.y + pad + 7, popArea.w - 2 * pad - 16, 15, !filter.empty(), g.color("on_surface_variant"), filter.empty() ? 0.6 : 1);
             if (lastCaret) {  // the caret of the search
                 double cw = 0, ch = 0;
                 measure(filter.substr(0, curFilter), 15, !filter.empty(), 0, cw, ch);

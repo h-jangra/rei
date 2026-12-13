@@ -54,7 +54,7 @@ void userEditButtons(App& app, UserW& X, cairo_t* cr, int W) {
     const double pad = std::clamp(W * 0.045, 14.0, 24.0), y = pad - 4;
     double x = pad;
     auto pill = [&](int id, const char* label, const char* icon) {
-        pango_layout_set_text(layout, i18n::tr(label), -1);
+        pango_layout_set_text(layout, (label), -1);
         int tw = 0, th = 0;
         pango_layout_get_pixel_size(layout, &tw, &th);
         const double bw = kPadX + kIcon + kGap + tw + kPadX;
@@ -242,7 +242,9 @@ void userPickImage() {
     char exe[512] = {};
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     if (n <= 0) return;
-    const std::string cmd = "p=$(zenity --file-selection --title='Choose an image' --file-filter='Images | *.png *.jpg *.jpeg *.webp *.avif *.bmp *.gif *.tiff *.PNG *.JPG *.JPEG *.WEBP') && [ -n \"$p\" ] && '" + std::string(exe, n) + "' \"usercard image $p\"";
+    const std::string files = filesProgram();
+    if (files.empty()) return;
+    const std::string cmd = "p=$('" + files + "' --pick --title='Choose an image' --filter='*.png;*.jpg;*.jpeg;*.webp;*.avif;*.bmp;*.gif;*.tiff;*.PNG;*.JPG;*.JPEG;*.WEBP') && [ -n \"$p\" ] && '" + std::string(exe, n) + "' \"usercard image $p\"";
     runDetached({"bash", "-c", cmd.c_str()});
 }
 

@@ -2,7 +2,6 @@
 #include "icontheme.h"
 #include "jsonmini.h"
 #include <cairo/cairo.h>
-#include "i18n.h"
 #include <future>
 #include <iomanip>
 #include "identity.h"
@@ -176,11 +175,19 @@ namespace {
 #include "parts/16_registry_ipc.inc"
 }
 
+static void setSockTimeout(int fd, int secs) {
+    timeval tv{};
+    tv.tv_sec = secs;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+}
+
 int runShellDetached() {
     sockaddr_un a;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     bool running = fd >= 0 && unixAddr(a, runtimeDir() + "/rei.sock") == 0 && connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0;
     if (running) {
+        setSockTimeout(fd, 2);
         const char ask[] = "config\n";
         char buf[64];
         running = write(fd, ask, sizeof ask - 1) > 0 && read(fd, buf, sizeof buf) > 0;
@@ -257,7 +264,7 @@ void printUsage() {
         "  workspace | music | recording | notifs | shapes             what the shell knows (for scripts)\n"
         "\n"
         "Debug: network <kind>, notifications <n>, periph <pct> <state> <kind> [name] | periph off (fake states until the next real one).\n"
-        "Settings -> General has the key binds; the catalogs of the languages are in assets/i18n.");
+        "Settings -> General has the key binds.");
 }
 
 int clientMain(const std::string& cmd) {
@@ -270,6 +277,7 @@ int clientMain(const std::string& cmd) {
         std::fprintf(stderr, "rei is not running\n");
         return 1;
     }
+    setSockTimeout(fd, 2);
     std::string msg = cmd + "\n";
     (void)!write(fd, msg.data(), msg.size());
     char buf[1024];
@@ -369,7 +377,6 @@ int main(int argc, char** argv) {
     applyShellFont(app.cfg.fontFamily, app.cfg.fontWeightText, app.cfg.fontWeightTitle);
     loadMonitorCollages(app);
     app.collageShown = collageNow(app);
-    i18n::load(app.cfg.language, assetsDir(), configDir() + "/i18n");
     updateClock(app);
     barModulesSync(app);
     updateBattery(app);

@@ -63,7 +63,7 @@ void startLoad(const std::string& path, const std::string& password) {
         g_free(uri);
         if (!out.doc) {
             out.encrypted = err && err->code == POPPLER_ERROR_ENCRYPTED;
-            out.error = out.encrypted ? i18n::tr("This document is locked with a password") : i18n::tr("This file is not a document that can be shown");
+            out.error = out.encrypted ? ("This document is locked with a password") : ("This file is not a document that can be shown");
             if (err) g_error_free(err);
         } else {
             const int n = poppler_document_get_n_pages(out.doc);
@@ -73,7 +73,7 @@ void startLoad(const std::string& path, const std::string& password) {
                 if (page) { poppler_page_get_size(page, &w, &h); g_object_unref(page); }
                 out.sizes.push_back({w, h});
             }
-            if (n == 0) { g_object_unref(out.doc); out.doc = nullptr; out.error = i18n::tr("This document has no pages"); }
+            if (n == 0) { g_object_unref(out.doc); out.doc = nullptr; out.error = ("This document has no pages"); }
             else {
                 if (gchar* t = poppler_document_get_title(out.doc)) { out.title = t; g_free(t); }
                 if (PopplerIndexIter* iter = poppler_index_iter_new(out.doc)) {

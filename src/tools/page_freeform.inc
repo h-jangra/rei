@@ -478,7 +478,7 @@ struct FreeformPage final : ToolPage {
             const char* label = now.id != None && !fontOpen && !shapesOpen && drag == Drag::None ? tipOf(now) : nullptr;
             for (const Hit& h : hits)
                 if (label && h.id == now.id && h.arg == now.arg)
-                    bubbleShow(tip, std::to_string(h.id) + ":" + std::to_string(h.arg), i18n::tr(label), h.r.x, h.r.y, h.r.w, h.r.h, W, H);
+                    bubbleShow(tip, std::to_string(h.id) + ":" + std::to_string(h.arg), (label), h.r.x, h.r.y, h.r.w, h.r.h, W, H);
             if (!label) bubbleHide(tip);
         }
         if (shapesOpen) {

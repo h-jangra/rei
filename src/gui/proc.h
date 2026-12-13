@@ -2,9 +2,32 @@
 // (after <chrono>, <poll.h>, <signal.h>, <sys/wait.h> and `using Clock`).
 #pragma once
 
+#include <cstdlib>
+#include <sstream>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
 // ---- running programs (a file dialog, the clipboard): always with an argument list, never through a shell ----------------------------------
+// The Files app is the file dialog of the shell (`rei-files --pick [--dir] [--save NAME] [--multiple] [--title T] [--filter "*.a;*.b"] [folder]`):
+// it sits beside this program, in the build folder or the install prefix. "" when it is not installed.
+[[maybe_unused]] std::string filesProgram() {
+    char exe[4096];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n > 0) {
+        exe[n] = 0;
+        std::string path = exe;
+        path = path.substr(0, path.rfind('/') + 1) + "rei-files";
+        if (access(path.c_str(), X_OK) == 0) return path;
+    }
+    const char* p = std::getenv("PATH");
+    std::stringstream ss(p ? p : "/usr/bin");
+    for (std::string dir; std::getline(ss, dir, ':');)
+        if (!dir.empty() && access((dir + "/rei-files").c_str(), X_OK) == 0) return dir + "/rei-files";
+    return "";
+}
 // Runs a program and returns what it printed. `timeoutMs` > 0 gives up (and kills it) after that long. `ok` says it exited with 0.
-std::string runCapture(const std::vector<std::string>& argv, int timeoutMs, bool& ok, int* exitCode = nullptr) {
+[[maybe_unused]] std::string runCapture(const std::vector<std::string>& argv, int timeoutMs, bool& ok, int* exitCode = nullptr) {
     ok = false;
     if (exitCode) *exitCode = 127;
     std::vector<char*> args;
@@ -54,7 +77,7 @@ std::string runCapture(const std::vector<std::string>& argv, int timeoutMs, bool
     return result;
 }
 // Hands text to a program on its input (wl-copy), and does not wait for what it leaves running (it keeps the clipboard).
-bool runWrite(const std::vector<std::string>& argv, const std::string& input) {
+[[maybe_unused]] bool runWrite(const std::vector<std::string>& argv, const std::string& input) {
     int in[2];
     if (pipe(in) != 0) return false;
     const pid_t pid = fork();

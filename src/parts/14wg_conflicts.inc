@@ -75,7 +75,7 @@ void drawConflicts(App& app) {
     cairo_fill(cr);
     drawIcon(cr, "danger-triangle", kCfgW / 2 - 15, kCfgPad + kCfgIcon / 2 - 15, 30, app.color("on_tertiary_container"));
     const double ty = kCfgPad + kCfgIcon + 12;
-    clkText(cr, L, i18n::tr("Programs that can conflict"), 22, false, kCfgPad, ty + 15, app.color("on_surface"), 1, kCfgW - 2 * kCfgPad, 1);
+    clkText(cr, L, ("Programs that can conflict"), 22, false, kCfgPad, ty + 15, app.color("on_surface"), 1, kCfgW - 2 * kCfgPad, 1);
     PangoLayout* B = pango_cairo_create_layout(cr);
     PangoFontDescription* fd2 = pango_font_description_from_string("Sans");
     pango_font_description_set_absolute_size(fd2, 14 * PANGO_SCALE);
@@ -83,7 +83,7 @@ void drawConflicts(App& app) {
     pango_font_description_free(fd2);
     pango_layout_set_width(B, static_cast<int>((kCfgW - 2 * kCfgPad) * PANGO_SCALE));
     pango_layout_set_alignment(B, PANGO_ALIGN_CENTER);
-    pango_layout_set_text(B, i18n::tr("These run next to rei and can fight with it for the notifications, the wallpaper or the bar."), -1);
+    pango_layout_set_text(B, ("These run next to rei and can fight with it for the notifications, the wallpaper or the bar."), -1);
     setSource(cr, app.color("on_surface_variant"));
     cairo_move_to(cr, kCfgPad, ty + 40);
     pango_cairo_show_layout(cr, B);
@@ -94,7 +94,7 @@ void drawConflicts(App& app) {
         setSource(cr, app.color("surface_container"));
         cairo_fill(cr);
         clkText(cr, L, it.name, 15, true, kCfgPad + 16, y + (kCfgRow - 8) / 2.0, app.color("on_surface"), 1);
-        clkText(cr, L, i18n::tr(it.kind.c_str()), 13, false, kCfgPad + 16, y + (kCfgRow - 8) / 2.0, app.color("on_surface_variant"), 1, kCfgW - 2 * kCfgPad - 32, 2);
+        clkText(cr, L, (it.kind.c_str()), 13, false, kCfgPad + 16, y + (kCfgRow - 8) / 2.0, app.color("on_surface_variant"), 1, kCfgW - 2 * kCfgPad - 32, 2);
         y += kCfgRow;
     }
     PangoLayout* Hn = pango_cairo_create_layout(cr);
@@ -104,7 +104,7 @@ void drawConflicts(App& app) {
     pango_font_description_free(hf);
     pango_layout_set_width(Hn, static_cast<int>((kCfgW - 2 * kCfgPad) * PANGO_SCALE));
     pango_layout_set_alignment(Hn, PANGO_ALIGN_CENTER);
-    pango_layout_set_text(Hn, i18n::tr("They can start again with your session: take them out of your startup apps."), -1);
+    pango_layout_set_text(Hn, ("They can start again with your session: take them out of your startup apps."), -1);
     setSource(cr, app.color("on_surface_variant"), 0.85);
     cairo_move_to(cr, kCfgPad, y + 6);
     pango_cairo_show_layout(cr, Hn);
@@ -120,9 +120,9 @@ void drawConflicts(App& app) {
         const int tw = clkTextWidth(L, label, 14, true);
         clkText(cr, L, label, 14, true, r.x + (r.w - tw) / 2.0, r.y + r.h / 2.0, app.color(filled ? "on_primary" : "primary"), 1);
     };
-    button(G.later, i18n::tr("Not now"), 100, false);
-    button(G.never, i18n::tr("Never ask"), 101, false);
-    button(G.close, i18n::tr("Close them"), 102, true);
+    button(G.later, ("Not now"), 100, false);
+    button(G.never, ("Never ask"), 101, false);
+    button(G.close, ("Close them"), 102, true);
     g_object_unref(L);
     cairo_destroy(cr);
     wl_buffer* buffer = hidpi::buffer(shmf, app.shm);
@@ -190,8 +190,8 @@ void cfCloseThem(App& app) {
     NotifyRequest r{};
     r.app = "rei";
     r.icon = "dialog-warning";
-    r.summary = i18n::tr("Programs closed");
-    r.body = i18n::tr("If they come back, take them out of your startup apps.");
+    r.summary = ("Programs closed");
+    r.body = ("If they come back, take them out of your startup apps.");
     r.urgency = 1;
     onNotifyRequest(nullptr, &r);
     closeConflicts(app);

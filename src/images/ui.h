@@ -84,7 +84,7 @@ void drawCanvas(cairo_t* cr, const Rect& r) {
         src(cr, color("primary_container"));
         cairo_fill(cr);
         icon(cr, "gallery", cx - 32, top + size / 2 - 32, 64, color("on_primary_container"));
-        const char* msg = g.loading ? i18n::tr("Loading…") : i18n::tr("Open a picture to see it here");
+        const char* msg = g.loading ? ("Loading…") : ("Open a picture to see it here");
         text(cr, msg, r.x, top + size + 22, 18, false, color("on_surface_variant"), 1, r.w, 1);
         return;
     }
@@ -359,18 +359,18 @@ void drawDialog(cairo_t* cr, int W, int H) {
     rrect(cr, x, y, w, h, 28);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 1);
-    text(cr, i18n::tr("Save a copy?"), x + 24, y + 22, 24, true, color("on_surface"));
-    text(cr, i18n::tr("This picture has changes that are not saved. They are saved in a new file; the original is kept."), x + 24, y + 62, 15, false, color("on_surface_variant"), 1, w - 48, 0, true);
+    text(cr, ("Save a copy?"), x + 24, y + 22, 24, true, color("on_surface"));
+    text(cr, ("This picture has changes that are not saved. They are saved in a new file; the original is kept."), x + 24, y + 62, 15, false, color("on_surface_variant"), 1, w - 48, 0, true);
     const double bh = 40, by = y + h - 24 - bh;
     double rx = x + w - 24;
     for (auto [label, id, primary] : {std::tuple<const char*, int, bool>{"Save a copy", DlgSave, true}, {"Discard", DlgDiscard, false}, {"Cancel", DlgCancel, false}}) {
-        const double bwid = textWidth(i18n::tr(label), 15, true) + (primary ? 48 : 32);
+        const double bwid = textWidth((label), 15, true) + (primary ? 48 : 32);
         const Rect b{rx - bwid, by, bwid, bh};
         rx -= bwid + 8;
         const bool hov = hot(b, id);
         if (primary) { src(cr, color("primary")); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); if (hov) { src(cr, color("on_primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); } }
         else if (hov) { src(cr, color("primary"), 0.08); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); }
-        text(cr, i18n::tr(label), b.x, b.y + (bh - 20) / 2, 15, true, color(primary ? "on_primary" : "primary"), 1, b.w, 1);
+        text(cr, (label), b.x, b.y + (bh - 20) / 2, 15, true, color(primary ? "on_primary" : "primary"), 1, b.w, 1);
     }
 }
 

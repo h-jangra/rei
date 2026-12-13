@@ -1131,7 +1131,7 @@ void drawLauncherPreview(App& app, cairo_t* cr, PangoLayout* layout, const LaunL
         for (char c : L.prevText) if (c == '\n') lines++;
         size_t chars = 0;
         for (unsigned char c : L.prevText) if ((c & 0xC0) != 0x80) chars++;
-        label = std::to_string(chars) + " " + i18n::tr("characters") + "  ·  " + std::to_string(lines) + " " + i18n::tr("lines");
+        label = std::to_string(chars) + " " + ("characters") + "  ·  " + std::to_string(lines) + " " + ("lines");
     }
     font("Sans Medium 10");
     pango_layout_set_text(layout, label.c_str(), -1);
@@ -1180,7 +1180,7 @@ void drawLauncherPreview(App& app, cairo_t* cr, PangoLayout* layout, const LaunL
             cairo_restore(cr);
         } else {
             font("Sans 11");
-            pango_layout_set_text(layout, i18n::tr("Loading…"), -1);
+            pango_layout_set_text(layout, ("Loading…"), -1);
             pango_layout_get_pixel_size(layout, &tw, &th);
             setSource(cr, sub);
             cairo_move_to(cr, bx + (bw - tw) / 2.0, by + (bh - th) / 2.0);
@@ -1214,7 +1214,7 @@ void drawLauncherPreview(App& app, cairo_t* cr, PangoLayout* layout, const LaunL
     }
     // footer hint
     {  // Back (outlined) and Copy (filled): 40 px pills
-        const char* labels[2] = {i18n::tr("Back"), i18n::tr("Copy")};
+        const char* labels[2] = {("Back"), ("Copy")};
         font("Sans Medium 11");
         double bwid[2];
         for (int i = 0; i < 2; i++) {

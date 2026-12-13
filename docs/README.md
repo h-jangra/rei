@@ -18,5 +18,4 @@
 | [Command line reference](commands.md) | Every `rei` command, for terminals and key binds |
 | [Keybinds](keybinds.md) | The default key binds and how to edit them |
 | [Configuration](configuration.md) | Where the settings live and what they do |
-| [Languages](languages.md) | Choosing a language, adding or fixing a translation |
 | [Troubleshooting](troubleshooting.md) | When something does not work |

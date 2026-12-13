@@ -67,8 +67,8 @@ void drawForceQuit(App& app) {
     cairo_fill(cr);
     drawIcon(cr, "close-circle", kFqW / 2 - 15, kFqPad + kFqIcon / 2 - 15, 30, app.color("on_error_container"));
     const double ty = kFqPad + kFqIcon + 12;
-    clkText(cr, L, i18n::tr("Force quit"), 22, false, kFqPad, ty + 15, app.color("on_surface"), 1, kFqW - 2 * kFqPad, 1);
-    clkText(cr, L, S.wins.empty() ? i18n::tr("No open windows") : i18n::tr("Pick the app that does not answer"), 14, false, kFqPad, ty + 30 + 11, app.color("on_surface_variant"), 1, kFqW - 2 * kFqPad, 1);
+    clkText(cr, L, ("Force quit"), 22, false, kFqPad, ty + 15, app.color("on_surface"), 1, kFqW - 2 * kFqPad, 1);
+    clkText(cr, L, S.wins.empty() ? ("No open windows") : ("Pick the app that does not answer"), 14, false, kFqPad, ty + 30 + 11, app.color("on_surface_variant"), 1, kFqW - 2 * kFqPad, 1);
     cairo_save(cr);
     roundedRect(cr, G.list.x, G.list.y, G.list.w, G.list.h, 18);
     cairo_clip(cr);
@@ -104,9 +104,9 @@ void drawForceQuit(App& app) {
         const int tw = clkTextWidth(L, label, 14, true);
         clkText(cr, L, label, 14, true, r.x + (r.w - tw) / 2.0, r.y + r.h / 2.0, danger ? ink : ink, alpha);
     };
-    button(G.cancel, i18n::tr("Cancel"), 100, false, false);
-    button(G.close, i18n::tr("Close"), 101, false, false);
-    button(G.force, i18n::tr("Force quit"), 102, true, true);
+    button(G.cancel, ("Cancel"), 100, false, false);
+    button(G.close, ("Close"), 101, false, false);
+    button(G.force, ("Force quit"), 102, true, true);
     g_object_unref(L);
     cairo_destroy(cr);
     wl_buffer* buffer = hidpi::buffer(hf, app.shm);
@@ -192,7 +192,7 @@ void fqAct(App& app, bool force) {
     if (force) {
         kill(w.pid, SIGKILL);
         const std::string label = w.cls.empty() ? w.title : w.cls;
-        runDetached({"notify-send", "-a", "rei", i18n::tr("Force quit"), label.c_str()});
+        runDetached({"notify-send", "-a", "rei", ("Force quit"), label.c_str()});
         S.wins.erase(std::remove_if(S.wins.begin(), S.wins.end(), [&](const FqWin& o) { return o.pid == w.pid; }), S.wins.end());
     } else {
         wmCloseWindow(w.address);

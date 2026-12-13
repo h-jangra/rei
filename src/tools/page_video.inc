@@ -54,33 +54,32 @@ struct VideoPage final : ToolPage {
 
     void pickFile() {
         if (picker.running() || run == Run::Running) return;
-        const std::string filter = "Video files (*.mp4 *.mkv *.webm *.mov *.avi *.m4v *.flv *.ts *.mpg *.mpeg *.wmv *.ogv *.gif)";
-        std::vector<std::string> argv;
-        if (!vid::findExe("kdialog").empty()) argv = {"kdialog", "--title", i18n::tr("Open video"), "--getopenfilename", homeDir(), filter};
-        else if (!vid::findExe("zenity").empty()) argv = {"zenity", "--file-selection", "--title=" + std::string(i18n::tr("Open video")), "--filename=" + homeDir() + "/"};
-        else { setMessage(i18n::tr("No file dialog found, paste a path with Ctrl+V"), true); return; }
-        if (!picker.start(argv, true)) setMessage(i18n::tr("Could not open the file dialog"), true);
+        const std::string files = filesProgram();
+        if (files.empty()) { setMessage(("The Files app is not installed, paste a path with Ctrl+V"), true); return; }
+        const std::string filter = "*.mp4;*.mkv;*.webm;*.mov;*.avi;*.m4v;*.flv;*.ts;*.mpg;*.mpeg;*.wmv;*.ogv;*.gif";
+        if (!picker.start({files, "--pick", "--title", "Open video", "--filter", filter, "--", homeDir()}, true))
+            setMessage(("Could not open the file dialog"), true);
     }
 
     void pastePath() {
         if (paster.running() || run == Run::Running) return;
-        if (!paster.start({"wl-paste", "--no-newline"}, true)) setMessage(i18n::tr("Could not read the clipboard"), true);
+        if (!paster.start({"wl-paste", "--no-newline"}, true)) setMessage(("Could not read the clipboard"), true);
     }
 
     void openFile(const std::string& file) {
-        if (file.empty() || !vid::isRegularFile(file)) { setMessage(i18n::tr("That is not a file"), true); return; }
+        if (file.empty() || !vid::isRegularFile(file)) { setMessage(("That is not a file"), true); return; }
         media.clear();
         path = file;
         run = Run::Idle;
         stage = Stage::Probing;
         message.clear();
-        if (!probe.start(vid::probeArgs(file), true)) { stage = Stage::Empty; setMessage(i18n::tr("ffprobe not found"), true); }
+        if (!probe.start(vid::probeArgs(file), true)) { stage = Stage::Empty; setMessage(("ffprobe not found"), true); }
     }
 
     void probeDone() {
         if (probe.code != 0 || !vid::parseProbe(probe.out, info)) {
             stage = Stage::Empty;
-            setMessage(i18n::tr("No video found in that file"), true);
+            setMessage(("No video found in that file"), true);
             return;
         }
         stage = Stage::Ready;
@@ -93,22 +92,22 @@ struct VideoPage final : ToolPage {
 
     void play() {
         if (stage != Stage::Ready) return;
-        if (vid::findExe("mpv").empty()) { setMessage(i18n::tr("mpv not found"), true); return; }
+        if (vid::findExe("mpv").empty()) { setMessage(("mpv not found"), true); return; }
         const std::vector<std::string> argv = {"mpv", "--no-terminal", "--start=" + vid::fmtSec(start), "--end=" + vid::fmtSec(end), "--", path};
-        if (!player.start(argv, false)) setMessage(i18n::tr("Could not start mpv"), true);
+        if (!player.start(argv, false)) setMessage(("Could not start mpv"), true);
     }
 
     void openFolder(const std::string& file) {
         auto p = std::make_unique<vid::Proc>();
         if (p->start({"xdg-open", vid::dirName(file)}, false)) helpers.push_back(std::move(p));
-        else setMessage(i18n::tr("Could not open the folder"), true);
+        else setMessage(("Could not open the folder"), true);
     }
 
     bool partial() const { return start > 0.001 || end < info.dur - 0.001; }
 
     void startExport() {
         if (stage != Stage::Ready || run == Run::Running) return;
-        if (op == vid::kAudio && !info.audio) { setMessage(i18n::tr("This video has no audio"), true); return; }
+        if (op == vid::kAudio && !info.audio) { setMessage(("This video has no audio"), true); return; }
         const std::string ext = vid::outExt(op, sel[op], vid::extOf(path));
         outPath = vid::uniquePath(vid::dirName(path), vid::stemOf(path), ext);
         runLen = partial() ? end - start : info.dur;
@@ -117,7 +116,7 @@ struct VideoPage final : ToolPage {
         message.clear();
         if (!exporter.start(vid::ffmpegArgs(op, sel[op], info, path, outPath, partial(), start, runLen), true)) {
             run = Run::Failed;
-            errLine = i18n::tr("Could not start ffmpeg");
+            errLine = ("Could not start ffmpeg");
             return;
         }
         run = Run::Running;
@@ -132,7 +131,7 @@ struct VideoPage final : ToolPage {
         if (run != Run::Running) return;
         discardOutput();
         run = Run::Idle;
-        setMessage(i18n::tr("Canceled"), false);
+        setMessage(("Canceled"), false);
     }
 
     void parseExportLines() {
@@ -160,19 +159,21 @@ struct VideoPage final : ToolPage {
         }
         if (unlink(outPath.c_str()) != 0 && errno != ENOENT) std::fprintf(stderr, "rei-tools: cannot remove %s\n", outPath.c_str());
         run = Run::Failed;
-        if (exporter.code == 127) errLine = i18n::tr("ffmpeg not found");
-        else if (errLine.empty()) errLine = i18n::tr("Export failed");
+        if (exporter.code == 127) errLine = ("ffmpeg not found");
+        else if (errLine.empty()) errLine = ("Export failed");
     }
 
     bool tick() override {
         bool changed = false;
         if (picker.pump() && picker.exited) {
-            if (picker.code == 0) openFile(vid::pathFromText(picker.out));
+            // The output is the truth, not the exit code: the code can be lost to another reaper of the child.
+            const std::string picked = vid::pathFromText(picker.out);
+            if (!picked.empty()) openFile(picked);
             changed = true;
         }
         if (paster.pump() && paster.exited) {
             const std::string p = paster.code == 0 ? vid::pathFromText(paster.out) : "";
-            if (p.empty()) setMessage(i18n::tr("The clipboard has no file path"), true);
+            if (p.empty()) setMessage(("The clipboard has no file path"), true);
             else openFile(p);
             changed = true;
         }
@@ -182,7 +183,7 @@ struct VideoPage final : ToolPage {
             if (exporter.exited) exportDone();
             changed = true;
         }
-        if (player.pump() && player.exited && player.code != 0 && player.code != 4) { setMessage(i18n::tr("mpv could not play this file"), true); changed = true; }
+        if (player.pump() && player.exited && player.code != 0 && player.code != 4) { setMessage(("mpv could not play this file"), true); changed = true; }
         for (size_t i = 0; i < helpers.size();) {
             if (helpers[i]->pump() && helpers[i]->exited) helpers.erase(helpers.begin() + static_cast<long>(i));
             else i++;
@@ -222,7 +223,7 @@ struct VideoPage final : ToolPage {
     void commitEdit() {
         double t = 0;
         if (editing >= 0 && vid::parseClock(editBuf, t)) { if (editing == 0) setStart(t); else setEnd(t); }
-        else if (editing >= 0) setMessage(i18n::tr("Use hh:mm:ss.ms"), true);
+        else if (editing >= 0) setMessage(("Use hh:mm:ss.ms"), true);
         editing = -1;
     }
 

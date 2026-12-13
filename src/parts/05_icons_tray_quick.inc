@@ -746,7 +746,8 @@ void trayTogglePin(App& app, const std::string& id) {
 
 std::string cmdFirstLine(const std::string& cmd) {
     std::string out;
-    if (FILE* f = popen(cmd.c_str(), "r")) {
+    // shortcut: a hung helper (e.g. wpctl when PipeWire is stuck) must not block the shell forever
+    if (FILE* f = popen(("timeout 1s " + cmd).c_str(), "r")) {
         char buf[256];
         if (fgets(buf, sizeof buf, f)) out = buf;
         pclose(f);

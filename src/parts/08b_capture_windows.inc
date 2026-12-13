@@ -350,7 +350,7 @@ void capPaintWindowPicker(cairo_t* cr, const App& app, PangoLayout* layout, cons
     }
     const bool active = c.windowMenu || c.windowButtonHot;
     fill(toggle, 17, active ? "primary_container" : "surface_container_high");
-    label(std::string(i18n::tr(c.windowFd >= 0 && !c.windowMenu ? "Capturing window…" : "Windows")) +
+    label(std::string((c.windowFd >= 0 && !c.windowMenu ? "Capturing window…" : "Windows")) +
           (c.windowFd >= 0 || c.windowMenu ? "" : "  ·  W"),
           toggle, 13, true, true, active ? "on_primary_container" : "on_surface");
     if (!c.windowMenu) return;
@@ -360,11 +360,11 @@ void capPaintWindowPicker(cairo_t* cr, const App& app, PangoLayout* layout, cons
     for (int i = 0; i < 2; ++i) {
         const bool selected = c.specialWindows == (i == 1);
         fill(menu.tabs[i], 13, selected ? "primary_container" : "surface_container_high");
-        label(i18n::tr(i == 0 ? "Windows" : "Special workspaces"), menu.tabs[i], 13, true, true,
+        label((i == 0 ? "Windows" : "Special workspaces"), menu.tabs[i], 13, true, true,
               selected ? "on_primary_container" : "on_surface");
     }
     const auto& group = c.windowGroup[c.specialWindows];
-    if (group.empty()) label(i18n::tr("No windows"), menu.row(0), 13, false, true, "on_surface_variant");
+    if (group.empty()) label(("No windows"), menu.row(0), 13, false, true, "on_surface_variant");
     for (int i = 0; i < menu.rows && c.windowScroll + i < static_cast<int>(group.size()); ++i) {
         const int index = group[c.windowScroll + i];
         const auto& window = c.windows[index];
@@ -372,12 +372,12 @@ void capPaintWindowPicker(cairo_t* cr, const App& app, PangoLayout* layout, cons
         if (index == c.windowHover || index == c.pendingWindow) fill(r, 10, "surface_container_highest");
         label(window.title, {r.x + 12, r.y + 2, r.w - 24, 20}, 14, true, false, "on_surface");
         const std::string location = window.special ? window.workspace :
-            std::string(i18n::tr("Workspace")) + " " + window.workspace;
+            std::string(("Workspace")) + " " + window.workspace;
         label(location, {r.x + 12, r.y + 21, r.w - 24, 17}, 11, false, false, "on_surface_variant");
     }
     const char* status = c.windowFd >= 0 ? "Capturing window…" :
                          c.windowError ? "Could not capture the window. Open its workspace and try again." :
                          static_cast<int>(group.size()) > menu.rows ? "Scroll to see more windows" : nullptr;
-    if (status) label(i18n::tr(status), {menu.body.x + 12, menu.body.y + menu.body.h - 22, menu.body.w - 24, 16},
+    if (status) label((status), {menu.body.x + 12, menu.body.y + menu.body.h - 22, menu.body.w - 24, 16},
                       11, false, true, c.windowError ? "error" : "on_surface_variant");
 }

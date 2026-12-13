@@ -291,11 +291,11 @@ void drawEditor(cairo_t* cr, const Rect& card) {
     // The status bar.
     const Rect bar{card.x + 16, card.y + card.h - kStatusH, card.w - 32, kStatusH};
     const int vcol = t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) + 1;
-    std::string left = std::string(i18n::tr("Line")) + " " + std::to_string(d.cur.line + 1) + ", " + std::string(i18n::tr("Column")) + " " + std::to_string(vcol);
-    if (d.hasSelection()) left += "  ·  " + std::string(i18n::tr("Selected")) + ": " + std::to_string(d.selectedText().size());
+    std::string left = std::string(("Line")) + " " + std::to_string(d.cur.line + 1) + ", " + std::string(("Column")) + " " + std::to_string(vcol);
+    if (d.hasSelection()) left += "  ·  " + std::string(("Selected")) + ": " + std::to_string(d.selectedText().size());
     text(cr, left, bar.x, bar.y + (bar.h - 16) / 2 - 2, 13, false, color("on_surface_variant"), 0.9, bar.w * 0.5);
-    std::string right = d.lang->name + "  ·  UTF-8  ·  " + (d.crlf ? "CRLF" : "LF") + "  ·  " + std::string(i18n::tr("Spaces")) + ": " + std::to_string(t3::kTabWidth);
-    if (d.readOnly) right = std::string(i18n::tr("Read only")) + "  ·  " + right;
+    std::string right = d.lang->name + "  ·  UTF-8  ·  " + (d.crlf ? "CRLF" : "LF") + "  ·  " + std::string(("Spaces")) + ": " + std::to_string(t3::kTabWidth);
+    if (d.readOnly) right = std::string(("Read only")) + "  ·  " + right;
     text(cr, right, bar.x + bar.w * 0.4, bar.y + (bar.h - 16) / 2 - 2, 13, false, color("on_surface_variant"), 0.9, bar.w * 0.6, 2);
     drawFindBar(cr, card);
 }
@@ -310,7 +310,7 @@ void drawFindBar(cairo_t* cr, const Rect& card) {
     hot({x, y, w, h}, Scrim, 2);  // (the bar itself: a click on it is not a click on the text under it)
     const double bw = 40;
     const Rect field{x + 8, y + 7, w - 8 - 8 - 6 - 4 * bw - 3 * 4, 42};
-    drawField(cr, field, FindField, g.find, 1, i18n::tr("Find"));
+    drawField(cr, field, FindField, g.find, 1, ("Find"));
     const int count = matchesOf(doc());
     const std::string cnt = g.find.s.empty() ? "" : std::to_string(count);
     text(cr, cnt, field.x + field.w - 64, y + 18, 12, false, color(count || g.find.s.empty() ? "on_surface_variant" : "error"), 0.9, 52, 2);
@@ -332,7 +332,7 @@ void drawFindBar(cairo_t* cr, const Rect& card) {
     discButton(cr, {bx, y + 8, bw, 40}, FindClose, "close-circle", false, true);
     if (g.replaceOpen) {
         const Rect rf{x + 8, y + 57, w - 16 - 2 * 108 - 8, 42};
-        drawField(cr, rf, ReplaceField, g.replace, 2, i18n::tr("Replace with"));
+        drawField(cr, rf, ReplaceField, g.replace, 2, ("Replace with"));
         double rx = rf.x + rf.w + 8;
         for (auto [label, id] : {std::pair<const char*, int>{"Replace", ReplaceOne}, {"All", ReplaceAllBtn}}) {
             const Rect b{rx, y + 59, 100, 38};
@@ -341,7 +341,7 @@ void drawFindBar(cairo_t* cr, const Rect& card) {
             rrect(cr, b.x, b.y, b.w, b.h, 19);
             cairo_fill(cr);
             if (hov) { src(cr, color("on_secondary_container"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, 19); cairo_fill(cr); }
-            text(cr, i18n::tr(label), b.x, b.y + (b.h - 20) / 2, 14, true, color("on_secondary_container"), 1, b.w, 1);
+            text(cr, (label), b.x, b.y + (b.h - 20) / 2, 14, true, color("on_secondary_container"), 1, b.w, 1);
             rx += 108;
         }
     }
@@ -393,7 +393,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
     const double x = card.x + 10, w = card.w - 20, rowH = 38;
     double y = card.y + 16;
     // Open files.
-    text(cr, i18n::tr("Open files"), x + 14, y + 2, 13, true, color("on_surface_variant"), 0.85);
+    text(cr, ("Open files"), x + 14, y + 2, 13, true, color("on_surface_variant"), 0.85);
     y += 28;
     for (int i = 0; i < static_cast<int>(g.docs.size()); i++) {
         t3::Doc& d = *g.docs[static_cast<size_t>(i)];
@@ -472,19 +472,19 @@ void drawDialog(cairo_t* cr, int W, int H) {
     hot({x, y, w, h}, Scrim, 1);
     const auto target = g.dialogDoc.lock();
     const std::string name = target ? target->title() : "";
-    text(cr, i18n::tr("Save changes?"), x + 24, y + 22, 24, true, color("on_surface"));
+    text(cr, ("Save changes?"), x + 24, y + 22, 24, true, color("on_surface"));
     text(cr, name, x + 24, y + 62, 15, true, color("on_surface"), 1, w - 48);
-    text(cr, i18n::tr("This file has changes that are not saved."), x + 24, y + 88, 15, false, color("on_surface_variant"), 1, w - 48, 0, true);
+    text(cr, ("This file has changes that are not saved."), x + 24, y + 88, 15, false, color("on_surface_variant"), 1, w - 48, 0, true);
     const double bh = 40, by = y + h - 24 - bh;
     double rx = x + w - 24;
     for (auto [label, id, primary] : {std::tuple<const char*, int, bool>{"Save", DlgSave, true}, {"Discard", DlgDiscard, false}, {"Cancel", DlgCancel, false}}) {
-        const double bwid = textWidth(i18n::tr(label), 15, true) + (primary ? 48 : 32);
+        const double bwid = textWidth((label), 15, true) + (primary ? 48 : 32);
         const Rect b{rx - bwid, by, bwid, bh};
         rx -= bwid + 8;
         const bool hov = hot(b, id);
         if (primary) { src(cr, color("primary")); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); if (hov) { src(cr, color("on_primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); } }
         else if (hov) { src(cr, color("primary"), 0.08); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); }
-        text(cr, i18n::tr(label), b.x, b.y + (bh - 20) / 2, 15, true, color(primary ? "on_primary" : "primary"), 1, b.w, 1);
+        text(cr, (label), b.x, b.y + (bh - 20) / 2, 15, true, color(primary ? "on_primary" : "primary"), 1, b.w, 1);
     }
 }
 

@@ -85,8 +85,8 @@ cairo_surface_t* pixbufToSurface(GdkPixbuf* pb) {
 cairo_surface_t* decodePicture(const std::string& path, uint64_t& bytes, std::string& error, GdkPixbufAnimation*& anim) {
     anim = nullptr;
     int w = 0, h = 0;
-    if (!gdk_pixbuf_get_file_info(path.c_str(), &w, &h)) { error = i18n::tr("This file is not a picture that can be shown"); return nullptr; }
-    if (double(w) * double(h) > kMaxPixels) { error = i18n::tr("This picture is too big to open"); return nullptr; }
+    if (!gdk_pixbuf_get_file_info(path.c_str(), &w, &h)) { error = ("This file is not a picture that can be shown"); return nullptr; }
+    if (double(w) * double(h) > kMaxPixels) { error = ("This picture is too big to open"); return nullptr; }
     struct stat st{};
     bytes = stat(path.c_str(), &st) == 0 ? static_cast<uint64_t>(st.st_size) : 0;
     const std::string ext = lowerExt(path);
@@ -103,13 +103,13 @@ cairo_surface_t* decodePicture(const std::string& path, uint64_t& bytes, std::st
         if (a) g_object_unref(a);
     }
     GdkPixbuf* raw = gdk_pixbuf_new_from_file(path.c_str(), &err);
-    if (!raw) { if (err) g_error_free(err); error = i18n::tr("This file is not a picture that can be shown"); return nullptr; }
+    if (!raw) { if (err) g_error_free(err); error = ("This file is not a picture that can be shown"); return nullptr; }
     GdkPixbuf* pb = gdk_pixbuf_apply_embedded_orientation(raw);  // (photos taken sideways)
     g_object_unref(raw);
-    if (!pb) { error = i18n::tr("This file is not a picture that can be shown"); return nullptr; }
+    if (!pb) { error = ("This file is not a picture that can be shown"); return nullptr; }
     cairo_surface_t* img = pixbufToSurface(pb);
     g_object_unref(pb);
-    if (!img) error = i18n::tr("This picture is too big to open");
+    if (!img) error = ("This picture is too big to open");
     return img;
 }
 
@@ -199,18 +199,24 @@ void startDialogThread(std::vector<std::string> argv, bool saving) {
         while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
         {
             std::lock_guard<std::mutex> lock(g.chosenMutex);
-            if (ok && !out.empty()) { if (saving) g.chosenSave = out; else g.chosenOpen.push_back(out); }
+            // The output is the truth, not the exit code: the code can be lost to another reaper of the child.
+            if (!out.empty()) { if (saving) g.chosenSave = out; else g.chosenOpen.push_back(out); }
             else if (saving) g.chosenSave = "\x01";  // cancelled
         }
         wake();
     }).detach();
 }
 void chooseFile() {
-    std::string filter = "--file-filter=";
-    filter += i18n::tr("Pictures");
-    filter += " |";
-    for (const std::string& e : g.extensions) filter += " *." + e + " *." + [&] { std::string u = e; for (char& c : u) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); return u; }();
-    startDialogThread({"zenity", "--file-selection", filter, "--title=Images"}, false);
+    const std::string files = filesProgram();
+    if (files.empty()) { say(("The Files app is not installed")); return; }
+    std::string filter;
+    for (const std::string& e : g.extensions) {
+        std::string upper = e;
+        for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        if (!filter.empty()) filter += ';';
+        filter += "*." + e + ";*." + upper;
+    }
+    startDialogThread({files, "--pick", "--title", "Images", "--filter", filter}, false);
 }
 
 void copyPicture() {
@@ -218,8 +224,8 @@ void copyPicture() {
     cairo_surface_t* flat = flatten(g.image, g.edits);
     const std::string png = pngBytes(flat);
     cairo_surface_destroy(flat);
-    if (png.empty()) { say(i18n::tr("The picture could not be copied")); return; }
-    say(runWrite({"wl-copy", "--type", "image/png"}, png) ? i18n::tr("Picture copied") : i18n::tr("The picture could not be copied (is wl-clipboard installed?)"));
+    if (png.empty()) { say(("The picture could not be copied")); return; }
+    say(runWrite({"wl-copy", "--type", "image/png"}, png) ? ("Picture copied") : ("The picture could not be copied (is wl-clipboard installed?)"));
 }
 
 // ---- saving: always a new file (the original is kept), through a temporary file ----------------------------------------------------------
@@ -240,10 +246,10 @@ bool writePicture(cairo_surface_t* s, std::string out, bool overwrite, std::stri
     bool ok = false;
     if (jpeg) ok = saveJpeg(s, tmp);
     else ok = cairo_surface_write_to_png(s, tmp.c_str()) == CAIRO_STATUS_SUCCESS;
-    if (!ok) { unlink(tmp.c_str()); error = i18n::tr("The picture could not be written here"); return false; }
+    if (!ok) { unlink(tmp.c_str()); error = ("The picture could not be written here"); return false; }
     if (overwrite) ok = rename(tmp.c_str(), out.c_str()) == 0;
     else { ok = link(tmp.c_str(), out.c_str()) == 0; unlink(tmp.c_str()); }  // (link fails when the name appeared meanwhile: nothing is replaced)
-    if (!ok) { unlink(tmp.c_str()); error = i18n::tr("The picture could not be written here"); return false; }
+    if (!ok) { unlink(tmp.c_str()); error = ("The picture could not be written here"); return false; }
     finalPath = out;
     return true;
 }
@@ -256,14 +262,17 @@ bool saveTo(const std::string& out, bool overwrite) {
     const bool ok = writePicture(flat, out, overwrite, finalPath, error);
     cairo_surface_destroy(flat);
     if (!ok) { say(error); g.after = After::Nothing; return false; }
-    say(std::string(i18n::tr("Saved")) + ": " + fs::path(finalPath).filename().string());
+    say(std::string(("Saved")) + ": " + fs::path(finalPath).filename().string());
     finishAfter(finalPath);
     return true;
 }
 void saveCopy() { if (g.image) saveTo(copyPathFor(g.path), false); }
 void saveCopyAs() {
     if (!g.image) return;
-    startDialogThread({"zenity", "--file-selection", "--save", "--confirm-overwrite", "--filename=" + copyPathFor(g.path), "--title=Images"}, true);
+    const std::string files = filesProgram();
+    if (files.empty()) { say(("The Files app is not installed")); return; }
+    const fs::path target(copyPathFor(g.path));
+    startDialogThread({files, "--pick", "--save", target.filename().string(), "--title", "Images", "--", target.parent_path().string()}, true);
 }
 
 // ---- switching away from edits ---------------------------------------------------------------------------------------------------------
@@ -298,7 +307,7 @@ void openPath(const std::string& given) {
     char real[4096];
     const std::string path = realpath(given.c_str(), real) ? std::string(real) : given;
     struct stat st{};
-    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) { say(fs::path(given).filename().string() + ": " + i18n::tr("This file is not a picture that can be shown")); return; }
+    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) { say(fs::path(given).filename().string() + ": " + ("This file is not a picture that can be shown")); return; }
     requestLoad(path);
 }
 void navigate(int delta) {
@@ -310,7 +319,7 @@ void trashPicture() {
     if (g.path.empty()) return;
     bool ok = false;
     runCapture({"gio", "trash", "--", g.path}, 8000, ok);
-    if (!ok) { say(i18n::tr("The picture could not be moved to the Trash")); return; }
+    if (!ok) { say(("The picture could not be moved to the Trash")); return; }
     const std::string gone = g.path;
     const auto it = std::find(g.siblings.begin(), g.siblings.end(), gone);
     int next = -1;
@@ -319,7 +328,7 @@ void trashPicture() {
         g.siblings.erase(it);
         if (!g.siblings.empty()) next = std::min(at, static_cast<int>(g.siblings.size()) - 1);
     }
-    say(std::string(i18n::tr("Moved to the Trash")) + ": " + fs::path(gone).filename().string());
+    say(std::string(("Moved to the Trash")) + ": " + fs::path(gone).filename().string());
     g.edits.clear();
     if (next >= 0) startLoad(g.siblings[static_cast<size_t>(next)]);
     else { if (g.image) cairo_surface_destroy(g.image); g.image = nullptr; g.path.clear(); g.index = -1; updateTitle(); }
@@ -800,15 +809,12 @@ volatile sig_atomic_t g_term = 0;
 void onTermSignal(int) { g_term = 1; }
 
 int run(int argc, char** argv) {
-    std::string lang;
     const std::string cfg = readFile(configPath());
-    jsonValue(cfg, "language", lang);
     std::string mat, style, scale;
     matsym::assetsDir() = assetsDir();
     matsym::enabled() = jsonValue(cfg, "materialIcons", mat) && mat == "1";
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
     if (jsonValue(cfg, "iconStyle", style)) g_iconStyle = (style == "filled-color" || style == "bold") ? "filled-color" : "line-duotone";
-    i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();
     findExtensions();

@@ -157,7 +157,7 @@ void drawGameNotes(App& app, cairo_t* cr, PangoLayout* L, const Rect& r, std::ve
         setFont(ph, kGnPx, false);
         pango_layout_set_width(ph, static_cast<int>(g_gn.textW * PANGO_SCALE));
         pango_layout_set_wrap(ph, PANGO_WRAP_WORD_CHAR);
-        pango_layout_set_text(ph, i18n::tr("Write something here...\nStart a line with - to get a button that copies it."), -1);
+        pango_layout_set_text(ph, ("Write something here...\nStart a line with - to get a button that copies it."), -1);
         setSource(cr, dim, 0.7);
         cairo_move_to(cr, 0, 0);
         pango_cairo_show_layout(cr, ph);

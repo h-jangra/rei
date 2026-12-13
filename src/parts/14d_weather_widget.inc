@@ -60,7 +60,7 @@ void weatherSkyHex(const WeatherData& w, Color& top, Color& bottom) {
 }
 
 std::string weatherSourceLine() {
-    std::string t = i18n::tr("Source: Open-Meteo");
+    std::string t = ("Source: Open-Meteo");
     size_t p = t.find(':'), len = 1;
     if (const size_t q = t.find("\xEF\xBC\x9A"); q != std::string::npos && q < p) { p = q; len = 3; }
     if (p == std::string::npos) return t;

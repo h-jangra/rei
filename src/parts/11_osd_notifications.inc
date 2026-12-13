@@ -79,7 +79,7 @@ void drawOsd(App& app) {
         PangoLayout* layout = pango_cairo_create_layout(cr);
         PangoFontDescription* fd = pango_font_description_from_string("Sans Bold 9");
         pango_layout_set_font_description(layout, fd);
-        const std::string label = muted ? i18n::tr("Muted") : std::to_string(percent) + "%";
+        const std::string label = muted ? ("Muted") : std::to_string(percent) + "%";
         pango_layout_set_text(layout, label.c_str(), -1);
         int tw = 0, th = 0;
         pango_layout_get_pixel_size(layout, &tw, &th);

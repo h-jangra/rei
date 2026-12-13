@@ -616,7 +616,7 @@ bool powerEventsPending(int fd) {
 }
 
 bool readVolume(App& app) {
-    FILE* f = popen("wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null", "r");
+    FILE* f = popen("timeout 1s wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null", "r");
     if (!f) return false;
     char line[128] = {};
     const char* got = std::fgets(line, sizeof line, f);
@@ -662,6 +662,24 @@ void runDetachedArgs(std::vector<const char*> argv) {
     posix_spawn_file_actions_destroy(&actions);
 }
 void runDetached(std::initializer_list<const char*> args) { runDetachedArgs(std::vector<const char*>(args)); }
+
+// The Files app is the file dialog of the shell (`rei-files --pick`): it sits beside this program. "" when it is not installed.
+std::string filesProgram() {
+    char exe[4096];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n > 0) {
+        exe[n] = 0;
+        std::string path = exe;
+        path = path.substr(0, path.rfind('/') + 1) + "rei-files";
+        if (access(path.c_str(), X_OK) == 0) return path;
+    }
+    if (const char* p = std::getenv("PATH")) {
+        std::istringstream in(p);
+        for (std::string dir; std::getline(in, dir, ':');)
+            if (!dir.empty() && access((dir + "/rei-files").c_str(), X_OK) == 0) return dir + "/rei-files";
+    }
+    return "";
+}
 
 int startAudioWatcher() {
     int p[2];

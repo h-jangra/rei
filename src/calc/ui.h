@@ -317,7 +317,7 @@ void drawMain(cairo_t* cr, const Rect& r) {
     const double mh = 38;
     int idx = 0;
     for (const char* label : {"Basic", "Scientific", "Programming", "Convert"}) {
-        const std::string t = i18n::tr(label);
+        const std::string t = (label);
         const double w = chipWidth(t);
         chip(cr, {x, in.y, w, mh}, t, static_cast<int>(g.mode) == idx, ModeBtn, idx);
         x += w + 6;
@@ -368,7 +368,7 @@ void drawSide(cairo_t* cr, const Rect& r) {
     double x = r.x + pad;
     int idx = 0;
     for (const char* label : {"History", "Variables", "Functions"}) {
-        const std::string t = i18n::tr(label);
+        const std::string t = (label);
         const double w = std::min(chipWidth(t, 13) - 4, (r.w - 2 * pad - 12) / 3);
         chip(cr, {x, r.y + pad, w, 34}, t, static_cast<int>(g.tab) == idx, TabBtn, idx, 13);
         x += w + 6;
@@ -387,7 +387,7 @@ void drawSide(cairo_t* cr, const Rect& r) {
         if (g.history.empty()) placeholder(cr, list, "history", "No calculations yet");
         else {
             const double clearH = 34;
-            const std::string label = i18n::tr("Clear history");
+            const std::string label = ("Clear history");
             const double cw = chipWidth(label, 13);
             chip(cr, {list.x + list.w - cw, y, cw, clearH}, label, false, HistClear, 0, 13);
             y += clearH + 8;
@@ -497,7 +497,7 @@ void drawSettings(cairo_t* cr, int W, int H) {
     rrect(cr, x, y, w, h, 28);
     cairo_fill(cr);
     hot({x, y, w, h}, PanelCard);
-    text(cr, i18n::tr("Settings"), x + pad, y + pad, 22, true, color("on_surface"));
+    text(cr, ("Settings"), x + pad, y + pad, 22, true, color("on_surface"));
     double cy = y + pad + 28 + 14;
     auto section = [&](const char* label) { text(cr, label, x + pad, cy, 13, true, color("on_surface_variant")); cy += 18; };
     auto chipRow = [&](std::vector<std::pair<std::string, int>> items, int id, int current) {
@@ -511,14 +511,14 @@ void drawSettings(cairo_t* cr, int W, int H) {
         cy += rowH + 14;
     };
     section("Angle unit");
-    chipRow({{i18n::tr("Degrees"), 0}, {i18n::tr("Radians"), 1}, {i18n::tr("Gradians"), 2}}, SetAngle, static_cast<int>(g.env.angle));
+    chipRow({{("Degrees"), 0}, {("Radians"), 1}, {("Gradians"), 2}}, SetAngle, static_cast<int>(g.env.angle));
     section("Number format");
-    chipRow({{i18n::tr("Automatic"), 0}, {i18n::tr("Fixed"), 1}, {i18n::tr("Scientific"), 2}, {i18n::tr("Engineering"), 3}}, SetStyle, static_cast<int>(g.fmt.style));
+    chipRow({{("Automatic"), 0}, {("Fixed"), 1}, {("Scientific"), 2}, {("Engineering"), 3}}, SetStyle, static_cast<int>(g.fmt.style));
     section("Accuracy");
     chipRow({{"6", 6}, {"8", 8}, {"10", 10}, {"12", 12}, {"15", 15}, {"17", 17}}, SetDigits, g.fmt.digits);
-    switchRow(cr, {x + pad - 12, cy, w - 2 * pad + 24, 48}, i18n::tr("Thousands separators"), g.fmt.thousands, SetThousands);
+    switchRow(cr, {x + pad - 12, cy, w - 2 * pad + 24, 48}, ("Thousands separators"), g.fmt.thousands, SetThousands);
     cy += 48;
-    switchRow(cr, {x + pad - 12, cy, w - 2 * pad + 24, 48}, i18n::tr("Trailing zeros"), g.fmt.trailingZeros, SetTrailing);
+    switchRow(cr, {x + pad - 12, cy, w - 2 * pad + 24, 48}, ("Trailing zeros"), g.fmt.trailingZeros, SetTrailing);
 }
 
 // ---- the window --------------------------------------------------------------------------------------------------------------------------

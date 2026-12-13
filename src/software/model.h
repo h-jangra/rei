@@ -38,6 +38,21 @@ inline std::string trim(const std::string& s) {
     while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) b--;
     return s.substr(a, b - a);
 }
+inline double sizeBytes(const std::string& s) {
+    if (s.empty()) return -1;
+    char* end = nullptr;
+    const double n = std::strtod(s.c_str(), &end);
+    if (end == s.c_str()) return -1;
+    const std::string u = lower(trim(end));
+    double m = 1;
+    if (u == "b" || u.empty()) m = 1;
+    else if (u == "kib" || u == "kb" || u == "k") m = 1024;
+    else if (u == "mib" || u == "mb" || u == "m") m = 1024.0 * 1024;
+    else if (u == "gib" || u == "gb" || u == "g") m = 1024.0 * 1024 * 1024;
+    else if (u == "tib" || u == "tb" || u == "t") m = 1024.0 * 1024 * 1024 * 1024;
+    else m = 1; // bare number (xbps gives bytes)
+    return n * m;
+}
 inline std::vector<std::string> lines(const std::string& text) {
     std::vector<std::string> out;
     std::istringstream in(text);

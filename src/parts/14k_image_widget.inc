@@ -16,7 +16,7 @@ void imageWEditButton(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     pango_font_description_set_absolute_size(fd, 13 * PANGO_SCALE);
     pango_layout_set_font_description(layout, fd);
     pango_font_description_free(fd);
-    pango_layout_set_text(layout, i18n::tr("Change image"), -1);
+    pango_layout_set_text(layout, ("Change image"), -1);
     int tw = 0, th = 0;
     pango_layout_get_pixel_size(layout, &tw, &th);
     constexpr double kGap = 8, kPad = 16;
@@ -93,7 +93,9 @@ void imageWPick() {
     char exe[512] = {};
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     if (n <= 0) return;
-    const std::string cmd = "p=$(zenity --file-selection --title='Choose an image' --file-filter='Images | *.png *.jpg *.jpeg *.webp *.avif *.bmp *.gif *.tiff *.PNG *.JPG *.JPEG *.WEBP') && [ -n \"$p\" ] && '" + std::string(exe, n) + "' \"set customImagePath $p\"";
+    const std::string files = filesProgram();
+    if (files.empty()) return;
+    const std::string cmd = "p=$('" + files + "' --pick --title='Choose an image' --filter='*.png;*.jpg;*.jpeg;*.webp;*.avif;*.bmp;*.gif;*.tiff;*.PNG;*.JPG;*.JPEG;*.WEBP') && [ -n \"$p\" ] && '" + std::string(exe, n) + "' \"set customImagePath $p\"";
     runDetached({"bash", "-c", cmd.c_str()});
 }
 

@@ -257,7 +257,7 @@ bool updateClock(App& app) {
     localtime_r(&now, &tm);
     char t[16], d[32];
     std::strftime(t, sizeof t, app.cfg.clock24 ? "%H:%M" : "%-I:%M", &tm);
-    i18n::strftime(d, sizeof d, app.cfg.clockDate ? "%a %d %b" : "", &tm);
+    std::strftime(d, sizeof d, app.cfg.clockDate ? "%a %d %b" : "", &tm);
     char ap[8] = "";
     if (!app.cfg.clock24) std::strftime(ap, sizeof ap, "%p", &tm);
     if (app.clockTime == t && app.clockDate == d && app.clockAmPm == ap) return false;

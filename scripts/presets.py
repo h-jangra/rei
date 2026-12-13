@@ -32,7 +32,7 @@ EXCLUDE = {
     "language", "clock24", "volumeMax", "volumeStep", "batteryLow", "batteryCritical", "batteryNotify",
     "peripheralNotify", "peripheralLow", "peripheralCritical", "unlockKeyring", "lockOnStart",
     "screenshotCopy", "screenshotWindows", "recordAudio", "recordDesktop", "recordFps", "recordEditorCompatible", "screenshotDir", "recordDir",
-    "notificationTimeout", "doNotDisturb", "keepAwake", "updatesEnable", "updatesAur", "updatesFlatpak", "updatesInterval",
+    "notificationTimeout", "doNotDisturb", "keepAwake", "updatesEnable", "updatesInterval",
     "weatherCity", "weatherInterval", "weatherUnit", "preferredPlayer", "terminal", "worldClocks", "searchEngine",
     "lyricsProvider", "aiClaude", "aiCodex", "aiCodexResetFormat", "aiTokenLimit", "avatarPath", "avatarPicture", "dockPinned",
     "trayExceptions", "barScreens", "widgetScreen",

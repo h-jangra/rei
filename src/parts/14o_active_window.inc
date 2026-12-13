@@ -2,8 +2,8 @@
 bool awinUpdate(App& app, std::string cls, std::string title) {
     const bool hasWindow = !cls.empty();
     if (!hasWindow) {
-        cls = i18n::tr("Desktop");
-        title = std::string(i18n::tr("Workspace")) + " " + std::to_string(app.workspace);
+        cls = ("Desktop");
+        title = std::string(("Workspace")) + " " + std::to_string(app.workspace);
     }
     std::string iconFor;
     if (hasWindow) {

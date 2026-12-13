@@ -167,7 +167,7 @@ void setGitDashboard(const std::string& cwd, bool dashboard) {
         if (!ec && !g_file_set_contents(pref.c_str(), "", 0, nullptr))
             ec = std::make_error_code(std::errc::io_error);
     }
-    if (ec) say(i18n::tr("Could not save the Git view preference"));
+    if (ec) say(("Could not save the Git view preference"));
     g.dirty = true;
 }
 

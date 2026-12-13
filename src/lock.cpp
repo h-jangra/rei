@@ -1,5 +1,4 @@
 #include <cairo.h>
-#include "i18n.h"
 #include "identity.h"
 #include "oled.h"
 #include "shapes.h"
@@ -634,7 +633,7 @@ bool fpEnrolled(const std::string& user) {
         while ((n = fread(buf, 1, sizeof buf, f)) > 0 && out.size() < 4096) out.append(buf, n);
         pclose(f);
     }
-    return out.find("ingerprints for user") != std::string::npos;  // ("Fingerprints for user ...:" lists them; spelled so, the i18n extractor does not take it for a text)
+    return out.find("ingerprints for user") != std::string::npos;  // ("Fingerprints for user ...:" lists them; spelled so, it is not taken for a text of the interface)
 }
 
 // One try waits for a finger (pam_fprintd gives up after its own timeout); after a miss or a timeout it tries again.
@@ -1122,7 +1121,7 @@ void paintPlayer(cairo_t* cr, int W, int H) {
     const double right = W - 96, width = std::min(620.0, W * 0.36), x0 = right - width;
     const double maxTitleH = std::min(H * 0.5, 520.0);
 
-    std::string label = i18n::tr("Now playing");
+    std::string label = ("Now playing");
     for (char& ch : label) if (static_cast<unsigned char>(ch) < 0x80) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
     PangoLayout* ll = blockLayout(cr, label, 22, false, width, 0.2, 1.0);
     int lw = 0, lh = 0;
@@ -1242,7 +1241,7 @@ void paintFrame(cairo_t* cr, int W, int H, const std::string& connector = {}) {
     tm lt{};
     localtime_r(&now, &lt);
     char buf[64];
-    i18n::strftime(buf, sizeof buf, "%A, %e %B", &lt);
+    std::strftime(buf, sizeof buf, "%A, %e %B", &lt);
     {
         std::string d = buf;
         const size_t dbl = d.find("  ");
@@ -2108,7 +2107,7 @@ void readClockConfig(const std::string& config) {
                 clock24.find_first_not_of(" \t\r\n", 1) != std::string::npos;
     if (g.clock24) return;
 
-    // Keep the process time locale for the date, which i18n translates separately.
+    // Keep the process time locale for the date.
     const locale_t locale = newlocale(LC_TIME_MASK, "", nullptr);
     if (!locale) return;
     for (size_t i = 0; i < g.clockPeriods.size(); ++i) {
@@ -2130,12 +2129,6 @@ int main(int argc, char** argv) {
     loadColors();
     applyShellFont(fontFamilyFromConfig(configFile()), fontWeightFromConfig(configFile(), "fontWeightText", 450), fontWeightFromConfig(configFile(), "fontWeightTitle", 550));
     const std::string config = readFile(configFile());
-    {
-        std::string lang;
-        jsonValue(config, "language", lang);
-        const std::string cd = configFile().substr(0, configFile().rfind('/'));
-        i18n::load(lang, assetsDir(), cd + "/i18n");
-    }
     readClockConfig(config);
     g.sharedWallpaper = readFile(stateDir() + "/wallpaper.txt");
     while (!g.sharedWallpaper.empty() && (g.sharedWallpaper.back() == '\n' || g.sharedWallpaper.back() == '\r'))

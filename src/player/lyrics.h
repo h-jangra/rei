@@ -6,8 +6,8 @@
 enum LyricStyle { LyClassic, LyCentre, LyLeft, LyKaraoke, LyTwoLines, LyTimes, LyPill, LyStyleCount };
 
 const char* lyricStyleName(int s) {
-    static const std::string names[LyStyleCount] = {i18n::tr("Classic"),   i18n::tr("Centred"),  i18n::tr("Left"),       i18n::tr("Karaoke"),
-                                                    i18n::tr("Two lines"), i18n::tr("Timestamps"), i18n::tr("Pill")};
+    static const std::string names[LyStyleCount] = {("Classic"),   ("Centred"),  ("Left"),       ("Karaoke"),
+                                                    ("Two lines"), ("Timestamps"), ("Pill")};
     return names[std::clamp(s, 0, static_cast<int>(LyStyleCount) - 1)].c_str();
 }
 
@@ -95,7 +95,7 @@ double lyricFill(size_t i) {
 }
 
 void lyricsEmpty(cairo_t* cr, const Rect& area) {
-    const std::string msg = g.lyricsStatus == "loading" ? i18n::tr("Searching the lyrics…") : g.current < 0 ? i18n::tr("Play something to see its lyrics") : i18n::tr("No synced lyrics for this song");
+    const std::string msg = g.lyricsStatus == "loading" ? ("Searching the lyrics…") : g.current < 0 ? ("Play something to see its lyrics") : ("No synced lyrics for this song");
     placeholder(cr, area, "music-notes", msg);
 }
 

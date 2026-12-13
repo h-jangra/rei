@@ -20,8 +20,6 @@ struct NotesPage final : ToolPage {
     NoteStore store;
     conv::Proc picker;
     MarkdownPortal portal;
-    enum class Picker { Files, KDialog, Zenity };
-    Picker pickerKind = Picker::Files;
     TextEditor ed;
     MdBar mdbar;
     Bubble tip;
@@ -166,15 +164,9 @@ struct NotesPage final : ToolPage {
         openNote(store.create(), true);
     }
     void launchPicker() {
-        const std::string title = i18n::tr("Open Markdown file");
-        const std::string pattern = "*.md *.MD *.markdown *.MARKDOWN";
-        std::vector<std::string> args;
-        switch (pickerKind) {
-            case Picker::Files: args = {projectDir() + "/build/rei-files", "--pick-markdown"}; break;
-            case Picker::KDialog: args = {"kdialog", "--title", title, "--getopenfilename", homeDir() + "/", pattern}; break;
-            case Picker::Zenity: args = {"zenity", "--file-selection", "--title=" + title, "--file-filter=" + pattern}; break;
-        }
-        if (!picker.start(args, false)) fail("Could not open the file dialog");
+        const std::string files = filesProgram();
+        if (files.empty()) { fail("The Files app is not installed"); return; }
+        if (!picker.start({files, "--pick-markdown"}, false)) fail("Could not open the file dialog");
     }
     void pickMarkdown() {
         if (picker.active() || portal.waiting() || !flush()) return;
@@ -182,30 +174,20 @@ struct NotesPage final : ToolPage {
         const char* id = app ? g_app_info_get_id(app) : nullptr;
         const bool files = id && std::strcmp(id, "rei-files.desktop") == 0;
         if (app) g_object_unref(app);
-        if (files) {
-            pickerKind = Picker::Files;
-            launchPicker();
-        } else openPortal();
+        if (files) launchPicker();
+        else openPortal();
     }
     void openPortal() {
-        if (!portal.start(i18n::tr("Open Markdown file"))) openFallbackPicker();
+        if (!portal.start(("Open Markdown file"))) openFallbackPicker();
     }
-    void openFallbackPicker() {
-        pickerKind = Picker::KDialog;
-        launchPicker();
-    }
+    void openFallbackPicker() { launchPicker(); }  // the Files picker, even when it is not the default file manager
+
     void finishPicker() {
-        const int code = picker.exitCode();
-        if (pickerKind == Picker::Files && (code == 127 || code == 2 || (code == 0 && picker.output().empty()))) {
-            openPortal();
-            return;
-        }
-        if (pickerKind == Picker::KDialog && code == 127) { pickerKind = Picker::Zenity; launchPicker(); return; }
-        if (code == 127) { fail("No file dialog found"); return; }
-        if (picker.exitCode() != 0) return;
+        // The output is the truth, not the exit code: the code can be lost to another reaper of the child.
         std::string path = picker.output();
         if (!path.empty() && path.back() == '\n') path.pop_back();
-        addMarkdown(path);
+        if (!path.empty()) { addMarkdown(path); return; }
+        if (picker.exitCode() == 127) fail("No file dialog found");
     }
     void addMarkdown(const std::string& path) {
         if (path.empty() || path.find_first_of("\r\n") != std::string::npos || path.find('\0') != std::string::npos) { fail("Could not read the Markdown file"); return; }
@@ -544,7 +526,7 @@ struct NotesPage final : ToolPage {
             if (md >= 0) {
                 const MdTool& t = kMdTools[mdbar.btns[static_cast<size_t>(md)].tool];
                 const Rect& r = mdbar.btns[static_cast<size_t>(md)].r;
-                const std::string name = i18n::tr(t.tip), keys = t.keys;
+                const std::string name = (t.tip), keys = t.keys;
                 bubbleShow(tip, t.tip, keys.empty() ? name : name + " (" + keys + ")", r.x, r.y, r.w, r.h, W, H);
             } else bubbleHide(tip);
         }
@@ -739,11 +721,11 @@ struct NotesPage final : ToolPage {
     }
     static MdWords mdWords() {
         MdWords w;
-        w.bold = i18n::tr("bold text");
-        w.italic = i18n::tr("italic text");
-        w.strike = i18n::tr("strikethrough text");
-        w.code = i18n::tr("code");
-        w.link = i18n::tr("link text");
+        w.bold = ("bold text");
+        w.italic = ("italic text");
+        w.strike = ("strikethrough text");
+        w.code = ("code");
+        w.link = ("link text");
         return w;
     }
     void applyResult(const MdEditResult& r) {

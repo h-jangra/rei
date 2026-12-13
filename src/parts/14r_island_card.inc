@@ -101,17 +101,17 @@ struct IcPowerGeom { double w = 0; std::vector<double> left, width; std::string 
 const IcPowerGeom& icPowerGeom() {
     static IcPowerGeom g;
     std::string key;
-    for (const PowerAction& a : kPowerActions) key += std::string(i18n::tr(a.label)) + "|";
-    key += i18n::tr("Confirm");
+    for (const PowerAction& a : kPowerActions) key += std::string((a.label)) + "|";
+    key += ("Confirm");
     if (g.key == key) return g;
     cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
     cairo_t* cr = mkcr(surf);
     PangoLayout* L = pango_cairo_create_layout(cr);
-    const double confirmW = clkTextWidth(L, i18n::tr("Confirm"), kIcPLabelPx, false);
+    const double confirmW = clkTextWidth(L, ("Confirm"), kIcPLabelPx, false);
     std::vector<double> nat;
     double sum = 0;
     for (const PowerAction& a : kPowerActions) {
-        nat.push_back(std::max({static_cast<double>(clkTextWidth(L, i18n::tr(a.label), kIcPLabelPx, false)), confirmW, 40.0}) + 2 * kIcPAir);
+        nat.push_back(std::max({static_cast<double>(clkTextWidth(L, (a.label), kIcPLabelPx, false)), confirmW, 40.0}) + 2 * kIcPAir);
         sum += nat.back();
     }
     g_object_unref(L);
@@ -402,7 +402,7 @@ void islandPowerPaint(App& app, cairo_t* cr) {
         const Color ink = mixColor(lit, rest, prox);
         const double isz = 26 + 12 * prox, cx = g.left[static_cast<size_t>(i)] + g.width[static_cast<size_t>(i)] / 2;
         drawIcon(cr, armed ? "check-circle" : kPowerActions[i].icon, cx - isz / 2, kIcPPad + kIcPIconCy - isz / 2, isz, ink, prox > 0.5);
-        clkText(cr, L, armed ? i18n::tr("Confirm") : i18n::tr(kPowerActions[i].label), kIcPLabelPx, false, g.left[static_cast<size_t>(i)], kIcPPad + kIcPLabelCy, ink, 1, g.width[static_cast<size_t>(i)], 1);
+        clkText(cr, L, armed ? ("Confirm") : (kPowerActions[i].label), kIcPLabelPx, false, g.left[static_cast<size_t>(i)], kIcPPad + kIcPLabelCy, ink, 1, g.width[static_cast<size_t>(i)], 1);
     }
     g_object_unref(L);
 }
@@ -479,7 +479,7 @@ std::string islandUptime() {
     double secs = 0;
     f >> secs;
     const long m = static_cast<long>(secs) / 60, d = m / 1440, h = (m % 1440) / 60;
-    return std::string(i18n::tr("Uptime")) + " \u2022 " + (d > 0 ? std::to_string(d) + "d " : "") + (d > 0 || h > 0 ? std::to_string(h) + "h " : "") + std::to_string(m % 60) + "m";
+    return std::string(("Uptime")) + " \u2022 " + (d > 0 ? std::to_string(d) + "d " : "") + (d > 0 || h > 0 ? std::to_string(h) + "h " : "") + std::to_string(m % 60) + "m";
 }
 void islandIdlePaint(App& app, cairo_t* cr) {
     UserW& X = app.userW;
@@ -1124,20 +1124,20 @@ bool islandLiveOsd(App& app, int kind) {
 
 void islandLiveBattery(App& app, int pct, int what) {
     const std::string v = std::to_string(pct) + "%";
-    if (what == 1) islandLive(app, "battery", "battery-charge", i18n::tr("Charging"), v, "primary", "primary", 3.5);
-    else if (what == 4) islandLive(app, "battery", "battery-full", i18n::tr("Fully charged"), v, "primary", "primary", 3.5);
-    else islandLive(app, "battery", "battery-low", i18n::tr(what == 3 ? "Battery critical" : "Low Battery"), v, "error", "error", 5.0);
+    if (what == 1) islandLive(app, "battery", "battery-charge", ("Charging"), v, "primary", "primary", 3.5);
+    else if (what == 4) islandLive(app, "battery", "battery-full", ("Fully charged"), v, "primary", "primary", 3.5);
+    else islandLive(app, "battery", "battery-low", (what == 3 ? "Battery critical" : "Low Battery"), v, "error", "error", 5.0);
 }
 
 void islandLiveRecording(App& app, bool started) {
     if (started) { g_icRecShown = true; g_recStartAt = std::chrono::steady_clock::now(); }
     else g_icRecShown = false;
-    if (started) islandLive(app, "recording", "", i18n::tr("Recording"), i18n::tr("Started"), "error", "on_surface_variant", 2.5, true);
-    else islandLive(app, "recording", "check-circle", i18n::tr("Recording"), i18n::tr("Saved"), "primary", "primary", 3.0);
+    if (started) islandLive(app, "recording", "", ("Recording"), ("Started"), "error", "on_surface_variant", 2.5, true);
+    else islandLive(app, "recording", "check-circle", ("Recording"), ("Saved"), "primary", "primary", 3.0);
 }
 
 void islandLiveDnd(App& app, bool on) {
-    islandLive(app, "dnd", "moon", i18n::tr("Do Not Disturb"), i18n::tr(on ? "On" : "Off"), on ? "primary" : "on_surface_variant", on ? "primary" : "on_surface_variant", 2.5);
+    islandLive(app, "dnd", "moon", ("Do Not Disturb"), (on ? "On" : "Off"), on ? "primary" : "on_surface_variant", on ? "primary" : "on_surface_variant", 2.5);
 }
 
 void islandLiveTrack(App& app) {

@@ -171,12 +171,6 @@ inline bool validNotifPosition(const std::string& p) {
         if (p == n) return true;
     return false;
 }
-inline bool validLanguage(const std::string& s) {
-    if (s.size() > 12) return false;
-    for (const char c : s)
-        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-') return false;
-    return true;
-}
 inline bool validBarClock(const std::string& s) {
     for (const char* n : {"pill", "minimal", "outline", "tiles", "badge", "stacked", "analog", "split", "compact", "dot", "bold", "m3"})
         if (s == n) return true;
@@ -328,8 +322,6 @@ struct Config {
     int notchWidth = 0;
     int barOpacity = 80;
     int updatesEnable = 1;
-    int updatesAur = 0;
-    int updatesFlatpak = 0;
     int updatesInterval = 60;
     int updatesMinShow = 0;  // the bar shows the updates widget from this many pending updates (0: always)
     std::string cornerTL = "none", cornerTR = "controlcenter", cornerBL = "media", cornerBR = "wallpapers";
@@ -414,7 +406,6 @@ struct Config {
     std::string terminal = "kitty";
     std::string weatherCity;
     int clock24 = 1;
-    std::string language;
     std::string sideWidgetStyles;
     std::string widgetStyles;
     std::string barClock = "pill";
@@ -1847,7 +1838,6 @@ struct App {
     std::chrono::steady_clock::time_point updatesLast{};
     int updatesTotal = -1;
     time_t updatesStamp = -1;
-    int updatesSources = -1;
     bool updatesChecking = false;
     std::chrono::steady_clock::time_point updatesCheckEnd{};
     std::chrono::steady_clock::time_point updatesRecheckAt{};
@@ -2430,10 +2420,10 @@ double awinBarW(const App& app) {
 // On a group cell the cover is the size of the M3 disc and sits as far from the left edge of the cell as from its top and bottom.
 bool mediaOnCell(const App& app) { return hasGroupCell(app.cfg, "media"); }
 double musicCoverPx(const App& app) { const std::string s = widgetStyle(app, "media"); return genericFrame(s) || mediaOnCell(app) ? kM3Disc : s == "compact" ? 23 : kMusicArt; }
-std::string musicArtistShown(const App& app) { return app.musicStatus.empty() ? std::string(i18n::tr("Play")) : app.musicArtist; }
+std::string musicArtistShown(const App& app) { return app.musicStatus.empty() ? std::string(("Play")) : app.musicArtist; }
 std::string musicTitleShown(const App& app) {
     if (!app.musicStatus.empty()) return app.musicTitle;
-    return widgetStyle(app, "media") == "compact" ? std::string(i18n::tr("Play something")) : std::string(i18n::tr("Something"));
+    return widgetStyle(app, "media") == "compact" ? std::string(("Play something")) : std::string(("Something"));
 }
 constexpr double kMediaCompactWidth = 40;
 bool mediaHorizontalCompact(const App& app) { return !sideBar(app) && app.cfg.mediaHorizontalStyle == "compact"; }

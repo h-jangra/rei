@@ -159,7 +159,7 @@ void drawNowPlaying(cairo_t* cr, const Rect& card) {
     // The names.
     // The names, centred and wrapped onto more lines when they are long (nothing is cut while there is room; in a small window the lines are limited).
     const double ty = coverY + coverSize + 18;
-    const std::string title = info ? info->title : i18n::tr("Nothing playing");
+    const std::string title = info ? info->title : ("Nothing playing");
     const std::string artist = info ? info->artist : "", album = info ? info->album : "";
     const double avail = std::max(40.0, barY - 14 - ty);
     auto block = [&](const std::string& s, double px, bool bold, int maxLines) {
@@ -216,7 +216,7 @@ void drawNowPlaying(cairo_t* cr, const Rect& card) {
             cairo_fill(cr);
             icon(cr, "skip-next", c.x + 14 + 12, c.y + 14 + 12, 24, color("on_secondary_container"));
             const player::TrackInfo nt = trackInfo(g.nextIndex);
-            text(cr, i18n::tr("Up next"), c.x + 78, c.y + 12, 12, false, color("on_surface_variant"), 0.8, c.w - 78 - 16);
+            text(cr, ("Up next"), c.x + 78, c.y + 12, 12, false, color("on_surface_variant"), 0.8, c.w - 78 - 16);
             text(cr, nt.title, c.x + 78, c.y + 29, 16, true, color("on_surface"), 1, c.w - 78 - 16);
             text(cr, nt.artist, c.x + 78, c.y + 51, 13, false, color("on_surface_variant"), 0.8, c.w - 78 - 16);
         }
@@ -331,14 +331,14 @@ void dragScrollMark(double py) {
 // ---- the queue -------------------------------------------------------------------------------------------------------------------------------
 void drawQueue(cairo_t* cr, const Rect& whole) {
     const Rect searchRect{whole.x + 4, whole.y, whole.w - 8, 44};
-    drawField(cr, searchRect, SearchField, g.search, 1, i18n::tr("Search songs"), true);
+    drawField(cr, searchRect, SearchField, g.search, 1, ("Search songs"), true);
     if (!g.search.s.empty() && !g.queue.empty()) {
         const std::string n = std::to_string(g.view.size()) + " / " + std::to_string(g.queue.size());
         text(cr, n, searchRect.x + searchRect.w - 46 - 90, searchRect.y + 14, 13, false, color("on_surface_variant"), 0.8, 90, 2);
     }
     const Rect area{whole.x, whole.y + 56, whole.w, whole.h - 56};
     if (g.queue.empty() || g.view.empty()) {
-        const std::string msg = g.queue.empty() ? i18n::tr("The queue is empty. Open a folder with the button above.") : i18n::tr("No song matches your search");
+        const std::string msg = g.queue.empty() ? ("The queue is empty. Open a folder with the button above.") : ("No song matches your search");
         placeholder(cr, area, g.queue.empty() ? "folder-open" : "magnifer", msg);
         return;
     }
@@ -443,7 +443,7 @@ void drawSongs(cairo_t* cr, const Rect& whole, const std::vector<std::string>& s
         cairo_arc(cr, back.x + headH / 2, back.y + headH / 2, headH / 2, 0, 2 * M_PI);
         cairo_fill(cr);
         icon(cr, "alt-arrow-left", back.x + (headH - 22) / 2, back.y + (headH - 22) / 2, 22, color("on_surface"));
-        const std::string all = i18n::tr("Play all");
+        const std::string all = ("Play all");
         const double allW = textWidth(all, 15, true) + 70;
         const Rect b{whole.x + whole.w - 4 - allW, whole.y, allW, headH};
         const bool can = !songs.empty(), hov = can && hot(b, PlayAll);
@@ -456,7 +456,7 @@ void drawSongs(cairo_t* cr, const Rect& whole, const std::vector<std::string>& s
         area = {whole.x, whole.y + 56, whole.w, whole.h - 56};
     }
     if (songs.empty()) {
-        placeholder(cr, area, detail ? "playlist" : "heart", detail ? i18n::tr("This playlist is empty. Right click a song to add it.") : i18n::tr("No favorites yet. Tap the heart of a song to keep it here."));
+        placeholder(cr, area, detail ? "playlist" : "heart", detail ? ("This playlist is empty. Right click a song to add it.") : ("No favorites yet. Tap the heart of a song to keep it here."));
         return;
     }
     constexpr double rowH = 56, gap = 4, btn = 36, btnGap = 4, btnEdge = 10;
@@ -512,9 +512,9 @@ void drawPlaylists(cairo_t* cr, const Rect& whole) {
     if (g.playlistsDirty) refreshPlaylists();
     if (!g.openList.empty()) { drawSongs(cr, whole, g.openSongs, true); return; }
     const bool canSave = !g.queue.empty() && !cleanPlaylistName(g.plName.s).empty();
-    const std::string saveLabel = i18n::tr("Save queue");
+    const std::string saveLabel = ("Save queue");
     const double saveW = textWidth(saveLabel, 15, true) + 70;
-    drawField(cr, {whole.x + 4, whole.y, whole.w - 8 - saveW - 8, 44}, NameField, g.plName, 2, i18n::tr("Name of a new playlist"), false);
+    drawField(cr, {whole.x + 4, whole.y, whole.w - 8 - saveW - 8, 44}, NameField, g.plName, 2, ("Name of a new playlist"), false);
     {
         const Rect b{whole.x + whole.w - 4 - saveW, whole.y, saveW, 44};
         const bool hov = canSave && hot(b, SaveList);
@@ -550,14 +550,14 @@ void drawPlaylists(cairo_t* cr, const Rect& whole) {
         cairo_fill(cr);
         icon(cr, "playlist", row.x + 12 + 11, row.y + 10 + 11, 22, color("on_secondary_container"));
         text(cr, g.playlists[static_cast<size_t>(i)].name, row.x + 70, row.y + 12, 16, true, fg, 1, row.w - 70 - 72);
-        text(cr, std::to_string(g.playlists[static_cast<size_t>(i)].count) + " " + i18n::tr("songs"), row.x + 70, row.y + 36, 13, false, fg, 0.7, row.w - 70 - 72);
+        text(cr, std::to_string(g.playlists[static_cast<size_t>(i)].count) + " " + ("songs"), row.x + 70, row.y + 36, 13, false, fg, 0.7, row.w - 70 - 72);
         src(cr, delHot ? color("error_container") : color("surface_container_highest"), hov || delHot ? 1.0 : 0.0);
         cairo_arc(cr, del.x + 20, del.y + 20, 20, 0, 2 * M_PI);
         cairo_fill(cr);
         if (hov || delHot) icon(cr, "close-circle", del.x + 9, del.y + 9, 22, color(delHot ? "on_error_container" : "on_surface_variant"));
     }
     cairo_restore(cr);
-    if (g.playlists.empty()) placeholder(cr, area, "playlist", i18n::tr("No playlists yet. Type a name above to save the queue."));
+    if (g.playlists.empty()) placeholder(cr, area, "playlist", ("No playlists yet. Type a name above to save the queue."));
     drawScrollMark(cr, 1, area, content, g.plBand);
 }
 
@@ -641,7 +641,7 @@ void setTab(int to) {
 // clicked, the others are just their icon. It is centred in the window, between the name and the buttons.
 void drawTabs(cairo_t* cr, double W, double minX, double maxX, double y, double h) {
     constexpr int kTabs = 5;
-    const std::string names[kTabs] = {i18n::tr("Lyrics"), i18n::tr("Queue"), i18n::tr("Playlists"), i18n::tr("Favorites"), i18n::tr("Downloader")};
+    const std::string names[kTabs] = {("Lyrics"), ("Queue"), ("Playlists"), ("Favorites"), ("Downloader")};
     const char* icons[kTabs] = {"music-notes", "playlist", "checklist-minimalistic", "heart", "cloud-download"};
     const int ids[kTabs] = {TabLyrics, TabQueue, TabPlaylists, TabFavorites, TabDownloads};
     const int order[kTabs] = {1, 0, 3, 2, 4};
@@ -738,7 +738,7 @@ void drawSongMenu(cairo_t* cr, int W, int H) {
     src(cr, color("surface_container_high"));
     rrect(cr, x, y, w, h, 24);
     cairo_fill(cr);
-    const std::string title = i18n::tr("Add to playlist");
+    const std::string title = ("Add to playlist");
     text(cr, title, x + pad + 12, y + pad + (titleH - textHeight(title, 13, true)) / 2, 13, true, color("on_surface_variant"), 0.9, w - 2 * pad - 24);
     const Rect list{x + pad, y + pad + titleH, w - 2 * pad, listH};
     cairo_save(cr);
@@ -757,7 +757,7 @@ void drawSongMenu(cairo_t* cr, int W, int H) {
         if (m.has) icon(cr, "check-circle", r.x + r.w - 12 - 20, r.y + (rowH - 20) / 2, 20, fg);
     }
     if (none) {
-        const std::string hint = i18n::tr("Make playlists in the Playlists tab");
+        const std::string hint = ("Make playlists in the Playlists tab");
         const double hy = list.y + g.songMenuItems.size() * rowH - g.songMenuScroll;
         text(cr, hint, list.x + 12, hy + (rowH - textHeight(hint, 13, false)) / 2, 13, false, color("on_surface_variant"), 0.8, list.w - 24);
     }

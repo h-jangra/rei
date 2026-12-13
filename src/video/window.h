@@ -106,7 +106,7 @@ void openPath(const std::string& given) {
     char real[4096];
     const std::string path = realpath(given.c_str(), real) ? std::string(real) : given;
     struct stat st{};
-    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) { say(fs::path(given).filename().string() + ": " + i18n::tr("This file cannot be played")); return; }
+    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) { say(fs::path(given).filename().string() + ": " + ("This file cannot be played")); return; }
     play(path);
 }
 void navigate(int delta) {
@@ -116,11 +116,15 @@ void navigate(int delta) {
 }
 
 void startOpenDialog() {
-    std::thread([] {
+    const std::string files = filesProgram();
+    if (files.empty()) { say(("The Files app is not installed")); return; }
+    std::thread([files] {
         bool ok = false;
-        std::string out = runCapture({"zenity", "--file-selection", "--title=Videos", std::string("--file-filter=") + i18n::tr("Videos") + " | *.mp4 *.mkv *.webm *.avi *.mov *.m4v *.mpg *.mpeg *.ts *.wmv *.flv *.ogv *.3gp *.MP4 *.MKV *.WEBM *.AVI *.MOV"}, 0, ok);
+        std::string out = runCapture({files, "--pick", "--title", "Videos", "--filter",
+            "*.mp4;*.mkv;*.webm;*.avi;*.mov;*.m4v;*.mpg;*.mpeg;*.ts;*.wmv;*.flv;*.ogv;*.3gp;*.MP4;*.MKV;*.WEBM;*.AVI;*.MOV"}, 0, ok);
         while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
-        if (ok && !out.empty()) { std::lock_guard<std::mutex> lock(g.chosenMutex); g.chosenOpen.push_back(out); }
+        // The output is the truth, not the exit code: the code can be lost to another reaper of the child.
+        if (!out.empty()) { std::lock_guard<std::mutex> lock(g.chosenMutex); g.chosenOpen.push_back(out); }
         wake();
     }).detach();
 }
@@ -144,13 +148,13 @@ void setVolume(double v) {
     g.volume = std::clamp(v, 0.0, 130.0);
     if (g.muted && v > 0) { g.muted = false; setFlag("mute", false); }
     setDouble("volume", g.volume);
-    say(std::string(i18n::tr("Volume")) + " " + std::to_string(static_cast<int>(std::lround(g.volume))) + "%");
+    say(std::string(("Volume")) + " " + std::to_string(static_cast<int>(std::lround(g.volume))) + "%");
     saveSettings();
     touch();
 }
 void toggleMute() { g.muted = !g.muted; setFlag("mute", g.muted); saveSettings(); touch(); }
-void toggleAutoplay() { g.autoplay = !g.autoplay; saveSettings(); say(std::string(i18n::tr("Continuous playback")) + ": " + (g.autoplay ? i18n::tr("On") : i18n::tr("Off"))); touch(); }
-void cycleSpeed() { g.speed = vid::nextSpeed(g.speed); setDouble("speed", g.speed); say(std::string(i18n::tr("Speed")) + " " + vid::speedLabel(g.speed)); touch(); }
+void toggleAutoplay() { g.autoplay = !g.autoplay; saveSettings(); say(std::string(("Continuous playback")) + ": " + (g.autoplay ? ("On") : ("Off"))); touch(); }
+void cycleSpeed() { g.speed = vid::nextSpeed(g.speed); setDouble("speed", g.speed); say(std::string(("Speed")) + " " + vid::speedLabel(g.speed)); touch(); }
 // Goes to the next track of that kind ("sid" or "aid") and says which one it is.
 void cycleTrack(const char* prop, const char* label) {
     if (!g.loaded || !g.mpv) return;
@@ -182,7 +186,7 @@ void sayTrack() {
     const std::string id = prop(g.pendingTrack.c_str());
     std::string lang = prop(("current-tracks/" + kind + "/lang").c_str());
     std::string title = prop(("current-tracks/" + kind + "/title").c_str());
-    if (id == "no" || id.empty()) say(std::string(g.pendingTrackLabel) + ": " + i18n::tr("Off"));
+    if (id == "no" || id.empty()) say(std::string(g.pendingTrackLabel) + ": " + ("Off"));
     else say(std::string(g.pendingTrackLabel) + ": " + (!title.empty() ? title : !lang.empty() ? lang : id));
     g.pendingTrack.clear();
 }
@@ -199,7 +203,7 @@ void handleEvents() {
                 break;
             case MPV_EVENT_END_FILE: {
                 auto* e = static_cast<mpv_event_end_file*>(ev->data);
-                if (e && e->reason == MPV_END_FILE_REASON_ERROR) { say(i18n::tr("This file cannot be played")); g.loaded = false; g.hasVideo = false; g.path.clear(); updateTitle(); }
+                if (e && e->reason == MPV_END_FILE_REASON_ERROR) { say(("This file cannot be played")); g.loaded = false; g.hasVideo = false; g.path.clear(); updateTitle(); }
                 g.dirty = true;
                 break;
             }
@@ -257,10 +261,10 @@ bool handleKey(uint32_t key) {
         case XKB_KEY_q: case XKB_KEY_Q: g.running = false; return false;
         case XKB_KEY_n: case XKB_KEY_N: case XKB_KEY_Page_Down: navigate(1); return false;
         case XKB_KEY_p: case XKB_KEY_P: case XKB_KEY_Page_Up: navigate(-1); return false;
-        case XKB_KEY_bracketright: g.speed = std::min(4.0, g.speed + 0.25); setDouble("speed", g.speed); say(std::string(i18n::tr("Speed")) + " " + vid::speedLabel(g.speed)); return true;
-        case XKB_KEY_bracketleft: g.speed = std::max(0.25, g.speed - 0.25); setDouble("speed", g.speed); say(std::string(i18n::tr("Speed")) + " " + vid::speedLabel(g.speed)); return true;
-        case XKB_KEY_s: case XKB_KEY_S: cycleTrack("sid", i18n::tr("Subtitles")); return false;
-        case XKB_KEY_a: case XKB_KEY_A: cycleTrack("aid", i18n::tr("Audio")); return false;
+        case XKB_KEY_bracketright: g.speed = std::min(4.0, g.speed + 0.25); setDouble("speed", g.speed); say(std::string(("Speed")) + " " + vid::speedLabel(g.speed)); return true;
+        case XKB_KEY_bracketleft: g.speed = std::max(0.25, g.speed - 0.25); setDouble("speed", g.speed); say(std::string(("Speed")) + " " + vid::speedLabel(g.speed)); return true;
+        case XKB_KEY_s: case XKB_KEY_S: cycleTrack("sid", ("Subtitles")); return false;
+        case XKB_KEY_a: case XKB_KEY_A: cycleTrack("aid", ("Audio")); return false;
         case XKB_KEY_Home: seekTo(0, true); return false;
         default: return false;
     }
@@ -320,8 +324,8 @@ void onClick(uint32_t button) {
         case BtnMute: toggleMute(); return;
         case BtnSpeed: cycleSpeed(); return;
         case BtnAuto: toggleAutoplay(); return;
-        case BtnSubs: cycleTrack("sid", i18n::tr("Subtitles")); return;
-        case BtnAudio: cycleTrack("aid", i18n::tr("Audio")); return;
+        case BtnSubs: cycleTrack("sid", ("Subtitles")); return;
+        case BtnAudio: cycleTrack("aid", ("Audio")); return;
         case BtnFull: toggleFullscreen(); return;
         case Seek: g.seeking = true; dragSeek(); return;
         case Volume: g.draggingVolume = true; dragVolume(); return;
@@ -554,15 +558,12 @@ volatile sig_atomic_t g_term = 0;
 void onTermSignal(int) { g_term = 1; }
 
 int run(int argc, char** argv) {
-    std::string lang;
     const std::string cfg = readFile(configPath());
-    jsonValue(cfg, "language", lang);
     std::string mat, style, scale;
     matsym::assetsDir() = assetsDir();
     matsym::enabled() = jsonValue(cfg, "materialIcons", mat) && mat == "1";
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
     if (jsonValue(cfg, "iconStyle", style)) g_iconStyle = (style == "filled-color" || style == "bold") ? "filled-color" : "line-duotone";
-    i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();
     loadSettings();

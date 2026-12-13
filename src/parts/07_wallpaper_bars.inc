@@ -924,13 +924,6 @@ void applyConfig(App& app) {
     {
         static std::string lastFrameColor;
         if (app.cfg.frameColor != lastFrameColor) { lastFrameColor = app.cfg.frameColor; redrawFrames(app); }
-        static std::string lastLang = "\x01";
-        if (app.cfg.language != lastLang) {
-            const bool first = lastLang == "\x01";
-            lastLang = app.cfg.language;
-            i18n::load(app.cfg.language, assetsDir(), configDir() + "/i18n");
-            if (!first) { app.clockTime.clear(); updateClock(app); drawAll(app); }
-        }
         static std::string lastBarClock;
         if (widgetStyle(app, "clock") != lastBarClock) { lastBarClock = widgetStyle(app, "clock"); app.clockTime.clear(); updateClock(app); }
     }

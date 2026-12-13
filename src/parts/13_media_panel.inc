@@ -455,7 +455,7 @@ void mediaPaintLyrics(cairo_t* cr, PangoLayout* layout, const App& app, MediaPan
         if (M.lyricStatus == "none") {
             drawIcon(cr, "music_note", cx - 12, cy - 12, 24, C.onSecondaryContainer, true);
             mediaFont(layout, 11);
-            pango_layout_set_text(layout, i18n::tr("No lyrics found"), -1);
+            pango_layout_set_text(layout, ("No lyrics found"), -1);
             int tw = 0, th = 0;
             pango_layout_get_pixel_size(layout, &tw, &th);
             setSource(cr, C.subtext, alpha);
@@ -569,14 +569,14 @@ void mediaDrawEq(App& app, cairo_t* cr, PangoLayout* layout, const MediaColors& 
         cairo_move_to(cr, align == 1 ? x + (boxW - tw) / 2 : align == 2 ? x + boxW - tw : x, y - th / 2.0);
         pango_cairo_show_layout(cr, layout);
     };
-    text(i18n::tr("Equalizer"), 16, true, x0 + 2, top + 12, C.onLayer0, a);
+    text(("Equalizer"), 16, true, x0 + 2, top + 12, C.onLayer0, a);
     for (Rect& r : M.eqBand) r = {};
     for (Rect& r : M.eqChip) r = {};
     M.rEqToggle = {};
     if (!eqAvailable()) {
         pango_layout_set_width(layout, static_cast<int>((w - 20) * PANGO_SCALE));
         pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
-        text(i18n::tr("Install EasyEffects to use the equalizer"), 14, false, x0 + 10, (top + bottom) / 2, C.subtext, a);
+        text(("Install EasyEffects to use the equalizer"), 14, false, x0 + 10, (top + bottom) / 2, C.subtext, a);
         pango_layout_set_width(layout, -1);
         pango_layout_set_alignment(layout, PANGO_ALIGN_LEFT);
         return;
@@ -600,7 +600,7 @@ void mediaDrawEq(App& app, cairo_t* cr, PangoLayout* layout, const MediaColors& 
         roundedRect(cr, r.x, r.y, r.w, r.h, chipH / 2);
         setSource(cr, on ? (hot ? C.primaryHover : C.primary) : (hot ? C.secondaryContainerHover : C.secondaryContainer), a);
         cairo_fill(cr);
-        text(i18n::tr(kEqPresets[i].name), 12, true, r.x, r.y + r.h / 2, on ? C.onPrimary : C.onSecondaryContainer, a, r.w, 1);
+        text((kEqPresets[i].name), 12, true, r.x, r.y + r.h / 2, on ? C.onPrimary : C.onSecondaryContainer, a, r.w, 1);
     }
 
     const double sTop = chipTop + 2 * chipH + gap + 18, sBottom = bottom - 22, mid = (sTop + sBottom) / 2, half = (sBottom - sTop) / 2;
@@ -626,7 +626,7 @@ void mediaDrawEq(App& app, cairo_t* cr, PangoLayout* layout, const MediaColors& 
         cairo_arc(cr, cx, hy, hot ? 8 : 6.5, 0, 2 * M_PI);
         setSource(cr, E.enabled ? C.primary : C.subtext, a);
         cairo_fill(cr);
-        text(id == kEqBands ? i18n::tr("Pre") : kEqFreqLabel[id], 10, false, cx - colW / 2, sBottom + 14, hot ? C.onLayer0 : C.subtext, a, colW, 1);
+        text(id == kEqBands ? ("Pre") : kEqFreqLabel[id], 10, false, cx - colW / 2, sBottom + 14, hot ? C.onLayer0 : C.subtext, a, colW, 1);
         if (hot) {
             char buf[16];
             std::snprintf(buf, sizeof buf, "%+.1f", v);
@@ -676,11 +676,11 @@ void drawMediaPanel(App& app) {
         setSource(cr, app.color("background"));
         cairo_fill(cr);
         font(17, true);
-        pango_layout_set_text(layout, i18n::tr("No active player"), -1);
+        pango_layout_set_text(layout, ("No active player"), -1);
         int titleW = 0, titleH = 0;
         pango_layout_get_pixel_size(layout, &titleW, &titleH);
         font(13);
-        pango_layout_set_text(layout, i18n::tr("Make sure your player has MPRIS support"), -1);
+        pango_layout_set_text(layout, ("Make sure your player has MPRIS support"), -1);
         pango_layout_set_width(layout, static_cast<int>(cw - 40) * PANGO_SCALE);
         pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
         int detailH = 0;
@@ -700,7 +700,7 @@ void drawMediaPanel(App& app) {
 
         pango_layout_set_width(layout, -1);
         font(17, true);
-        pango_layout_set_text(layout, i18n::tr("No active player"), -1);
+        pango_layout_set_text(layout, ("No active player"), -1);
         setSource(cr, app.color("on_background"));
         cairo_move_to(cr, (cw - titleW) / 2, titleY);
         pango_cairo_show_layout(cr, layout);
@@ -1447,31 +1447,27 @@ void openSoftware() {
     runDetached({path.c_str()});
 }
 
-void startUpdatesCheck(const Config& cfg) {
+void startUpdatesCheck(const Config&) {
     const std::string script = assetsDir() + "/../scripts/updates.sh";
-    runDetached({script.c_str(), cfg.updatesAur ? "1" : "0", cfg.updatesFlatpak ? "1" : "0"});
+    runDetached({script.c_str()});
 }
 constexpr int kUpdatesCheckWaitS = 90;
 constexpr int kUpdatesRecheckMin = 10;
 
-int updatesCountFromFile(const Config& cfg) {
+int updatesCountFromFile(const Config&) {
     const std::string t = ccFileRead(ccCacheDir() + "/updates.json");
-    if (t.find("\"pacman\":") == std::string::npos) return -1;
-    auto count = [&t](const char* key) {
-        const size_t p = t.find(key);
-        return p == std::string::npos ? 0 : std::max(0, std::atoi(t.c_str() + p + std::strlen(key)));
-    };
-    return count("\"pacman\":") + (cfg.updatesAur ? count("\"aur\":") : 0) + (cfg.updatesFlatpak ? count("\"flatpak\":") : 0);
+    const char* key = t.find("\"xbps\":") != std::string::npos ? "\"xbps\":" : "\"pacman\":";
+    const size_t at = t.find(key);
+    if (at == std::string::npos) return -1;
+    return std::max(0, std::atoi(t.c_str() + at + std::strlen(key)));
 }
 bool refreshUpdatesCount(App& app) {
     struct stat st {};
     const bool exists = stat((ccCacheDir() + "/updates.json").c_str(), &st) == 0;
     const time_t stamp = exists ? st.st_mtime : -1;
-    const int sources = (app.cfg.updatesAur ? 1 : 0) | (app.cfg.updatesFlatpak ? 2 : 0);
-    if (stamp == app.updatesStamp && sources == app.updatesSources) return false;
-    if (stamp != app.updatesStamp) app.updatesChecking = false;
+    if (stamp == app.updatesStamp) return false;
     app.updatesStamp = stamp;
-    app.updatesSources = sources;
+    app.updatesChecking = false;
     app.updatesTotal = exists ? updatesCountFromFile(app.cfg) : -1;
     return true;
 }

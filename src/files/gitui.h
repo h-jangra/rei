@@ -6,7 +6,7 @@
 constexpr double kDashGap = 12, kDashRadius = 24, kDashPad = 18, kDashBar = 14;  // kDashBar: room kept for the scroll bar
 constexpr double kDashWide = 760;                                                 // from this width the page has two columns
 
-std::string T(const char* s) { return i18n::tr(s); }  // (tr gives a const char*: this one can be added to)
+std::string T(const char* s) { return (s); }  // (tr gives a const char*: this one can be added to)
 struct Chip { const char* icon; std::string label; const char* bg; const char* fg; };
 
 void dashCard(cairo_t* cr, const Rect& r, const char* role = "surface_container_high") {

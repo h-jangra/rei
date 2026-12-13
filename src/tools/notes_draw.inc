@@ -48,7 +48,7 @@ std::string dateOf(time_t t) {
     localtime_r(&n, &now);
     const char* fmt = tm.tm_year != now.tm_year ? "%d %b %y %H:%M" : "%d %b %H:%M";
     char buf[48];
-    i18n::strftime(buf, sizeof buf, fmt, &tm);
+    std::strftime(buf, sizeof buf, fmt, &tm);
     return buf;
 }
 std::string lowered(const std::string& s) {

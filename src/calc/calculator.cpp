@@ -37,7 +37,6 @@
 #include <vector>
 
 #include "../hidpi.h"
-#include "../i18n.h"
 #include "../shellfont.h"
 #include "../units.h"
 #include "cursor-shape-v1-client-protocol.h"

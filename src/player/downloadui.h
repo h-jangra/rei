@@ -46,27 +46,27 @@ std::string shortPath(const std::string& path) {
 
 std::string jobStatus(const Job& j) {
     switch (j.state) {
-        case Job::Starting: return i18n::tr("Starting…");
+        case Job::Starting: return ("Starting…");
         case Job::Downloading: {
-            if (j.fraction <= 0) return i18n::tr("Downloading…");
+            if (j.fraction <= 0) return ("Downloading…");
             char buf[16];
             std::snprintf(buf, sizeof buf, "%d %%", static_cast<int>(j.fraction * 100));
             const std::string speed = download::speedText(j.speed);
             return speed.empty() ? buf : std::string(buf) + " · " + speed;
         }
-        case Job::Converting: return i18n::tr("Converting…");
-        case Job::Done: return i18n::tr("Added to the queue");
-        case Job::Cancelled: return i18n::tr("Stopped");
+        case Job::Converting: return ("Converting…");
+        case Job::Done: return ("Added to the queue");
+        case Job::Cancelled: return ("Stopped");
         case Job::Failed: break;
     }
-    if (j.error == "missing") return i18n::tr("yt-dlp is not installed");
-    return j.error.empty() ? i18n::tr("It could not be downloaded") : j.error;
+    if (j.error == "missing") return ("yt-dlp is not installed");
+    return j.error.empty() ? ("It could not be downloaded") : j.error;
 }
 
 // yt-dlp is not there: what to do about it.
 void drawMissing(cairo_t* cr, const Rect& area) {
     constexpr double shape = 96, gap = 16, cmdH = 44;
-    const std::string title = i18n::tr("yt-dlp is not installed"), desc = i18n::tr("Downloads need it. Install it once, then press Add again.");
+    const std::string title = ("yt-dlp is not installed"), desc = ("Downloads need it. Install it once, then press Add again.");
     const std::string cmd = download::installCommand(packageManager());
     const double th = textHeight(title, 17, true), dh = textHeight(desc, 14, false), total = shape + gap + th + 6 + dh + gap + cmdH;
     double y = area.y + std::max(0.0, (area.h - total) / 2);
@@ -80,7 +80,7 @@ void drawMissing(cairo_t* cr, const Rect& area) {
     y += th + 6;
     text(cr, desc, area.x + 16, y, 14, false, color("on_surface_variant"), 0.9, area.w - 32, 1);
     y += dh + gap;
-    const std::string copy = i18n::tr("Copy");
+    const std::string copy = ("Copy");
     const double copyW = 12 + 18 + 8 + textWidth(copy, 14, true) + 16, boxW = std::min(area.w - 16, textWidth(cmd, 14, false) + 20 + copyW + 16 + 6);
     const Rect box{cx - boxW / 2, y, boxW, cmdH};
     src(cr, color("surface_container_highest"));
@@ -148,9 +148,9 @@ void drawDownloads(cairo_t* cr, const Rect& whole) {
     constexpr double folderH = 44;
     const std::vector<Job> jobs = g_downloads.snapshot();
     const bool canAdd = !download::trimmed(g.dlUrl.s).empty();
-    const std::string addLabel = i18n::tr("Add");
+    const std::string addLabel = ("Add");
     const double addW = textWidth(addLabel, 15, true) + 70;
-    drawField(cr, {whole.x + 4, whole.y, whole.w - 8 - addW - 8, 44}, DlUrl, g.dlUrl, 3, i18n::tr("Paste a link to a song or video"), true, "link", DlUrlClear);
+    drawField(cr, {whole.x + 4, whole.y, whole.w - 8 - addW - 8, 44}, DlUrl, g.dlUrl, 3, ("Paste a link to a song or video"), true, "link", DlUrlClear);
     {
         const Rect b{whole.x + whole.w - 4 - addW, whole.y, addW, 44};
         const bool hov = canAdd && hot(b, DlAdd);
@@ -162,7 +162,7 @@ void drawDownloads(cairo_t* cr, const Rect& whole) {
         text(cr, addLabel, b.x + 48, b.y + 13, 15, true, fg, canAdd ? 1.0 : 0.6);
     }
     // The format and the quality: a row of chips each.
-    const std::string formatLabel = i18n::tr("Format"), qualityLabel = i18n::tr("Quality");
+    const std::string formatLabel = ("Format"), qualityLabel = ("Quality");
     const double labelW = std::max(textWidth(formatLabel, 13, false), textWidth(qualityLabel, 13, false)) + 16, x0 = whole.x + 8;
     double y = whole.y + 56;
     for (int row = 0; row < 2; row++, y += 40) {
@@ -182,7 +182,7 @@ void drawDownloads(cairo_t* cr, const Rect& whole) {
     if (strip) {
         if (!g.dlNote.empty()) text(cr, g.dlNote, x0, y + (stripH - textHeight(g.dlNote, 13, true)) / 2, 13, true, color("error"), 1, whole.w - 16);
         if (anyEnded) {
-            const std::string clear = i18n::tr("Clear finished");
+            const std::string clear = ("Clear finished");
             const double cw = textWidth(clear, 13, true) + 24;
             const Rect b{whole.x + whole.w - 4 - cw, y, cw, stripH};
             if (hot(b, DlClear)) { src(cr, color("primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, stripH / 2); cairo_fill(cr); }
@@ -197,7 +197,7 @@ void drawDownloads(cairo_t* cr, const Rect& whole) {
     rrect(cr, folder.x, folder.y, folder.w, folder.h, folderH / 2);
     cairo_fill(cr);
     icon(cr, "folder", folder.x + 16, folder.y + (folderH - 20) / 2, 20, color("on_surface_variant"));
-    const std::string saveTo = i18n::tr("Save to"), change = i18n::tr("Change");
+    const std::string saveTo = ("Save to"), change = ("Change");
     const double changeW = 12 + 18 + 8 + textWidth(change, 14, true) + 16, saveW = textWidth(saveTo, 13, false);
     text(cr, saveTo, folder.x + 46, folder.y + (folderH - textHeight(saveTo, 13, false)) / 2, 13, false, color("on_surface_variant"), 0.9, saveW + 2);
     const std::string where = shortPath(downloadDir());
@@ -205,6 +205,6 @@ void drawDownloads(cairo_t* cr, const Rect& whole) {
     tonalPill(cr, folder.x + folder.w - 6, folder.y + (folderH - 32) / 2, change, "folder-open", DlFolder);
     g.dlMax = 0;
     if (g.dlMissing) drawMissing(cr, area);
-    else if (jobs.empty()) placeholder(cr, area, "cloud-download", i18n::tr("Paste a link above to download audio"));
+    else if (jobs.empty()) placeholder(cr, area, "cloud-download", ("Paste a link above to download audio"));
     else drawJobs(cr, area, jobs);
 }

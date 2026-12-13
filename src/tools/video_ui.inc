@@ -5,7 +5,7 @@ struct HitRect {
 };
 
 double label(cairo_t* cr, const char* key, double x, double cy, double px, bool bold, const Color& c, double maxW = 0, bool literal = false) {
-    std::string s = literal ? key : i18n::tr(key);
+    std::string s = literal ? key : (key);
     if (maxW > 0) s = ellipsize(s, px, bold, maxW);
     double w = 0, h = 0;
     measure(s, px, bold, 0, w, h);
@@ -20,7 +20,7 @@ double textWidth(const std::string& s, double px, bool bold) {
     measure(s, px, bold, 0, w, h);
     return w;
 }
-std::string tr(const char* key) { return i18n::tr(key); }
+std::string tr(const char* key) { return (key); }
 
 struct PillStyle {
     Color bg, fg;

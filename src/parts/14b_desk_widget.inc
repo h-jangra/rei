@@ -285,7 +285,7 @@ void deskDraw(App& app, DeskWidget& d, bool force) {
             pango_font_description_free(dfd);
             pango_layout_set_width(dl, (buttonW - 12) * PANGO_SCALE);
             pango_layout_set_ellipsize(dl, PANGO_ELLIPSIZE_END);
-            pango_layout_set_text(dl, i18n::tr(label), -1);
+            pango_layout_set_text(dl, (label), -1);
             int tw = 0, th = 0;
             pango_layout_get_pixel_size(dl, &tw, &th);
             setSource(cr, ink);

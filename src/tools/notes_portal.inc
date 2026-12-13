@@ -33,7 +33,7 @@ public:
             g_variant_builder_add(&patterns, "(us)", 0u, pattern);
         GVariantBuilder filters;
         g_variant_builder_init(&filters, G_VARIANT_TYPE("a(sa(us))"));
-        g_variant_builder_add(&filters, "(s@a(us))", i18n::tr("Markdown files"), g_variant_builder_end(&patterns));
+        g_variant_builder_add(&filters, "(s@a(us))", ("Markdown files"), g_variant_builder_end(&patterns));
         GVariantBuilder options;
         g_variant_builder_init(&options, G_VARIANT_TYPE_VARDICT);
         g_variant_builder_add(&options, "{sv}", "handle_token", g_variant_new_string(token.c_str()));

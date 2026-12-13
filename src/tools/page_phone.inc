@@ -1,264 +1,440 @@
-// Tools page: Phone. The Android phone on this computer through adb and scrcpy: the devices adb sees (USB or Wi-Fi) with a Mirror button
-// that opens scrcpy, a few options for it, and the Wi-Fi pairing of Android 11 or later (adb pair / adb connect).
-// scrcpy and adb are programs of their own; the page only starts them. Included by src/tools.cpp (inside its anonymous namespace).
+// Tools page: Phone Share. The phone and this computer send files to each other over the local network: the page runs
+// a small HTTP server (src/phone_share.h), shows the QR code of its address and session token, lists what arrives in
+// Downloads and what is offered to the phone. Nothing is installed on the phone: its camera scans the code and its
+// browser opens the page. Included by src/tools.cpp (inside its anonymous namespace).
 
-std::string phT(const char* s) { return std::string(i18n::tr(s)); }
+std::string phT(const char* s) { return std::string((s)); }
 
-bool phHave(const char* bin) {
-    const char* path = std::getenv("PATH");
-    std::istringstream in(path ? path : "/usr/bin");
-    for (std::string dir; std::getline(in, dir, ':');)
-        if (!dir.empty() && access((dir + "/" + bin).c_str(), X_OK) == 0) return true;
-    return false;
+// The program as an absolute path: PATH first, then the folders a desktop session often leaves out of it.
+std::string phFind(const char* bin) {
+    std::vector<std::string> dirs;
+    if (const char* path = std::getenv("PATH")) {
+        std::istringstream in(path);
+        for (std::string dir; std::getline(in, dir, ':');)
+            if (!dir.empty()) dirs.push_back(dir);
+    }
+    for (const char* d : {"/usr/local/bin", "/usr/bin", "/usr/sbin", "/bin", "/sbin"}) dirs.emplace_back(d);
+    for (const std::string& d : dirs)
+        if (access((d + "/" + bin).c_str(), X_OK) == 0) return d + "/" + bin;
+    return "";
 }
 
-// Starts a program that outlives the Tools window (scrcpy has a window of its own).
-void phSpawnDetached(const std::vector<std::string>& args) {
-    std::vector<char*> argv;
-    for (const std::string& a : args) argv.push_back(const_cast<char*>(a.c_str()));
-    argv.push_back(nullptr);
+std::string phSize(uint64_t bytes) {
+    static const char* units[] = {"B", "KB", "MB", "GB", "TB"};
+    double v = static_cast<double>(bytes);
+    int u = 0;
+    while (v >= 1024 && u < 4) {
+        v /= 1024;
+        u++;
+    }
+    char out[32];
+    std::snprintf(out, sizeof out, u == 0 ? "%.0f %s" : "%.1f %s", v, units[u]);
+    return out;
+}
+
+// Copy without ever waiting: wl-copy forks a server that owns the clipboard, so the click must not wait for it
+// (waiting killed it at the timeout, and the clipboard went with it).
+bool phCopy(const std::string& s) {
+    static const bool ignoreSigpipe = (signal(SIGPIPE, SIG_IGN), true);
+    (void)ignoreSigpipe;
+    const std::string exe = phFind("wl-copy");
+    if (exe.empty()) return false;
+    int p[2];
+    if (pipe2(p, O_CLOEXEC) != 0) return false;
     const pid_t first = fork();
-    if (first < 0) return;
+    if (first < 0) { close(p[0]); close(p[1]); return false; }
     if (first == 0) {
         setsid();
         if (fork() != 0) _exit(0);
+        dup2(p[0], 0);
         const int nul = open("/dev/null", O_RDWR);
-        if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
-        execvp(argv[0], argv.data());
+        if (nul >= 0) { dup2(nul, 1); dup2(nul, 2); }
+        execl(exe.c_str(), "wl-copy", nullptr);
         _exit(127);
     }
+    close(p[0]);
+    size_t off = 0;
+    while (off < s.size()) {
+        const ssize_t n = write(p[1], s.data() + off, s.size() - off);
+        if (n <= 0) break;
+        off += static_cast<size_t>(n);
+    }
+    close(p[1]);
     waitpid(first, nullptr, 0);
+    return true;
 }
 
-struct PhoneDevice {
-    std::string serial, model, state;
-    bool wifi = false;
-};
+// The page the phone opens: a picker to send files here, the list of what this computer offers, a bar per file.
+// No external anything (the phone may have no internet).
+std::string phSharePage() {
+    return R"HTML(<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rei Phone Share</title>
+<style>
+:root { color-scheme: dark; --bg:#141218; --surface:#211f26; --surface2:#2b2930; --primary:#d0bcff; --on-primary:#381e72; --text:#e6e0e9; --dim:#938f99; --ok:#b5ccb5; --err:#f2b8b5; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display:flex; flex-direction:column; }
+header { display:flex; align-items:center; gap:10px; padding:20px 20px 6px; font-weight:600; font-size:17px; max-width:560px; width:100%; margin:0 auto; }
+header .dot { width:12px; height:12px; border-radius:50%; background:var(--primary); }
+main { flex:1; display:flex; flex-direction:column; gap:14px; padding:12px 20px 28px; max-width:560px; width:100%; margin:0 auto; }
+h2 { font-size:13px; font-weight:600; letter-spacing:.4px; text-transform:uppercase; color:var(--dim); margin:6px 6px -4px; }
+.pick { display:flex; align-items:center; justify-content:center; min-height:132px; border-radius:28px; background:var(--primary); color:var(--on-primary); font-size:19px; font-weight:600; cursor:pointer; user-select:none; }
+.pick:active { filter:brightness(.92); }
+.drop { border:2px dashed var(--surface2); border-radius:28px; padding:26px 16px; text-align:center; color:var(--dim); transition:border-color .15s, color .15s; }
+.drop.over { border-color:var(--primary); color:var(--text); }
+ul { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:10px; }
+li { background:var(--surface); border-radius:20px; padding:14px 16px; }
+#offers li { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
+#offers a { color:var(--primary); text-decoration:none; font-weight:500; overflow-wrap:anywhere; }
+.row { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+.row .name { font-weight:500; overflow-wrap:anywhere; }
+.row .size, #offers .size { color:var(--dim); font-size:13px; white-space:nowrap; }
+.bar { height:6px; border-radius:3px; background:var(--surface2); overflow:hidden; margin-top:10px; }
+.bar > div { height:100%; width:0; background:var(--primary); transition:width .12s linear; }
+.state { margin-top:8px; font-size:13px; color:var(--dim); }
+li.ok .state { color:var(--ok); }
+li.err .state, li.err .bar > div { color:var(--err); background:var(--err); }
+</style>
+</head>
+<body>
+<header><span class="dot"></span>Rei Phone Share</header>
+<main>
+  <label class="pick">Select files<input id="files" type="file" multiple hidden></label>
+  <div class="drop" id="drop">or drop files here</div>
+  <section id="from-laptop" hidden>
+    <h2>From the laptop</h2>
+    <ul id="offers"></ul>
+  </section>
+  <ul id="list"></ul>
+</main>
+<script>
+const TOKEN = "{{TOKEN}}";
+const list = document.getElementById('list');
+const input = document.getElementById('files');
+const drop = document.getElementById('drop');
+const offers = document.getElementById('offers');
+const offersBox = document.getElementById('from-laptop');
 
-// The lines of `adb devices -l`: "SERIAL  device usb:1-1 product:x model:Pixel_7 device:y transport_id:2".
-std::vector<PhoneDevice> phParseDevices(const std::string& out) {
-    std::vector<PhoneDevice> list;
-    std::istringstream in(out);
-    std::string line;
-    while (std::getline(in, line)) {
-        if (line.empty() || line[0] == '*' || line.rfind("List of devices", 0) == 0) continue;
-        std::istringstream ls(line);
-        PhoneDevice d;
-        ls >> d.serial >> d.state;
-        if (d.serial.empty() || d.state.empty()) continue;
-        for (std::string tok; ls >> tok;) {
-            if (tok.rfind("model:", 0) == 0) {
-                d.model = tok.substr(6);
-                std::replace(d.model.begin(), d.model.end(), '_', ' ');
-            }
-        }
-        d.wifi = d.serial.find(':') != std::string::npos || d.serial.find("_adb-tls") != std::string::npos;
-        list.push_back(d);
-    }
-    return list;
+function size(n) {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return (i ? n.toFixed(1) : n) + ' ' + units[i];
 }
 
-// A one-line text box: a caret, a selection (the mouse drags it, Shift with the arrows, Ctrl+A), and the text slides to keep the caret in view.
-struct PhField {
-    std::string s;
-    size_t cur = 0, anc = 0;
-    double scroll = 0;
-    bool hasSel() const { return cur != anc; }
-    size_t lo() const { return std::min(cur, anc); }
-    size_t hi() const { return std::max(cur, anc); }
-    std::string selected() const { return s.substr(lo(), hi() - lo()); }
-    void set(const std::string& v) { s = v; cur = anc = s.size(); scroll = 0; }
-    void insert(const std::string& t) {
-        const size_t b = lo();
-        s.replace(b, hi() - b, t);
-        cur = anc = b + t.size();
+async function refresh() {
+  try {
+    const res = await fetch('/' + TOKEN + '/list', { cache: 'no-store' });
+    const files = await res.json();
+    offers.textContent = '';
+    offersBox.hidden = files.length === 0;
+    for (const f of files) {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = '/' + TOKEN + '/file/' + f.id;
+      a.setAttribute('download', f.name);
+      a.textContent = f.name;
+      const sz = document.createElement('span');
+      sz.className = 'size';
+      sz.textContent = size(f.size);
+      li.append(a, sz);
+      offers.append(li);
     }
-    void erase(bool forward) {
-        if (!hasSel()) {
-            if (forward ? cur >= s.size() : cur == 0) return;
-            anc = forward ? tbNextChar(s, cur) : trPrevChar(s, cur);
-        }
-        insert("");
+  } catch (e) { /* the server went away */ }
+}
+
+function add(file) {
+  const li = document.createElement('li');
+  const row = document.createElement('div');
+  row.className = 'row';
+  const name = document.createElement('span');
+  name.className = 'name';
+  name.textContent = file.name;
+  const sz = document.createElement('span');
+  sz.className = 'size';
+  sz.textContent = size(file.size);
+  row.append(name, sz);
+  const bar = document.createElement('div');
+  bar.className = 'bar';
+  const fill = document.createElement('div');
+  bar.append(fill);
+  const state = document.createElement('div');
+  state.className = 'state';
+  state.textContent = 'Uploading\u2026';
+  li.append(row, bar, state);
+  list.prepend(li);
+
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/' + TOKEN + '/upload?size=' + file.size);
+  xhr.upload.onprogress = (e) => {
+    if (e.lengthComputable) fill.style.width = (100 * e.loaded / e.total).toFixed(1) + '%';
+  };
+  xhr.onload = () => {
+    if (xhr.status === 200) {
+      li.classList.add('ok');
+      fill.style.width = '100%';
+      state.textContent = 'Saved';
+    } else {
+      li.classList.add('err');
+      state.textContent = 'Failed (' + xhr.status + ')';
     }
-    void moveTo(size_t i, bool extend) {
-        cur = std::min(i, s.size());
-        if (!extend) anc = cur;
-    }
-    void selectAll() { anc = 0; cur = s.size(); }
-    size_t indexAt(double x) const { return tbCaretAt(s, 15, x + scroll); }
-    static double widthTo(const std::string& v, size_t i) {
-        double w = 0, h = 0;
-        measure(v.substr(0, std::min(i, v.size())), 15, false, 0, w, h);
-        return w;
-    }
-};
+  };
+  xhr.onerror = () => {
+    li.classList.add('err');
+    state.textContent = 'Connection lost';
+  };
+  const body = new FormData();
+  body.append('file', file, file.name);
+  xhr.send(body);
+}
+
+input.addEventListener('change', () => {
+  for (const file of input.files) add(file);
+  input.value = '';
+});
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => {
+  e.preventDefault();
+  drop.classList.remove('over');
+  for (const file of e.dataTransfer.files) add(file);
+});
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
+)HTML";
+}
 
 struct PhonePage final : ToolPage {
-    enum Id { None, Mirror, Disconnect, Toggle, Size, Pair, Connect, FieldAddr, FieldCode, Paste, NewQr };
-    struct Hit { Rect r; int id, arg; };
-    struct Hover { int id = None, arg = 0; };
-    static constexpr int kSizes[4] = {0, 1024, 1440, 1920};
+    enum Id { None, Toggle, Copy, Apply, PortField, AddrChip, AddFiles, RemoveFile };
+    struct Hit { Rect r; int id, arg = 0; };
 
-    std::vector<PhoneDevice> devices;
-    bool haveScrcpy = false, haveAdb = false, haveQr = false, listed = false;
-    bool screenOff = false, awake = true, noAudio = false, onTop = false;
-    int maxSize = 0;
-    PhField fa, fc;  // the address and the pairing code
-    int focus = 0;   // 1: the address, 2: the pairing code
-    int dragging = 0;
-    Clock::time_point lastPress{};
-    int lastPressField = 0;
-    TrJob listJob, cmdJob, mdnsJob, pairJob;
-    Clock::time_point nextList{}, nextMdns{}, toastUntil{}, lastKey = Clock::now();
-    std::string toast, qrName, qrPass, qrStatus;
+    phone_share::ShareServer server;
+    phone_share::ShareServer::Snapshot shown;
+    std::vector<Hit> hits;
+    int hover = None, hoverArg = 0;
     cairo_surface_t* qrImage = nullptr;
     int qrModules = 0;
-    std::vector<Hit> hits;
-    Hover hover;
-    Rect addrBox{}, codeBox{};
+    std::string qrUrl, qrFile, qrError;
+    TrJob qrJob;  // qrencode runs in the background: the window never waits for it
+    std::string toast;
+    Clock::time_point toastUntil{};
+    std::vector<std::string> addrs;
+    size_t addrIndex = 0;
+
+    // The port field: the port to share on (empty: any), and the firewall button for it.
+    std::string portText;
+    size_t portCur = 0;
+    bool portFocus = false;
+    Rect portBox{};
+    Clock::time_point lastKey = Clock::now();
+    std::string fwTool, fwStatus;
+    bool fwFailed = false;
+    int appliedPort = 0, fwPort = 0;  // appliedPort: the port the firewall was last opened for (it is removed before the next one)
+    TrJob fwJob;
+
+    conv::Proc picker;  // the Files app as a file dialog, as the other Tools pages start it
+    bool dirty = true;
 
     const char* name() const override { return "Phone"; }
     const char* icon() const override { return "smartphone"; }
-    ~PhonePage() override { if (qrImage) cairo_surface_destroy(qrImage); }
-    bool grabsKeys() const override { return focus != 0; }
-    void blur() override { focus = 0; dragging = 0; }
-    bool animating() const override { return focus != 0 || Clock::now() < toastUntil; }
-
-    // ---- state ----------------------------------------------------------------------------------------------------------------
-    static std::string confPath() { return stateDir() + "/phone.conf"; }
+    ~PhonePage() override {
+        server.stop();
+        if (qrImage) cairo_surface_destroy(qrImage);
+    }
     void init() override {
-        std::ifstream f(confPath());
+        std::ifstream f(portConf());
         for (std::string line; std::getline(f, line);) {
-            const size_t eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-            if (k == "screenOff") screenOff = v == "1";
-            else if (k == "awake") awake = v == "1";
-            else if (k == "noAudio") noAudio = v == "1";
-            else if (k == "onTop") onTop = v == "1";
-            else if (k == "maxSize") maxSize = std::atoi(v.c_str());
-            else if (k == "addr") fa.set(v);
+            if (line.rfind("port=", 0) == 0) portText = line.substr(5);
+            else if (line.rfind("applied=", 0) == 0) appliedPort = std::atoi(line.substr(8).c_str());
         }
-        haveScrcpy = phHave("scrcpy");
-        haveAdb = phHave("adb");
-        haveQr = phHave("qrencode");
-        if (haveAdb && haveQr) newQr();
+        portCur = portText.size();
+        addrs = phone_share::ShareServer::localAddresses();
+        for (const char* t : {"ufw", "firewall-cmd", "nft", "iptables"})
+            if (!phFind(t).empty()) { fwTool = t; break; }
     }
-    void save() const {
-        mkdir(stateDir().c_str(), 0755);  // (it exists in practice: the shell keeps its state there)
-        std::ofstream f(confPath(), std::ios::trunc);
-        f << "screenOff=" << screenOff << "\nawake=" << awake << "\nnoAudio=" << noAudio << "\nonTop=" << onTop << "\nmaxSize=" << maxSize << "\naddr=" << fa.s << "\n";
+    // While files arrive (or the QR is being made) the window redraws at full rate, so the bars move with the bytes.
+    bool animating() const override {
+        return !shown.active.empty() || !toast.empty() || qrJob.running() || fwJob.running() || portFocus || picker.active();
     }
-    void say(const std::string& s) { toast = s; toastUntil = Clock::now() + std::chrono::milliseconds(6000); }
+    bool grabsKeys() const override { return portFocus; }
+    void blur() override { portFocus = false; }
+    void say(const std::string& s) {
+        toast = s;
+        toastUntil = Clock::now() + std::chrono::seconds(4);
+    }
 
-    // ---- the QR code: the phone scans it and offers itself for pairing; adb finds it by name and pairs with the password ----------------
-    static std::string randomText(size_t n) {
-        static const char* kChars = "abcdefghijkmnpqrstuvwxyz23456789";
-        std::random_device rd;
-        std::string out;
-        for (size_t i = 0; i < n; i++) out += kChars[rd() % 32];
-        return out;
+    static std::string portConf() { return stateDir() + "/phone.conf"; }
+    void savePort() const {
+        mkdir(stateDir().c_str(), 0755);
+        std::ofstream f(portConf(), std::ios::trunc);
+        f << "port=" << portText << "\napplied=" << appliedPort << "\n";
     }
-    void newQr() {
-        qrName = "rei-" + randomText(6);
-        qrPass = randomText(12);
-        const std::string file = runtimeDir() + "/rei-phone-qr.png", text = "WIFI:T:ADB;S:" + qrName + ";P:" + qrPass + ";;";
+
+    // The URL for the address chosen among the local ones (a phone may reach one interface and not another).
+    std::string displayUrl() const {
+        if (!shown.running) return "";
+        if (addrs.empty() || shown.token.empty()) return shown.url;
+        return "http://" + addrs[addrIndex % addrs.size()] + ":" + std::to_string(shown.port) + "/" + shown.token + "/";
+    }
+
+    bool tick() override {
+        bool changed = dirty;
+        dirty = false;
+        if (server.running()) {
+            auto now = server.snapshot();
+            if (now.revision != shown.revision || now.running != shown.running) changed = true;
+            shown = std::move(now);
+        } else if (shown.running) {
+            shown = {};
+            changed = true;
+        }
+        if (qrJob.running() && qrJob.poll()) {
+            // The file is the truth, not the exit status: qrencode can be reaped elsewhere and still have written it.
+            qrImage = cairo_image_surface_create_from_png(qrFile.c_str());
+            if (cairo_surface_status(qrImage) != CAIRO_STATUS_SUCCESS) {
+                cairo_surface_destroy(qrImage);
+                qrImage = nullptr;
+                qrError = phT("Could not make the QR code");
+            } else {
+                qrModules = cairo_image_surface_get_width(qrImage);
+            }
+            std::remove(qrFile.c_str());
+            changed = true;
+        }
+        if (fwJob.running() && fwJob.poll()) {
+            std::string first = trClean(fwJob.out), line;
+            std::istringstream in(first);
+            while (std::getline(in, line) && (line = trTrim(line)).empty()) {}
+            // lost: the exit status went to another reaper; the command's own output is all that is left to judge by.
+            const bool ok = fwJob.ok || (fwJob.lost && fwJob.out.empty());
+            fwFailed = !ok;
+            fwStatus = ok ? phT("Port opened") : (line.empty() ? phT("The command failed") : line);
+            if (ok && fwPort > 0) { appliedPort = fwPort; savePort(); }
+            changed = true;
+        }
+        if (picker.active() && picker.finished()) {
+            // The output is the truth, not the exit code: the code can be lost to another reaper of the child.
+            for (const std::string& p : conv::parsePaths(picker.output()))
+                if (conv::fileSize(p) >= 0) server.addFile(p);
+            changed = true;
+        }
+        if (!toast.empty() && Clock::now() >= toastUntil) { toast.clear(); changed = true; }
+        return changed;
+    }
+
+    // The QR code of the address, made in the background: qrencode writes one pixel per module, drawn scaled with no smoothing.
+    void makeQr(const std::string& url) {
+        if (url == qrUrl) return;
         if (qrImage) { cairo_surface_destroy(qrImage); qrImage = nullptr; }
         qrModules = 0;
-        if (!trRunSync({"qrencode", "-s", "1", "-m", "0", "-l", "M", "-o", file, "--", text}, "", nullptr, 3000)) { qrStatus = phT("Could not make the QR code"); return; }
-        qrImage = cairo_image_surface_create_from_png(file.c_str());
-        std::remove(file.c_str());
-        if (cairo_surface_status(qrImage) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(qrImage); qrImage = nullptr; return; }
-        qrModules = cairo_image_surface_get_width(qrImage);
-        qrStatus = phT("Waiting for the phone") + "\xE2\x80\xA6";
-        nextMdns = Clock::now();
-    }
-    // A line of `adb mdns services`: "NAME  _adb-tls-pairing._tcp  IP:PORT".
-    std::string pairingAddress(const std::string& out) const {
-        std::istringstream in(out);
-        for (std::string line; std::getline(in, line);) {
-            if (line.find(qrName) == std::string::npos) continue;
-            const size_t sp = line.find_last_of(" \t");
-            const std::string tok = sp == std::string::npos ? line : line.substr(sp + 1);
-            if (tok.find(':') != std::string::npos) return tok;
-        }
-        return "";
-    }
-    bool tickQr(Clock::time_point now) {
-        bool changed = false;
-        if (pairJob.running()) {
-            if (pairJob.poll()) {
-                const bool ok = pairJob.out.find("Successfully paired") != std::string::npos;
-                std::string first = trClean(pairJob.out);
-                first = first.substr(0, first.find('\n'));
-                say(ok ? phT("Paired: the phone shows up in a moment") : (first.empty() ? phT("Could not pair") : first));
-                newQr();
-                nextList = now;
-                changed = true;
-            }
-            return changed;
-        }
-        if (!haveQr || qrModules == 0 || !haveAdb) return false;
-        if (mdnsJob.running()) {
-            if (!mdnsJob.poll()) return false;
-            const std::string where = pairingAddress(mdnsJob.out);
-            if (!where.empty()) {
-                qrStatus = phT("Pairing") + "\xE2\x80\xA6";
-                pairJob.start({"adb", "pair", where, qrPass}, "", 20000);
-                changed = true;
-            }
-            nextMdns = now + std::chrono::milliseconds(1500);
-        } else if (now >= nextMdns) {
-            mdnsJob.start({"adb", "mdns", "services"}, "", 5000);
-        }
-        return changed;
+        qrError.clear();
+        qrUrl = url;
+        if (url.empty()) return;
+        const std::string qrencode = phFind("qrencode");
+        if (qrencode.empty()) { qrError = phT("Install qrencode to show the QR code."); return; }
+        qrFile = runtimeDir() + "/rei-phone-share-qr.png";
+        std::remove(qrFile.c_str());  // a previous attempt may have left one
+        if (!qrJob.start({qrencode, "-s", "1", "-m", "0", "-l", "M", "-o", qrFile, "--", url}, "", 3000, false))
+            qrError = phT("Could not make the QR code");
     }
 
-    // ---- adb ------------------------------------------------------------------------------------------------------------------
-    bool tick() override {
-        bool changed = false;
-        const auto now = Clock::now();
-        if (listJob.running() && listJob.poll()) {
-            if (listJob.ok) devices = phParseDevices(listJob.out);
-            listed = true;
-            nextList = now + std::chrono::milliseconds(2500);
-            changed = true;
-        } else if (!listJob.running() && haveAdb && now >= nextList) {
-            listJob.start({"adb", "devices", "-l"}, "", 6000);
-            nextList = now + std::chrono::milliseconds(2500);
+    int portValue() const { return portText.empty() ? 0 : std::atoi(portText.c_str()); }
+
+    void toggle() {
+        if (server.running()) {
+            server.stop();
+            shown = {};
+            dirty = true;
+            return;
         }
-        if (cmdJob.running() && cmdJob.poll()) {
-            std::string first = trClean(cmdJob.out);
-            first = first.substr(0, first.find('\n'));
-            say(first.empty() ? (cmdJob.ok ? phT("Done") : phT("The command failed")) : first);
-            nextList = now;
-            changed = true;
+        const int port = portValue();
+        if (!portText.empty() && (port < 1 || port > 65535)) {
+            say(phT("The port must be between 1 and 65535"));
+            return;
         }
-        if (tickQr(now)) changed = true;
-        if (!toast.empty() && now >= toastUntil) { toast.clear(); changed = true; }
-        return changed;
+        // The destination is the Downloads folder the shell's Files window knows (no picker: one place, found again).
+        if (!server.start(homeDir() + "/Downloads", phSharePage(), "", static_cast<uint16_t>(port))) {
+            const auto s = server.snapshot();
+            say(s.error.empty() ? phT("Could not start sharing") : std::string((s.error.c_str())));
+            return;
+        }
+        shown = server.snapshot();
+        if (portText.empty()) {  // the port the server picked is shown (and kept), so the firewall can be opened for it
+            portText = std::to_string(shown.port);
+            portCur = portText.size();
+        }
+        savePort();
+        makeQr(displayUrl());
+        dirty = true;
     }
-    void runAdb(const std::vector<std::string>& args) {
-        if (cmdJob.running()) return;
-        std::vector<std::string> argv = {"adb"};
-        argv.insert(argv.end(), args.begin(), args.end());
-        if (!cmdJob.start(argv, "", 15000)) say(phT("Could not run adb"));
+
+    void copy() {
+        const std::string url = displayUrl();
+        if (url.empty()) return;
+        if (!phCopy(url)) { say(phT("Could not copy")); return; }
+        say(phT("Copied to the clipboard"));
     }
-    void mirror(const PhoneDevice& d) {
-        std::vector<std::string> a = {"scrcpy", "-s", d.serial, "--window-title", "rei \xC2\xB7 " + (d.model.empty() ? d.serial : d.model)};
-        if (screenOff) a.push_back("--turn-screen-off");
-        if (awake) a.push_back("--stay-awake");
-        if (noAudio) a.push_back("--no-audio");
-        if (onTop) a.push_back("--always-on-top");
-        if (maxSize > 0) { a.push_back("--max-size"); a.push_back(std::to_string(maxSize)); }
-        phSpawnDetached(a);
-        say(phT("Opening the phone screen") + "\xE2\x80\xA6");
+
+    // The port the firewall should open: the one typed, or the one the running server got.
+    int firewallPort() const {
+        if (!portText.empty()) return portValue();
+        return shown.running ? shown.port : 0;
+    }
+
+    void applyFirewall() {
+        if (fwJob.running()) return;
+        const int port = firewallPort();
+        if (port <= 0) { say(phT("Set a port first")); return; }
+        if (fwTool.empty() || phFind(fwTool.c_str()).empty()) { say(phT("No firewall program found")); return; }
+        const std::string pkexec = phFind("pkexec");
+        if (pkexec.empty()) { say(phT("pkexec is not installed")); return; }
+        const std::string p = std::to_string(port), old = std::to_string(appliedPort);
+        // One prompt for both steps: the rule of the port applied before goes, the new one comes in the same privileged command.
+        std::string script;
+        if (fwTool == "ufw") {
+            if (appliedPort > 0) script += "ufw delete allow " + old + "/tcp >/dev/null 2>&1; ";
+            script += "ufw allow " + p + "/tcp";
+        } else if (fwTool == "firewall-cmd") {
+            if (appliedPort > 0) script += "firewall-cmd --remove-port=" + old + "/tcp >/dev/null 2>&1; ";
+            script += "firewall-cmd --add-port=" + p + "/tcp";
+        } else if (fwTool == "nft") {
+            // The rule says rei-share, so it is found by handle and deleted before the new one: applying again changes nothing twice.
+            script += "for h in $(nft list chain inet filter input 2>/dev/null | awk '/rei-share/ {print $NF}'); do nft delete rule inet filter input handle $h; done; ";
+            script += "nft insert rule inet filter input tcp dport " + p + " accept comment \"rei-share\"";
+        } else if (fwTool == "iptables") {
+            if (appliedPort > 0) script += "while iptables -D INPUT -p tcp --dport " + old + " -j ACCEPT 2>/dev/null; do :; done; ";
+            script += "iptables -I INPUT -p tcp --dport " + p + " -j ACCEPT";
+        } else {
+            say(phT("No firewall program found"));
+            return;
+        }
+        // pkexec gives root a secure PATH: the sbin folders (where nft, iptables and ufw live) are put back.
+        script = "PATH=\"$PATH:/usr/sbin:/sbin\"; " + script;
+        fwStatus.clear();
+        fwPort = port;
+        // `sh -s` reads the script from stdin, so the command line is the same every time: polkit keeps the
+        // authorization for a few minutes and the next Apply does not ask for the password again.
+        if (!fwJob.start({pkexec, "/bin/sh", "-s"}, script, 120000, true, true)) say(phT("Could not start"));
+    }
+
+    void startPick() {
+        if (picker.active() || !shown.running) return;
+        const std::string files = filesProgram();
+        if (files.empty()) { say(phT("The Files app is not installed")); return; }
+        if (!picker.start({files, "--pick", "--multiple", "--title", ("Send files to the phone"), "--", homeDir()}, false))
+            say(phT("No file dialog found"));
     }
 
     // ---- drawing --------------------------------------------------------------------------------------------------------------
     bool hot(Rect r, int id, int arg = 0) {
         hits.push_back({r, id, arg});
-        return hover.id == id && hover.arg == arg;
+        return hover == id && (arg == 0 || hoverArg == arg);
     }
     void card(cairo_t* cr, Rect r) {
         src(cr, g.color("surface_container"));
@@ -281,120 +457,18 @@ struct PhonePage final : ToolPage {
         if (ic) { ::icon(cr, ic, x, r.y + (r.h - 18) / 2, 18, fg); x += 26; }
         text(cr, label, x, r.y + (r.h - th) / 2, 15, true, fg, 0, alpha);
     }
-    void toggle(cairo_t* cr, Rect r, bool on, bool hov) {
-        src(cr, on ? g.color("primary") : g.color("surface_container_highest"));
+    void line(cairo_t* cr, const std::string& s, double x, double y, double px, bool bold, const Color& c, double wrap = 0) {
+        text(cr, s, x, y, px, bold, c, wrap);
+    }
+    void bar(cairo_t* cr, Rect r, double frac) {
+        src(cr, g.color("surface_container_highest"));
         rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
         cairo_fill(cr);
-        if (!on) { src(cr, g.color("outline"), 0.8); rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, r.h / 2 - 1); cairo_set_line_width(cr, 1.5); cairo_stroke(cr); }
-        const double k = r.h - 8, kx = on ? r.x + r.w - k - 4 : r.x + 4;
-        src(cr, on ? g.color("on_primary") : g.color("outline"));
-        cairo_arc(cr, kx + k / 2, r.y + r.h / 2, hov ? k / 2 + 1 : k / 2, 0, 2 * M_PI);
+        if (frac <= 0) return;
+        src(cr, g.color("primary"));
+        rrect(cr, r.x, r.y, std::max(r.h, r.w * std::min(1.0, frac)), r.h, r.h / 2);
         cairo_fill(cr);
     }
-    void line(cairo_t* cr, const std::string& s, double x, double y, double px, bool bold, const Color& c, double wrap = 0, double alpha = 1) { text(cr, s, x, y, px, bold, c, wrap, alpha); }
-
-    void drawDevices(cairo_t* cr, Rect c) {
-        card(cr, c);
-        const Color fg = g.color("on_surface"), dim = g.color("on_surface_variant");
-        ::icon(cr, "smartphone", c.x + 24, c.y + 22, 28, g.color("primary"));
-        line(cr, phT("Phone"), c.x + 62, c.y + 22, 20, true, fg);
-        const bool ready = haveScrcpy && haveAdb;
-        const std::string sub = !haveAdb ? phT("Install adb to use the phone: it comes with the android-tools package.")
-                                : !haveScrcpy ? phT("Install scrcpy to use the phone: it is the scrcpy package.")
-                                : phT("Connect the phone with a cable and turn on USB debugging, or pair it over Wi-Fi below.");
-        line(cr, sub, c.x + 62, c.y + 50, 14, false, dim, c.w - 90);
-        double y = c.y + 92;
-        if (!ready) return;
-        if (!listed) { line(cr, phT("Looking for phones") + "\xE2\x80\xA6", c.x + 24, y, 15, false, dim); return; }
-        if (devices.empty()) { line(cr, phT("No phone found"), c.x + 24, y, 15, true, dim); return; }
-        for (size_t i = 0; i < devices.size() && i < 4; i++) {
-            const PhoneDevice& d = devices[i];
-            const bool ok = d.state == "device";
-            const Rect row{c.x + 12, y, c.w - 24, 60};
-            src(cr, g.color("surface_container_high"));
-            rrect(cr, row.x, row.y, row.w, row.h, 20);
-            cairo_fill(cr);
-            ::icon(cr, d.wifi ? "wi-fi-router" : "smartphone", row.x + 18, row.y + 18, 24, ok ? g.color("primary") : dim);
-            line(cr, d.model.empty() ? d.serial : d.model, row.x + 56, row.y + 10, 16, true, fg, row.w - 330);
-            const std::string st = ok ? (d.wifi ? phT("Connected over Wi-Fi") : phT("Connected by USB"))
-                                   : d.state == "unauthorized" ? phT("Accept the debugging request on the phone")
-                                   : d.state == "offline" ? phT("Offline: unplug it and plug it again") : d.state;
-            line(cr, d.serial + "  \xC2\xB7  " + st, row.x + 56, row.y + 34, 13, false, dim, row.w - 330);
-            double x = row.x + row.w - 12;
-            if (d.wifi) {
-                const Rect b{x - 44, row.y + 10, 40, 40};
-                const bool hv = hot(b, Disconnect, static_cast<int>(i));
-                if (hv) { src(cr, fg, 0.12); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); }
-                ::icon(cr, "close-circle", b.x + 10, b.y + 10, 20, dim);
-                x -= 48;
-            }
-            const std::string label = phT("Mirror");
-            const double w = pillW(label, true);
-            const Rect b{x - w, row.y + 10, w, 40};
-            pill(cr, b, label, "screencast", true, ok && hot(b, Mirror, static_cast<int>(i)), ok ? 1 : 0.4);
-            if (!ok) hits.pop_back();
-            y += 68;
-        }
-    }
-
-    void drawOptions(cairo_t* cr, Rect c) {
-        card(cr, c);
-        const Color fg = g.color("on_surface"), dim = g.color("on_surface_variant");
-        line(cr, phT("Mirror options"), c.x + 24, c.y + 20, 18, true, fg);
-        struct Opt { const char* label; bool on; };
-        const Opt opts[4] = {{"Turn the phone screen off", screenOff}, {"Keep the phone awake", awake}, {"Do not send the sound", noAudio}, {"Keep the window on top", onTop}};
-        double y = c.y + 62;
-        for (int i = 0; i < 4; i++) {
-            const Rect row{c.x + 12, y, c.w - 24, 44};
-            const bool hv = hot(row, Toggle, i);
-            if (hv) { src(cr, fg, 0.06); rrect(cr, row.x, row.y, row.w, row.h, 16); cairo_fill(cr); }
-            line(cr, phT(opts[i].label), row.x + 12, row.y + 12, 15, false, fg, row.w - 90);
-            toggle(cr, {row.x + row.w - 62, row.y + 9, 50, 26}, opts[i].on, hv);
-            y += 46;
-        }
-        line(cr, phT("Largest side"), c.x + 24, y + 12, 15, false, dim);
-        double x = c.x + 24;
-        y += 40;
-        const std::string labels[4] = {phT("Auto"), "1024", "1440", "1920"};
-        for (int i = 0; i < 4; i++) {
-            const double w = pillW(labels[i], false) - 2;
-            const Rect b{x, y, w, 34};
-            pill(cr, b, labels[i], nullptr, maxSize == kSizes[i], hot(b, Size, i));
-            x += w + 8;
-        }
-    }
-
-    void drawField(cairo_t* cr, Rect r, PhField& f, const std::string& hint, bool focused, int id) {
-        const bool hv = hot(r, id);
-        src(cr, g.color(hv ? "surface_container_highest" : "surface_container_high"));
-        rrect(cr, r.x, r.y, r.w, r.h, 16);
-        cairo_fill(cr);
-        if (focused) { src(cr, g.color("primary")); rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 15); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
-        const double inner = r.w - 24, cw = PhField::widthTo(f.s, f.cur);
-        if (cw - f.scroll > inner - 4) f.scroll = cw - inner + 4;
-        if (cw < f.scroll) f.scroll = cw;
-        if (PhField::widthTo(f.s, f.s.size()) <= inner) f.scroll = 0;
-        double tw = 0, th = 0;
-        measure(f.s.empty() ? hint : f.s, 15, false, 0, tw, th);
-        cairo_save(cr);
-        rrect(cr, r.x + 4, r.y, r.w - 8, r.h, 12);
-        cairo_clip(cr);
-        if (focused && f.hasSel()) {
-            const double a = PhField::widthTo(f.s, f.lo()), b = PhField::widthTo(f.s, f.hi());
-            src(cr, g.color("primary"), 0.3);
-            cairo_rectangle(cr, r.x + 12 + a - f.scroll, r.y + (r.h - 22) / 2, b - a, 22);
-            cairo_fill(cr);
-        }
-        text(cr, f.s.empty() ? hint : f.s, r.x + 12 - f.scroll, r.y + (r.h - th) / 2, 15, false, g.color(f.s.empty() ? "on_surface_variant" : "on_surface"), 0, f.s.empty() ? 0.7 : 1);
-        const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - lastKey).count();
-        if (focused && !f.hasSel() && (idle < 1000 || idle % 1000 < 600)) {
-            src(cr, g.color("primary"));
-            cairo_rectangle(cr, r.x + 12 + cw - f.scroll, r.y + (r.h - 20) / 2, 2, 20);
-            cairo_fill(cr);
-        }
-        cairo_restore(cr);
-    }
-
     void drawQr(cairo_t* cr, Rect box) {
         src(cr, {1, 1, 1});
         rrect(cr, box.x, box.y, box.w, box.h, 16);
@@ -410,177 +484,255 @@ struct PhonePage final : ToolPage {
         cairo_restore(cr);
     }
 
-    void drawWifi(cairo_t* cr, Rect c) {
-        card(cr, c);
-        const Color fg = g.color("on_surface"), dim = g.color("on_surface_variant");
-        line(cr, phT("Wi-Fi"), c.x + 24, c.y + 20, 18, true, fg);
-        double y = c.y + 58;
-        if (haveQr && haveAdb) {
-            const Rect qr{c.x + 24, y, 152, 152};
-            drawQr(cr, qr);
-            const double tx = qr.x + qr.w + 20, tw = c.x + c.w - 24 - tx;
-            line(cr, phT("Pair with a QR code"), tx, y + 2, 16, true, fg, tw);
-            line(cr, phT("On the phone: Settings, Developer options, Wireless debugging, Pair device with QR code. Then scan this code."), tx, y + 30, 13, false, dim, tw);
-            line(cr, qrStatus, tx, y + 118, 14, true, g.color("primary"), tw);
-            y += 152 + 18;
-            line(cr, phT("Or with a pairing code"), c.x + 24, y, 14, true, dim);
-            y += 28;
-        } else {
-            line(cr, phT("On the phone: Settings, Developer options, Wireless debugging. The address and the pairing code are in Pair device with pairing code."), c.x + 24, y - 6, 13, false, dim, c.w - 48);
-            y += 54;
+    void drawPort(cairo_t* cr, Rect r) {
+        portBox = r;
+        const bool hv = hot(r, PortField);
+        src(cr, g.color(hv || portFocus ? "surface_container_highest" : "surface_container_high"));
+        rrect(cr, r.x, r.y, r.w, r.h, 14);
+        cairo_fill(cr);
+        if (portFocus) {
+            src(cr, g.color("primary"));
+            rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 13);
+            cairo_set_line_width(cr, 2);
+            cairo_stroke(cr);
         }
-        addrBox = {c.x + 24, y, c.w - 48, 42};
-        drawField(cr, addrBox, fa, phT("Address, like 192.168.1.20:37099"), focus == 1, FieldAddr);
-        codeBox = {c.x + 24, y + 50, c.w - 48 - 120, 42};
-        drawField(cr, codeBox, fc, phT("Pairing code"), focus == 2, FieldCode);
-        const Rect pb{codeBox.x + codeBox.w + 8, codeBox.y, c.x + c.w - 24 - (codeBox.x + codeBox.w + 8), 42};
-        pill(cr, pb, phT("Paste"), nullptr, false, hot(pb, Paste));
-        const double by = y + 102;
-        const std::string pairL = phT("Pair"), connL = phT("Connect");
-        const Rect b1{c.x + 24, by, pillW(pairL, false), 40}, b2{b1.x + b1.w + 8, by, pillW(connL, false), 40};
-        const bool busy = cmdJob.running();
-        pill(cr, b1, pairL, nullptr, false, hot(b1, Pair), busy ? 0.5 : 1);
-        pill(cr, b2, connL, nullptr, true, hot(b2, Connect), busy ? 0.5 : 1);
-        if (!toast.empty()) line(cr, toast, b2.x + b2.w + 16, by + 10, 14, true, g.color("primary"), c.x + c.w - 24 - (b2.x + b2.w + 16));
+        const std::string s = portText.empty() ? phT("Auto") : portText;
+        double tw = 0, th = 0;
+        measure(s, 15, false, 0, tw, th);
+        const double x = r.x + 14, y = r.y + (r.h - th) / 2;
+        text(cr, s, x, y, 15, false, g.color(portText.empty() ? "on_surface_variant" : "on_surface"));
+        if (!portFocus) return;
+        const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - lastKey).count();
+        if (idle >= 1000 && idle % 1000 >= 600) return;
+        double cw = 0, ch = 0;
+        measure(portText.substr(0, portCur), 15, false, 0, cw, ch);
+        src(cr, g.color("primary"));
+        cairo_rectangle(cr, x + cw, r.y + (r.h - 20) / 2, 2, 20);
+        cairo_fill(cr);
+    }
+
+    void drawShare(cairo_t* cr, Rect c) {
+        card(cr, c);
+        const Color fg = g.color("on_surface"), dim = g.color("on_surface_variant"), primary = g.color("primary");
+        ::icon(cr, "smartphone", c.x + 24, c.y + 22, 28, primary);
+        line(cr, phT("Phone Share"), c.x + 62, c.y + 22, 20, true, fg);
+        line(cr, phT("Send files from your phone to this computer over the local network."), c.x + 62, c.y + 50, 14, false, dim, c.w - 90);
+
+        const double qy = c.y + 108, qrSide = 190;
+        const Rect qr{c.x + 24, qy, qrSide, qrSide};
+        if (shown.running && qrImage && qrModules > 0) {
+            drawQr(cr, qr);
+        } else {
+            src(cr, g.color("surface_container_high"));
+            rrect(cr, qr.x, qr.y, qr.w, qr.h, 16);
+            cairo_fill(cr);
+            ::icon(cr, "qr-code", qr.x + (qr.w - 56) / 2, qr.y + (qr.h - 56) / 2 - 8, 56, dim);
+            const std::string hint = !shown.running ? "" : qrJob.running() ? phT("Making the QR code") + "\xE2\x80\xA6" : qrError;
+            if (!hint.empty()) {
+                double tw = 0, th = 0;
+                measure(hint, 12, false, qr.w - 24, tw, th);
+                text(cr, hint, qr.x + 12, qr.y + qr.h - 12 - th, 12, false, dim, qr.w - 24);
+            }
+        }
+        const double tx = qr.x + qr.w + 20, tw = c.x + c.w - 24 - tx;
+        src(cr, shown.running ? primary : dim);
+        cairo_arc(cr, tx + 5, qy + 9, 5, 0, 2 * M_PI);
+        cairo_fill(cr);
+        line(cr, phT(shown.running ? "Sharing" : "Not sharing"), tx + 18, qy, 16, true, shown.running ? primary : dim);
+        if (shown.running) {
+            line(cr, displayUrl(), tx, qy + 28, 12, false, fg, tw);
+            double chipX = tx, chipY = qy + 92;
+            for (size_t i = 0; i < addrs.size() && i < 4 && addrs.size() > 1; i++) {  // one address needs no choice
+                const std::string& a = addrs[i];
+                double aw = 0, ah = 0;
+                measure(a, 12, false, 0, aw, ah);
+                const Rect chip{chipX, chipY, aw + 20, 24};
+                if (chip.x + chip.w > tx + tw) break;
+                const bool sel = i == addrIndex;
+                src(cr, sel ? primary : g.color("surface_container_high"));
+                rrect(cr, chip.x, chip.y, chip.w, chip.h, 12);
+                cairo_fill(cr);
+                text(cr, a, chip.x + 10, chip.y + (chip.h - ah) / 2, 12, sel, sel ? g.color("on_primary") : dim);
+                hot(chip, AddrChip, static_cast<int>(i));
+                chipX += chip.w + 6;
+            }
+            const std::string copyLabel = phT("Copy");
+            const Rect cb{tx, qy + 128, pillW(copyLabel, true), 36};
+            pill(cr, cb, copyLabel, "copy", false, hot(cb, Copy));
+            line(cr, phT("Scan the code with the phone's camera."), tx, qy + 170, 12, false, dim, tw);
+        } else {
+            line(cr, phT("Start sharing to show the QR code."), tx, qy + 30, 13, false, dim, tw);
+            line(cr, phT("Files are saved in Downloads."), tx, qy + 80, 13, false, dim, tw);
+        }
+
+        const double py = qr.y + qr.h + 26;
+        line(cr, phT("Port"), c.x + 24, py + 11, 14, false, dim);
+        drawPort(cr, {c.x + 72, py, 104, 40});
+        const std::string applyLabel = phT(fwJob.running() ? "Applying" : "Apply");
+        const Rect ab{c.x + 184, py, pillW(applyLabel, false) + 6, 40};
+        pill(cr, ab, applyLabel, nullptr, false, !fwJob.running() && hot(ab, Apply), fwJob.running() ? 0.5 : 1);
+        const std::string fw = !fwStatus.empty() ? fwStatus : fwTool.empty() ? phT("No firewall program found") : fwTool;
+        line(cr, fw, ab.x + ab.w + 14, py + 10, 13, false, !fwStatus.empty() && fwFailed ? g.color("error") : dim, c.x + c.w - 24 - (ab.x + ab.w + 14));
+
+        const std::string label = phT(shown.running ? "Stop sharing" : "Start sharing");
+        const Rect b{c.x + 24, c.y + c.h - 64, pillW(label, true), 44};
+        pill(cr, b, label, shown.running ? "stop-circle" : "play-circle", true, hot(b, Toggle));
+        if (!toast.empty())
+            line(cr, toast, b.x + b.w + 16, b.y + 14, 14, true, primary, c.x + c.w - 24 - (b.x + b.w + 16));
+    }
+
+    void drawRow(cairo_t* cr, Rect c, double& y, const std::string& name, const std::string& detail, double frac, bool done) {
+        const Rect r{c.x + 12, y, c.w - 24, 52};
+        src(cr, g.color("surface_container_high"));
+        rrect(cr, r.x, r.y, r.w, r.h, 16);
+        cairo_fill(cr);
+        const Color fg = g.color("on_surface"), dim = g.color("on_surface_variant");
+        ::icon(cr, done ? "check-circle" : "file-send", r.x + 16, r.y + 14, 24, done ? g.color("primary") : dim);
+        line(cr, name, r.x + 52, r.y + 8, 15, true, fg, r.w - 52 - 110);
+        double tw = 0, th = 0;
+        measure(detail, 13, false, 0, tw, th);
+        text(cr, detail, r.x + r.w - 16 - tw, r.y + 9, 13, false, dim);
+        if (!done) bar(cr, {r.x + 52, r.y + 38, r.w - 68, 4}, frac);
+        y += 60;
+    }
+
+    void drawLog(cairo_t* cr, Rect c) {
+        card(cr, c);
+        const Color fg = g.color("on_surface"), dim = g.color("on_surface_variant"), primary = g.color("primary");
+        ::icon(cr, "download-minimalistic", c.x + 24, c.y + 22, 28, primary);
+        line(cr, phT("Transfers"), c.x + 62, c.y + 22, 20, true, fg);
+
+        double y = c.y + 92;
+        line(cr, phT("To the phone"), c.x + 24, y, 14, true, dim);
+        const std::string addLabel = phT("Add files");
+        const Rect ab{c.x + c.w - 24 - pillW(addLabel, true), y - 9, pillW(addLabel, true), 32};
+        pill(cr, ab, addLabel, "add-circle", false, shown.running && hot(ab, AddFiles), shown.running ? 1 : 0.4);
+        y += 38;
+        int rows = 0;
+        for (const auto& [id, path] : shown.files) {
+            if (rows++ >= 4 || y + 44 > c.y + c.h - 180) break;
+            const Rect r{c.x + 12, y, c.w - 24, 44};
+            src(cr, g.color("surface_container_high"));
+            rrect(cr, r.x, r.y, r.w, r.h, 14);
+            cairo_fill(cr);
+            ::icon(cr, "file", r.x + 14, r.y + 10, 24, dim);
+            line(cr, conv::baseName(path), r.x + 48, r.y + 12, 14, false, fg, r.w - 48 - 110);
+            const std::string size = conv::humanSize(conv::fileSize(path));
+            double tw = 0, th = 0;
+            measure(size, 13, false, 0, tw, th);
+            text(cr, size, r.x + r.w - 50 - tw, r.y + 13, 13, false, dim);
+            const Rect xb{r.x + r.w - 38, r.y + 8, 28, 28};
+            if (hot(xb, RemoveFile, static_cast<int>(id))) {
+                src(cr, fg, 0.10);
+                rrect(cr, xb.x, xb.y, xb.w, xb.h, 14);
+                cairo_fill(cr);
+            }
+            ::icon(cr, "close-circle", xb.x + 6, xb.y + 6, 16, dim);
+            y += 50;
+        }
+        if (shown.files.empty()) {
+            line(cr, phT("Nothing yet: add files to send them to the phone."), c.x + 24, y, 13, false, dim, c.w - 48);
+            y += 34;
+        }
+        y += 10;
+        line(cr, phT("From the phone") + "  \xC2\xB7  ~/Downloads", c.x + 24, y, 14, true, dim);
+        y += 30;
+        for (const auto& a : shown.active) {
+            if (y + 52 > c.y + c.h) return;
+            const double frac = a.total > 0 ? static_cast<double>(a.received) / static_cast<double>(a.total) : 0;
+            drawRow(cr, c, y, a.name, phSize(a.received), frac, false);
+        }
+        for (const auto& [name, bytes] : shown.recent) {
+            if (y + 52 > c.y + c.h) return;
+            drawRow(cr, c, y, name, phSize(bytes), 1, true);
+        }
+        if (shown.active.empty() && shown.recent.empty())
+            line(cr, shown.running ? phT("No uploads yet") : phT("Start sharing to receive files."), c.x + 24, y, 15, false, dim, c.w - 48);
+        if (!shown.error.empty())
+            line(cr, shown.error, c.x + 24, c.y + c.h - 40, 13, false, g.color("error"), c.w - 48);
     }
 
     void draw(cairo_t* cr, Rect r) override {
         hits.clear();
         constexpr double gap = 12;
-        const size_t rows = std::min<size_t>(devices.size(), 4);
-        const double devH = 100 + std::max<size_t>(rows, 1) * 68 + 8;
-        drawDevices(cr, {0, 0, r.w, devH});
-        const double y = devH + gap, h = std::max(300.0, r.h - y);
-        const double w = (r.w - gap) / 2;
-        drawOptions(cr, {0, y, w, h});
-        drawWifi(cr, {w + gap, y, w, h});
+        const double w = std::clamp(r.w * 0.48, 380.0, 560.0);
+        drawShare(cr, {0, 0, w, r.h});
+        drawLog(cr, {w + gap, 0, r.w - w - gap, r.h});
     }
 
     // ---- input ----------------------------------------------------------------------------------------------------------------
-    Hover hitAt(double x, double y) const {
-        for (auto it = hits.rbegin(); it != hits.rend(); ++it) if (it->r.contains(x, y)) return {it->id, it->arg};
-        return {};
+    std::pair<int, int> hitAt(double x, double y) const {
+        for (auto it = hits.rbegin(); it != hits.rend(); ++it)
+            if (it->r.contains(x, y)) return {it->id, it->arg};
+        return {None, 0};
     }
-    PhField& field(int which) { return which == 1 ? fa : fc; }
-    const Rect& boxOf(int which) const { return which == 1 ? addrBox : codeBox; }
     bool motion(double x, double y) override {
-        if (dragging) {
-            PhField& f = field(dragging);
-            f.moveTo(f.indexAt(x - (boxOf(dragging).x + 12)), true);
+        const auto [id, arg] = hitAt(x, y);
+        const bool changed = id != hover || arg != hoverArg;
+        hover = id;
+        hoverArg = arg;
+        return changed;
+    }
+    bool leave() override {
+        const bool was = hover != None;
+        hover = None;
+        return was;
+    }
+    Cursor cursor(double x, double y) const override {
+        const auto [id, arg] = hitAt(x, y);
+        if (id == PortField) return Cursor::Text;
+        return id != None ? Cursor::Pointer : Cursor::Default;
+    }
+    bool click(double x, double y, bool press) override {
+        if (!press) return false;
+        const auto [id, arg] = hitAt(x, y);
+        if (id == PortField) {
+            portFocus = true;
+            portCur = tbCaretAt(portText, 15, x - (portBox.x + 14));
             lastKey = Clock::now();
             return true;
         }
-        const Hover h = hitAt(x, y);
-        const bool changed = h.id != hover.id || h.arg != hover.arg;
-        hover = h;
-        return changed;
-    }
-    bool leave() override { const bool was = hover.id != None; hover = {}; return was; }
-    Cursor cursor(double x, double y) const override {
-        const Hover h = hitAt(x, y);
-        if (h.id == FieldAddr || h.id == FieldCode) return Cursor::Text;
-        return h.id != None ? Cursor::Pointer : Cursor::Default;
-    }
-
-    void paste() {
-        std::string t;
-        if (!trRunSync({"wl-paste", "-n", "-t", "text"}, "", &t, 1500) || t.empty()) return;
-        std::string clean;
-        for (char ch : t) if (ch != '\n' && ch != '\r' && ch != '\t') clean += ch;
-        field(focus == 1 ? 1 : 2).insert(clean);
-        if (focus == 1) save();
-    }
-    bool act(const Hover& h) {
-        switch (h.id) {
-            case Mirror: if (h.arg < static_cast<int>(devices.size())) mirror(devices[static_cast<size_t>(h.arg)]); return true;
-            case Disconnect: if (h.arg < static_cast<int>(devices.size())) runAdb({"disconnect", devices[static_cast<size_t>(h.arg)].serial}); return true;
-            case Toggle: {
-                bool* v[4] = {&screenOff, &awake, &noAudio, &onTop};
-                *v[h.arg] = !*v[h.arg];
-                save();
-                return true;
-            }
-            case Size: maxSize = kSizes[h.arg]; save(); return true;
-            case Pair:
-                if (fa.s.empty() || fc.s.empty()) say(phT("Write the address and the pairing code first"));
-                else runAdb({"pair", fa.s, fc.s});
-                return true;
-            case Connect:
-                if (fa.s.empty()) say(phT("Write the address first"));
-                else { runAdb({"connect", fa.s}); save(); }
-                return true;
-            case Paste: if (focus == 0) focus = 2; paste(); return true;
-            default: return false;
-        }
-    }
-    bool click(double x, double y, bool press) override {
-        if (!press) { const bool was = dragging != 0; dragging = 0; return was; }
-        const Hover h = hitAt(x, y);
-        if (h.id == FieldAddr || h.id == FieldCode) {
-            const int which = h.id == FieldAddr ? 1 : 2;
-            PhField& f = field(which);
-            const auto now = Clock::now();
-            const bool twice = which == lastPressField && now - lastPress < std::chrono::milliseconds(400);
-            focus = which;
-            lastPress = now;
-            lastPressField = which;
-            lastKey = now;
-            if (twice) { f.selectAll(); return true; }
-            f.moveTo(f.indexAt(x - (boxOf(which).x + 12)), false);
-            dragging = which;
-            return true;
-        }
-        const bool had = focus != 0;
-        focus = 0;
-        return h.id != None ? act(h) : had;
-    }
-    bool imeContext(ImeContext& context) override {
-        if (focus != 1) return false;
-        context = {fa.s, fa.cur, fa.anc, imeCaretFor(fa.s, fa.cur,
-            {addrBox.x + 14, addrBox.y, addrBox.w - 28, addrBox.h}, 15), &fa.s};
-        return true;
-    }
-    void imeEdit(const ImeEdit& edit) override {
-        auto replacement = imeReplacement(fa.s, fa.cur, fa.anc, edit);
-        if (replacement.first == replacement.last && replacement.text.empty()) return;
-        for (char& ch : replacement.text) if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';
-        fa.s.replace(replacement.first, replacement.last - replacement.first, replacement.text);
-        fa.cur = fa.anc = replacement.first + replacement.text.size();
-        save();
+        const bool had = portFocus;
+        portFocus = false;
+        if (had) savePort();
+        if (id == Toggle) toggle();
+        else if (id == Copy) copy();
+        else if (id == Apply) applyFirewall();
+        else if (id == AddrChip && arg >= 0 && arg < static_cast<int>(addrs.size())) {
+            addrIndex = static_cast<size_t>(arg);
+            makeQr(displayUrl());
+            dirty = true;
+        } else if (id == AddFiles) startPick();
+        else if (id == RemoveFile) { server.removeFile(static_cast<uint64_t>(arg)); dirty = true; }
+        return id != None || had;
     }
 
     bool key(const KeyEvent& k) override {
+        if (!portFocus) return false;
         lastKey = Clock::now();
-        PhField& f = field(focus == 1 ? 1 : 2);
-        f.cur = std::min(f.cur, f.s.size());
-        f.anc = std::min(f.anc, f.s.size());
-        const bool shift = k.shift;
-        if (k.ctrl) {
-            if (k.sym == XKB_KEY_v) { paste(); return true; }
-            if (k.sym == XKB_KEY_a) { f.selectAll(); return true; }
-            if ((k.sym == XKB_KEY_c || k.sym == XKB_KEY_x) && f.hasSel()) {
-                trRunSync({"wl-copy"}, f.selected(), nullptr, 1500);
-                if (k.sym == XKB_KEY_x) { f.erase(false); if (focus == 1) save(); }
-                return true;
-            }
-            return false;
-        }
+        if (k.ctrl) return false;
         switch (k.sym) {
-            case XKB_KEY_Escape: focus = 0; return true;
-            case XKB_KEY_Tab: focus = focus == 1 ? 2 : 1; return true;
-            case XKB_KEY_Return: case XKB_KEY_KP_Enter: return act({focus == 1 ? Connect : Pair, 0});
-            case XKB_KEY_Left: f.moveTo(f.hasSel() && !shift ? f.lo() : (f.cur > 0 ? trPrevChar(f.s, f.cur) : 0), shift); return true;
-            case XKB_KEY_Right: f.moveTo(f.hasSel() && !shift ? f.hi() : tbNextChar(f.s, f.cur), shift); return true;
-            case XKB_KEY_Home: f.moveTo(0, shift); return true;
-            case XKB_KEY_End: f.moveTo(f.s.size(), shift); return true;
-            case XKB_KEY_BackSpace: f.erase(false); if (focus == 1) save(); return true;
-            case XKB_KEY_Delete: f.erase(true); if (focus == 1) save(); return true;
+            case XKB_KEY_Escape:
+            case XKB_KEY_Return:
+            case XKB_KEY_KP_Enter:
+            case XKB_KEY_Tab:
+                portFocus = false;
+                savePort();
+                return true;
+            case XKB_KEY_BackSpace:
+                if (portCur > 0) { portText.erase(portCur - 1, 1); portCur--; }
+                return true;
+            case XKB_KEY_Delete:
+                if (portCur < portText.size()) portText.erase(portCur, 1);
+                return true;
+            case XKB_KEY_Left: if (portCur > 0) portCur--; return true;
+            case XKB_KEY_Right: if (portCur < portText.size()) portCur++; return true;
+            case XKB_KEY_Home: portCur = 0; return true;
+            case XKB_KEY_End: portCur = portText.size(); return true;
             default: break;
         }
-        if (k.alt || k.text.empty() || k.text[0] == ' ') return false;
-        f.insert(k.text);
-        if (focus == 1) save();
+        for (const char ch : k.text)
+            if (ch >= '0' && ch <= '9' && portText.size() < 5) portText.insert(portCur++, 1, ch);
         return true;
     }
 };
-constexpr int PhonePage::kSizes[4];

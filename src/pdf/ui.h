@@ -298,7 +298,7 @@ void drawPages(cairo_t* cr, const Rect& r) {
     hot(r, Pages);
     if (!haveDoc()) {
         g.scrollTrack = {};
-        placeholder(cr, r, "document-text", g.loading ? i18n::tr("Loading…") : i18n::tr("Open a document to read it here"));
+        placeholder(cr, r, "document-text", g.loading ? ("Loading…") : ("Open a document to read it here"));
         return;
     }
     updateLayout();
@@ -388,7 +388,7 @@ void drawSide(cairo_t* cr, const Rect& r) {
     int idx = 0;
     for (const char* label : {"Pages", "Outline"}) {
         if (idx == 1 && !outline) break;
-        const std::string t = i18n::tr(label);
+        const std::string t = (label);
         const double w = textWidth(t, 13, true) + 28;
         chip(cr, {x, r.y + pad, w, 34}, t, static_cast<int>(g.tab) == idx, TabBtn, idx, 13);
         x += w + 6;
@@ -522,7 +522,7 @@ void drawHeader(cairo_t* cr, int W) {
     const double room = rx - x;
     const std::string name = shownName();
     if (room > 80 && !name.empty()) {
-        const std::string meta = std::to_string(g.sizes.size()) + " " + i18n::tr("pages");
+        const std::string meta = std::to_string(g.sizes.size()) + " " + ("pages");
         const double nh = textHeight(name, 16, true), mh = textHeight(meta, 12, false), gap = 2, top = y + (h - nh - mh - gap) / 2;
         text(cr, name, x, top, 16, true, color("on_surface"), 1, room);
         text(cr, meta, x, top + nh + gap, 12, false, color("on_surface_variant"), 1, room);
@@ -539,7 +539,7 @@ void drawFindBar(cairo_t* cr, const Rect& area) {
     hot({x, y, w, h}, Scrim, 2);  // (a click on the bar is not a click on the page under it)
     const double bw = 40, gap = 4;
     const Rect field{x + 8, y + 7, w - 8 - 8 - 4 * bw - 3 * gap - 6, 42};
-    drawField(cr, field, g.field, i18n::tr("Find"));
+    drawField(cr, field, g.field, ("Find"));
     const int total = matchTotal();
     std::string count;
     if (!g.field.s.empty()) count = g.searching && total == 0 ? "…" : total == 0 ? "0" : std::to_string(std::max(0, g.matchCur) + 1) + "/" + std::to_string(total);
@@ -566,13 +566,13 @@ void dialogButtons(cairo_t* cr, double x, double y, double w, double h, const ch
     const double bh = 40, by = y + h - 24 - bh;
     double rx = x + w - 24;
     for (auto [label, id, primary] : {std::tuple<const char*, int, bool>{ok, DlgOk, true}, {"Cancel", DlgCancel, false}}) {
-        const double bwid = textWidth(i18n::tr(label), 15, true) + (primary ? 48 : 32);
+        const double bwid = textWidth((label), 15, true) + (primary ? 48 : 32);
         const Rect b{rx - bwid, by, bwid, bh};
         rx -= bwid + 8;
         const bool hov = hot(b, id);
         if (primary) { src(cr, color("primary")); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); if (hov) { src(cr, color("on_primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); } }
         else if (hov) { src(cr, color("primary"), 0.08); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); }
-        text(cr, i18n::tr(label), b.x, b.y + (bh - 20) / 2, 15, true, color(primary ? "on_primary" : "primary"), 1, b.w, 1);
+        text(cr, (label), b.x, b.y + (bh - 20) / 2, 15, true, color(primary ? "on_primary" : "primary"), 1, b.w, 1);
     }
 }
 
@@ -589,10 +589,10 @@ void drawDialog(cairo_t* cr, int W, int H) {
     rrect(cr, x, y, w, h, 28);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 1);
-    text(cr, pass ? i18n::tr("Password required") : i18n::tr("Go to page"), x + 24, y + 22, 24, true, color("on_surface"));
-    const std::string hint = pass ? i18n::tr("This document is locked with a password") : std::string("1 – ") + std::to_string(g.sizes.size());
+    text(cr, pass ? ("Password required") : ("Go to page"), x + 24, y + 22, 24, true, color("on_surface"));
+    const std::string hint = pass ? ("This document is locked with a password") : std::string("1 – ") + std::to_string(g.sizes.size());
     text(cr, hint, x + 24, y + 58, 14, false, color("on_surface_variant"), 1, w - 48);
-    drawField(cr, {x + 24, y + 88, w - 48, 44}, g.field, pass ? i18n::tr("Password") : i18n::tr("Page number"), pass);
+    drawField(cr, {x + 24, y + 88, w - 48, 44}, g.field, pass ? ("Password") : ("Page number"), pass);
     if (!g.error.empty()) text(cr, g.error, x + 28, y + 138, 13, false, color("error"), 1, w - 56);
     dialogButtons(cr, x, y, w, h, pass ? "Open" : "Go");
 }
@@ -617,33 +617,33 @@ void drawMenu(cairo_t* cr, int W, int H) {
     std::vector<Item> rows;
     switch (g.menu) {
         case Menu::File:
-            rows = {{i18n::tr("Open document…"), 0}, {i18n::tr("Recent documents"), 1}};
+            rows = {{("Open document…"), 0}, {("Recent documents"), 1}};
             break;
         case Menu::Modes:
-            rows = {{i18n::tr("View mode"), 0}, {i18n::tr("Selection mode"), 1}};
+            rows = {{("View mode"), 0}, {("Selection mode"), 1}};
             break;
         case Menu::Recent:
             for (int i = g.recentOffset; i < static_cast<int>(g.recent.size()) && i < g.recentOffset + recentRows(); ++i)
                 rows.push_back({fs::path(g.recent[i]).filename().string(), i});
-            if (rows.empty()) rows.push_back({i18n::tr("No recent documents"), 0, false, false});
+            if (rows.empty()) rows.push_back({("No recent documents"), 0, false, false});
             break;
         case Menu::View:
-            rows = {{i18n::tr("Single page"), 0, g.view == pv::View::Single},
-                    {i18n::tr("Facing pages"), 1, g.view == pv::View::Facing},
-                    {i18n::tr("Facing pages (center first page)"), 2, g.view == pv::View::FacingCover},
-                    {i18n::tr("Overview"), 3, g.view == pv::View::Overview},
-                    {i18n::tr("Continuous"), 4, g.continuous, g.view != pv::View::Overview}};
+            rows = {{("Single page"), 0, g.view == pv::View::Single},
+                    {("Facing pages"), 1, g.view == pv::View::Facing},
+                    {("Facing pages (center first page)"), 2, g.view == pv::View::FacingCover},
+                    {("Overview"), 3, g.view == pv::View::Overview},
+                    {("Continuous"), 4, g.continuous, g.view != pv::View::Overview}};
             break;
         case Menu::Select:
-            rows = {{i18n::tr("Browse"), 0, g.selection == Selection::Browse},
-                    {i18n::tr("Text selection"), 1, g.selection == Selection::Text},
-                    {i18n::tr("Area selection"), 2, g.selection == Selection::Area}};
+            rows = {{("Browse"), 0, g.selection == Selection::Browse},
+                    {("Text selection"), 1, g.selection == Selection::Text},
+                    {("Area selection"), 2, g.selection == Selection::Area}};
             break;
         case Menu::Color:
-            rows = {{i18n::tr("Light"), 0, g.pageColor == PageColor::Light},
-                    {i18n::tr("Dark (invert colors)"), 1, g.pageColor == PageColor::Invert},
-                    {i18n::tr("Dark (invert luma)"), 2, g.pageColor == PageColor::InvertLuma},
-                    {i18n::tr("Dark (inverted grayscale)"), 3, g.pageColor == PageColor::Grayscale}};
+            rows = {{("Light"), 0, g.pageColor == PageColor::Light},
+                    {("Dark (invert colors)"), 1, g.pageColor == PageColor::Invert},
+                    {("Dark (invert luma)"), 2, g.pageColor == PageColor::InvertLuma},
+                    {("Dark (inverted grayscale)"), 3, g.pageColor == PageColor::Grayscale}};
             break;
         case Menu::None: return;
     }
@@ -671,7 +671,7 @@ void drawMenu(cairo_t* cr, int W, int H) {
         text(cr, item.name, rect.x + 30, rect.y + 8, 14, false, fg, item.enabled ? 1 : 0.55, rect.w - 42);
         rowY += 34;
     };
-    if (back) drawRow({g.menu == Menu::Recent ? i18n::tr("‹  File") : i18n::tr("‹  Reading modes"), -1});
+    if (back) drawRow({g.menu == Menu::Recent ? ("‹  File") : ("‹  Reading modes"), -1});
     for (const Item& item : rows) drawRow(item);
     if (scrollable) {
         const double half = (w - 16) / 2;

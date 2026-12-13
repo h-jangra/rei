@@ -14,7 +14,6 @@ struct ConverterPage final : ToolPage {
 
     conv::Engine eng;
     conv::Proc pick, paste;
-    int pickStage = 0;
     std::vector<Hit> hits;
     Kind hotKind = kNone;
     int hotArg = 0;
@@ -39,23 +38,17 @@ struct ConverterPage final : ToolPage {
 
     void startPick() {
         if (pick.active() || eng.running()) return;
-        pickStage = 1;
-        launchPicker();
-    }
-    void launchPicker() {
-        const std::string exts = "*.png *.jpg *.jpeg *.webp *.avif *.bmp *.gif *.tif *.tiff *.heic *.heif *.jxl";
+        const std::string files = filesProgram();
+        if (files.empty()) { setNote("The Files app is not installed"); return; }
+        const std::string exts = "*.png;*.jpg;*.jpeg;*.webp;*.avif;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.heif;*.jxl";
         const std::string pics = homeDir() + "/Pictures";
         const std::string dir = access(pics.c_str(), R_OK) == 0 ? pics : homeDir();
-        const std::vector<std::string> args = pickStage == 1
-            ? std::vector<std::string>{"kdialog", "--multiple", "--separate-output", "--title", "Choose images", "--getopenfilename", dir + "/", exts + "|Images"}
-            : std::vector<std::string>{"zenity", "--file-selection", "--multiple", "--separator=\n", "--title=Choose images", "--filename=" + dir + "/", "--file-filter=Images | " + exts};
-        if (!pick.start(args, false)) { pickStage = 0; setNote("No file dialog found"); }
+        if (!pick.start({files, "--pick", "--multiple", "--title", "Choose images", "--filter", exts, "--", dir}, false)) setNote("No file dialog found");
     }
     void onPickDone() {
-        if (pick.exitCode() == 127 && pickStage == 1) { pickStage = 2; launchPicker(); return; }
-        if (pick.exitCode() == 127) { pickStage = 0; setNote("No file dialog found"); return; }
-        pickStage = 0;
-        if (pick.exitCode() == 0) addPaths(conv::parsePaths(pick.output()));
+        // The output is the truth, not the exit code: the code can be lost to another reaper of the child.
+        const auto files = conv::parsePaths(pick.output());
+        if (!files.empty()) addPaths(files);
     }
 
     void startPaste() {

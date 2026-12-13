@@ -70,13 +70,13 @@ struct ToolsAppPicker {
         rrect(cr, card.x, card.y, card.w, card.h, 30);
         cairo_fill(cr);
         const double pad = 26;
-        text(cr, i18n::tr("Choose an app"), card.x + pad, card.y + 22, 22, true, g.color("on_surface"));
+        text(cr, ("Choose an app"), card.x + pad, card.y + 22, 22, true, g.color("on_surface"));
         const Rect close{card.x + card.w - pad - 36, card.y + 16, 40, 40};
         page.iconBtn(cr, close, "close-circle", g.color("on_surface_variant"), page.hot(close, Page::PickClose));
-        page.field(cr, {card.x + pad, card.y + 68, card.w - 2 * pad, 46}, search, i18n::tr("Search apps"), true, Page::PickItem, -1, curSearch);
+        page.field(cr, {card.x + pad, card.y + 68, card.w - 2 * pad, 46}, search, ("Search apps"), true, Page::PickItem, -1, curSearch);
         const double bottom = card.y + card.h - (otherCommand ? 82 : pad);
         if constexpr (otherCommand) {
-            const std::string label = i18n::tr("Other command");
+            const std::string label = ("Other command");
             const Rect custom{card.x + pad, card.y + card.h - 68, page.pillW(label, true) + 8, 48};
             page.pill(cr, custom, label, "add-circle", g.color("surface_container_highest"), g.color("on_surface"), page.hot(custom, Page::PickCustom));
         }
@@ -102,7 +102,7 @@ struct ToolsAppPicker {
             y += rowH;
         }
         if (m.empty()) {
-            const std::string e = i18n::tr("No apps found");
+            const std::string e = ("No apps found");
             double tw = 0, th = 0;
             measure(e, 16, true, 0, tw, th);
             text(cr, e, area.x + (area.w - tw) / 2, area.y + 40, 16, true, g.color("on_surface_variant"));

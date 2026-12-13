@@ -90,7 +90,7 @@ std::vector<DriveInfo> drivesParse(const std::string& text) {
     return out;
 }
 
-void drivesNotify(const std::string& title, const std::string& body) { runDetached({"notify-send", "-a", "rei", "-i", "drive-removable-media", i18n::tr(title.c_str()), body.c_str()}); }
+void drivesNotify(const std::string& title, const std::string& body) { runDetached({"notify-send", "-a", "rei", "-i", "drive-removable-media", (title.c_str()), body.c_str()}); }
 
 void drivesAsk(App& app) {
     const std::string f = drivesFile();
@@ -295,7 +295,7 @@ void drivesDrawItem(App& app, cairo_t* cr, PangoLayout* L, size_t k) {
         const bool mounted = !d.mount.empty();
         const double tx = r.x + 10 + 44 + 14, textW = r.x + r.w - 12 - (mounted ? 2 * kDrBtn + kDrBtnGap : kDrBtn) - 12 - tx;
         clkText(cr, L, d.name, 15, true, tx, cy - 10, app.color("on_surface"), 1, textW);
-        const std::string sub = busy ? std::string(i18n::tr("Working…")) : d.mount.empty() ? std::string(i18n::tr("Not mounted")) + " · " + drivesSize(d.size) : drivesSize(d.size) + " · " + d.fstype + " · " + d.mount;
+        const std::string sub = busy ? std::string(("Working…")) : d.mount.empty() ? std::string(("Not mounted")) + " · " + drivesSize(d.size) : drivesSize(d.size) + " · " + d.fstype + " · " + d.mount;
         const int sw = clkTextWidth(L, sub, 12, false);
         if (sw <= textW) {
             clkText(cr, L, sub, 12, false, tx, cy + 12, app.color("on_surface_variant"), 1, textW);
@@ -352,8 +352,8 @@ void drawDrivesMenu(App& app) {
                 cairo_fill(frame.cr);
                 drawIcon(frame.cr, "flash-drive", bx + (kDrHeadBox - 26) / 2, by + (kDrHeadBox - 26) / 2, 26, app.color("on_primary_container"));
                 const double tx = bx + kDrHeadBox + 14, tw = kClkW - kClkPad - tx;
-                clkText(frame.cr, L, i18n::tr("Removable drives"), 16, true, tx, by + kDrHeadBox / 2.0 - 11, app.color("on_surface"), 1, tw);
-                clkText(frame.cr, L, std::string(i18n::tr("Connected")) + " " + std::to_string(app.drives.list.size()), 13, false, tx, by + kDrHeadBox / 2.0 + 12, app.color("on_surface_variant"), 1, tw);
+                clkText(frame.cr, L, ("Removable drives"), 16, true, tx, by + kDrHeadBox / 2.0 - 11, app.color("on_surface"), 1, tw);
+                clkText(frame.cr, L, std::string(("Connected")) + " " + std::to_string(app.drives.list.size()), 13, false, tx, by + kDrHeadBox / 2.0 + 12, app.color("on_surface_variant"), 1, tw);
             }
             cairo_save(frame.cr);
             roundedRect(frame.cr, 0, 0, M.cardW, M.cardH, kClkRadius);

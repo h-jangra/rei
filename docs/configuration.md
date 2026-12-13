@@ -9,7 +9,6 @@ Your settings live in `~/.local/share/rei/` (or `$XDG_DATA_HOME/rei/`), **not** 
 | `config.json` | Every setting. Without it the shell uses its defaults |
 | `themes/` | Your own themes |
 | `actions/` | Your own launcher actions |
-| `i18n/<lang>.json` | Your own translation fixes |
 
 The folder is created the first time the shell runs. Older versions kept it inside the project or in `~/.config/rei-user`: it is copied over once and nothing is deleted.
 

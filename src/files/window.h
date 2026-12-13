@@ -19,7 +19,7 @@ void reload(bool keepScroll) {
 void navigate(const std::string& path, bool record = true) {
     std::error_code ec;
     const std::string target = fs::weakly_canonical(path, ec).string();
-    if (ec || !fs::is_directory(target, ec)) { g.toast = i18n::tr("That folder cannot be opened"); g.toastAt = Clock::now(); g.dirty = true; return; }
+    if (ec || !fs::is_directory(target, ec)) { g.toast = ("That folder cannot be opened"); g.toastAt = Clock::now(); g.dirty = true; return; }
     if (record && !pane().cwd.empty() && target != pane().cwd) { pane().back.push_back(pane().cwd); pane().forward.clear(); if (pane().back.size() > 200) pane().back.erase(pane().back.begin()); }
     if (pane().cwd != target) {
         static_cast<FolderView&>(pane()) = g.defaultView;
@@ -238,7 +238,7 @@ void setDefaultSort(std::optional<Sort> field, std::optional<bool> direction) {
     const std::string lockPath = sortPrefsFile() + ".lock";
     auto lock = std::unique_ptr<FILE, decltype(&std::fclose)>(std::fopen(lockPath.c_str(), "ae"), std::fclose);
     if (!lock || flock(fileno(lock.get()), LOCK_EX) != 0) {
-        say(i18n::tr("Could not save the sort order"));
+        say(("Could not save the sort order"));
         return;
     }
     const auto [savedField, savedDirection] = readSortPrefs().value_or(std::pair{g.defaultView.sort, g.defaultView.descending});
@@ -246,7 +246,7 @@ void setDefaultSort(std::optional<Sort> field, std::optional<bool> direction) {
     const bool descending = direction.value_or(savedDirection);
     const std::string value = std::string(sortNames[static_cast<int>(by)]) + (descending ? " 1\n" : " 0\n");
     if (!g_file_set_contents(sortPrefsFile().c_str(), value.c_str(), -1, nullptr)) {
-        say(i18n::tr("Could not save the sort order"));
+        say(("Could not save the sort order"));
         return;
     }
     lock.reset();
@@ -274,7 +274,7 @@ void rememberSort() {
             pane().directoryView.sort = pane().sort;
             pane().directoryView.descending = pane().descending;
             reload(true);
-        } else say(i18n::tr("Could not save the folder view"));
+        } else say(("Could not save the folder view"));
         return;
     }
     setDefaultSort(pane().sort, pane().descending);
@@ -352,7 +352,7 @@ void togglePlacesView() {
     std::error_code ec;
     fs::create_directories(dataDir(), ec);
     if (!g_file_set_contents(placesViewFile().c_str(), g.compactPlaces ? "compact\n" : "normal\n", -1, nullptr))
-        say(i18n::tr("Could not save the Places view"));
+        say(("Could not save the Places view"));
 }
 
 // A name typed in a dialog: a single path component (no slash, not "." or "..", no control characters, not longer than a file name can be).
@@ -375,8 +375,8 @@ void pickFile(const std::string& path) {
 void openEntry(int i) {
     const Entry& e = entryAt(i);
     if (e.dir) { navigate(e.path); return; }
-    if (inTrash()) { say(i18n::tr("Restore it from the Trash to open it")); return; }
-    if (!e.regular) { say(i18n::tr("That is not a regular file")); return; }
+    if (inTrash()) { say(("Restore it from the Trash to open it")); return; }
+    if (!e.regular) { say(("That is not a regular file")); return; }
     if (g.pick.on) pickFile(e.path);
     else launchDetached("xdg-open", e.path.c_str());
 }
@@ -501,14 +501,14 @@ void submitAddress() {
         else launchDetached("xdg-open", path.c_str());
         g.focus = 0;
         g.dirty = true;
-    } else say(i18n::tr("That location cannot be opened"));
+    } else say(("That location cannot be opened"));
 }
 
 void toggleHidden() {
     const bool show = !pane().showHidden;
     if (!pane().directoryView.showHidden) {
         g.defaultView.showHidden = show;
-        if (!g.pick.on && !rememberHidden(show)) say(i18n::tr("Could not save the hidden files preference"));
+        if (!g.pick.on && !rememberHidden(show)) say(("Could not save the hidden files preference"));
         auto& other = g.panes[1 - g.activePane];
         if (g.split && !other.directoryView.showHidden) { other.showHidden = show; other.viewDirty = true; }
     }
@@ -535,7 +535,7 @@ std::string actionFolder(bool selectedFolder) {
 void copySelection(bool cut) {
     g.clip = selectedPaths();
     g.clipCut = cut;
-    if (!g.clip.empty()) say(std::to_string(g.clip.size()) + " · " + (cut ? i18n::tr("Ready to move") : i18n::tr("Ready to copy")));
+    if (!g.clip.empty()) say(std::to_string(g.clip.size()) + " · " + (cut ? ("Ready to move") : ("Ready to copy")));
 }
 void pasteHere() {
     if (g.clip.empty() || inTrash()) return;
@@ -584,33 +584,33 @@ void commitDialog() {
         const std::string branch = gitm::trimmed(g.dialogField.s), root = pane().cwd;
         bool valid = false;
         if (!branch.empty() && branch[0] != '-') runCapture(gitCommand(root, {"check-ref-format", "--branch", branch}), kGitReadMs, valid);
-        if (!valid) { say(i18n::tr("That name is not valid")); return; }
+        if (!valid) { say(("That name is not valid")); return; }
         closeDialog();
-        gitRun(root, "branch", {"switch", "-c", branch}, i18n::tr("Branch created"), i18n::tr("That branch could not be created"));
+        gitRun(root, "branch", {"switch", "-c", branch}, ("Branch created"), ("That branch could not be created"));
         return;
     }
     const std::string name = g.dialogField.s;
-    if (!validName(name)) { say(i18n::tr("That name is not valid")); return; }
+    if (!validName(name)) { say(("That name is not valid")); return; }
     std::error_code ec;
     const Dlg kind = g.dialog;
     if (kind == Dlg::SaveAs) {
         const std::string to = (fs::path(pane().cwd) / name).string();
         const auto type = fs::symlink_status(to, ec);
-        if (fs::is_directory(type)) { say(i18n::tr("A folder with that name already exists")); return; }
-        if (fs::exists(type) && g.pick.replace != to) { g.pick.replace = to; say(i18n::tr("That file exists. Save again to replace it")); return; }
+        if (fs::is_directory(type)) { say(("A folder with that name already exists")); return; }
+        if (fs::exists(type) && g.pick.replace != to) { g.pick.replace = to; say(("That file exists. Save again to replace it")); return; }
         commitPick({to});
         return;
     }
     if (kind == Dlg::Rename) {
         const std::string to = (fs::path(g.dialogTarget).parent_path() / name).string();
         if (to == g.dialogTarget) { closeDialog(); return; }
-        if (fs::exists(fs::symlink_status(to, ec))) { say(i18n::tr("A file with that name already exists")); return; }
+        if (fs::exists(fs::symlink_status(to, ec))) { say(("A file with that name already exists")); return; }
         std::string error;
         if (!moveAny(g.dialogTarget, to, error)) { say(error); return; }
         pane().selectAfter = {to};
     } else {
         const std::string to = (fs::path(pane().cwd) / name).string();
-        if (fs::exists(fs::symlink_status(to, ec))) { say(i18n::tr("A file with that name already exists")); return; }
+        if (fs::exists(fs::symlink_status(to, ec))) { say(("A file with that name already exists")); return; }
         ec.clear();  // (looking for a name that is not there leaves "No such file" in ec: that is the good answer, not an error of the creation)
         if (kind == Dlg::NewFolder) {
             if (!fs::create_directory(to, ec) && !ec) ec = std::make_error_code(std::errc::file_exists);
@@ -658,8 +658,8 @@ bool placeExists(const std::string& path) {
 void reindexPlaces() { for (size_t i = 0; i < g.places.size(); i++) g.places[i].user = static_cast<int>(i); }
 void addPlace(const std::string& path) {
     std::error_code ec;
-    if (path.empty() || !fs::is_directory(path, ec)) { say(i18n::tr("That folder cannot be opened")); return; }
-    if (placeExists(path)) { say(i18n::tr("Already in Places")); return; }
+    if (path.empty() || !fs::is_directory(path, ec)) { say(("That folder cannot be opened")); return; }
+    if (placeExists(path)) { say(("Already in Places")); return; }
     g.places.push_back(makePlace(path));
     reindexPlaces();
     savePlaces(g.places);
@@ -708,8 +708,8 @@ MenuItem separatorItem() { MenuItem m; m.separator = true; return m; }
 
 void addFolderActions(std::vector<MenuItem>& menu, bool selectedFolder) {
     const int arg = selectedFolder ? 1 : 0;
-    menu.push_back(item(i18n::tr("Open in New Window"), "window-frame", Act::NewWindow, arg));
-    menu.push_back(item(i18n::tr("Open in Terminal"), "code-file", Act::Terminal, arg, haveTool(g.terminal)));
+    menu.push_back(item(("Open in New Window"), "window-frame", Act::NewWindow, arg));
+    menu.push_back(item(("Open in Terminal"), "code-file", Act::Terminal, arg, haveTool(g.terminal)));
 }
 
 using Application = std::shared_ptr<GAppInfo>;
@@ -762,7 +762,7 @@ void showOtherApplications(const std::string& path) {
     std::stable_sort(choices.begin(), choices.end(), [](const MenuItem& a, const MenuItem& b) {
         return g_utf8_collate(a.label.c_str(), b.label.c_str()) < 0;
     });
-    if (choices.empty()) choices.push_back(item(i18n::tr("No applications available"), "", Act::None, 0, false));
+    if (choices.empty()) choices.push_back(item(("No applications available"), "", Act::None, 0, false));
     g.menu[static_cast<size_t>(g.menuSub)].children = std::move(choices);
     g.menuOffset = 0;
     g.subPending = -2;
@@ -771,28 +771,28 @@ void showOtherApplications(const std::string& path) {
 
 void addOpenActions(const Entry& e) {
     if (e.dir) {
-        g.menu.push_back(item(i18n::tr("Open folder"), "folder-open", Act::Open));
+        g.menu.push_back(item(("Open folder"), "folder-open", Act::Open));
         return;
     }
     if (e.executable) {
-        MenuItem run = item(i18n::tr("Run Executable"), "play", Act::RunExecutable);
+        MenuItem run = item(("Run Executable"), "play", Act::RunExecutable);
         run.target = e.path;
         g.menu.push_back(std::move(run));
     }
     const auto apps = fileApplications(e);
     if (apps.preferred) {
-        g.menu.push_back(openWithRow(std::string(i18n::tr("Open with")) + " " + g_app_info_get_display_name(apps.preferred.get()),
+        g.menu.push_back(openWithRow(std::string(("Open with")) + " " + g_app_info_get_display_name(apps.preferred.get()),
                                      "file", apps.preferred, e.path));
     }
     if (!e.regular) return;
-    MenuItem other = item(i18n::tr("Open With…"), "window-frame", Act::None);
+    MenuItem other = item(("Open With…"), "window-frame", Act::None);
     constexpr size_t kQuickApplications = 4;
     for (size_t i = 0; i < std::min(kQuickApplications, apps.alternatives.size()); ++i) {
         const auto& app = apps.alternatives[i];
         other.children.push_back(openWithRow(g_app_info_get_display_name(app.get()), "", app, e.path));
     }
     if (!other.children.empty()) other.children.push_back(separatorItem());
-    auto browse = item(i18n::tr("Other Applications…"), "widget", Act::OtherApplications);
+    auto browse = item(("Other Applications…"), "widget", Act::OtherApplications);
     browse.target = e.path;
     other.children.push_back(std::move(browse));
     g.menu.push_back(std::move(other));
@@ -804,17 +804,17 @@ void launchApplication(GAppInfo* app, const std::string& path) {
     files.data = file;
     GError* error = nullptr;
     if (!g_app_info_launch(app, &files, nullptr, &error)) {
-        say(error ? error->message : i18n::tr("Could not open the file"));
+        say(error ? error->message : ("Could not open the file"));
         g_clear_error(&error);
     }
     g_object_unref(file);
 }
 
 MenuItem folderColorMenu(const std::string& path, const std::string& current) {
-    MenuItem menu = item(i18n::tr("Folder Color"), "pipette", Act::None);
+    MenuItem menu = item(("Folder Color"), "pipette", Act::None);
     for (size_t i = 0; i < std::size(folderColorsMenu); ++i) {
         const auto& color = folderColorsMenu[i];
-        auto row = item(i18n::tr(color.label), "folder", Act::SetFolderColor, static_cast<int>(i));
+        auto row = item((color.label), "folder", Act::SetFolderColor, static_cast<int>(i));
         row.target = path;
         row.checked = current == color.icon;
         row.swatch = folderTint(color.icon);
@@ -824,7 +824,7 @@ MenuItem folderColorMenu(const std::string& path, const std::string& current) {
 }
 
 MenuItem checkedItem(const char* label, const char* icon, Act action, int arg, bool checked) {
-    auto row = item(i18n::tr(label), icon, action, arg);
+    auto row = item((label), icon, action, arg);
     row.checked = checked;
     return row;
 }
@@ -861,7 +861,7 @@ void openSortMenu() {
 }
 
 void openSettingsMenu() {
-    auto view = item(i18n::tr("View"), "widget", Act::None);
+    auto view = item(("View"), "widget", Act::None);
     view.children = {
         checkedItem("Icons", "widget", Act::SetView, static_cast<int>(ViewMode::Icons), pane().mode == ViewMode::Icons),
         checkedItem("Details", "list", Act::SetView, static_cast<int>(ViewMode::Details), pane().mode == ViewMode::Details),
@@ -869,10 +869,10 @@ void openSettingsMenu() {
     };
     if (!g.pick.on && !inTrash()) {
         view.children.push_back(separatorItem());
-        view.children.push_back(item(i18n::tr("Save View for This Folder"), "diskette", Act::SaveFolderView));
+        view.children.push_back(item(("Save View for This Folder"), "diskette", Act::SaveFolderView));
     }
 
-    auto style = item(i18n::tr("Icon Style"), "palette", Act::None);
+    auto style = item(("Icon Style"), "palette", Act::None);
     const char* labels[] = {"Classic tiles", "Manila folders", "Flat and tonal", "Paper stack", "Squircle sheets", "Expressive"};
     const char* icons[] = {"widget", "folder", "box-minimalistic", "documents", "document-text", "stars"};
     for (int i = 0; i < static_cast<int>(std::size(labels)); ++i)
@@ -883,7 +883,7 @@ void openSettingsMenu() {
     g.menu.push_back(std::move(style));
     g.menu.push_back(checkedItem("Show Hidden Files", "eye", Act::Hidden, 0, pane().showHidden));
     if (!g.pick.on) {
-        auto sort = item(i18n::tr("Default Sort"), "sort-from-top-to-bottom", Act::None);
+        auto sort = item(("Default Sort"), "sort-from-top-to-bottom", Act::None);
         FolderView defaults = g.defaultView;
         if (const auto saved = readSortPrefs()) {
             defaults.sort = saved->first;
@@ -903,13 +903,13 @@ void buildMenu(bool onItem) {
     const auto sel = selectedEntries();
     if (inTrash()) {
         if (onItem) {
-            g.menu.push_back(item(i18n::tr("Restore"), "restart", Act::Restore));
-            g.menu.push_back(item(i18n::tr("Delete forever"), "trash-bin-2", Act::Delete));
-            g.menu.push_back(item(i18n::tr("Copy Full Path"), "link", Act::CopyPath));
+            g.menu.push_back(item(("Restore"), "restart", Act::Restore));
+            g.menu.push_back(item(("Delete forever"), "trash-bin-2", Act::Delete));
+            g.menu.push_back(item(("Copy Full Path"), "link", Act::CopyPath));
             g.menu.push_back(separatorItem());
-        } else g.menu.push_back(item(i18n::tr("Copy Folder Path"), "link", Act::CopyFolderPath));
-        g.menu.push_back(item(i18n::tr("Empty the Trash"), "trash-bin-trash", Act::EmptyTrash, 0, !pane().entries.empty()));
-        g.menu.push_back(item(i18n::tr("Select all"), "list-check", Act::SelectAll));
+        } else g.menu.push_back(item(("Copy Folder Path"), "link", Act::CopyFolderPath));
+        g.menu.push_back(item(("Empty the Trash"), "trash-bin-trash", Act::EmptyTrash, 0, !pane().entries.empty()));
+        g.menu.push_back(item(("Select all"), "list-check", Act::SelectAll));
         return;
     }
     if (onItem && !sel.empty()) {
@@ -917,31 +917,31 @@ void buildMenu(bool onItem) {
         if (one) {
             addOpenActions(*sel.front());
             if (sel.front()->dir) {
-                g.menu.push_back(item(i18n::tr(sel.front()->favorite ? "Remove from favorites" : "Add to favorites"), "star", Act::ToggleFavorite));
+                g.menu.push_back(item((sel.front()->favorite ? "Remove from favorites" : "Add to favorites"), "star", Act::ToggleFavorite));
             }
             g.menu.push_back(separatorItem());
         }
-        g.menu.push_back(item(i18n::tr("Cut"), "scissors", Act::Cut));
-        g.menu.push_back(item(i18n::tr("Copy"), "copy", Act::Copy));
-        g.menu.push_back(item(i18n::tr("Copy Full Path"), "link", Act::CopyPath));
-        g.menu.push_back(item(i18n::tr("Rename"), "pen", Act::Rename, 0, one));
-        g.menu.push_back(item(i18n::tr("Move to Trash"), "trash-bin-minimalistic", Act::Trash));
-        MenuItem more = item(i18n::tr("More Actions"), "list", Act::None);
-        more.children.push_back(item(i18n::tr("Copy Name"), "clipboard-text", Act::CopyNames));
-        more.children.push_back(item(i18n::tr("Duplicate"), "documents", Act::Duplicate));
+        g.menu.push_back(item(("Cut"), "scissors", Act::Cut));
+        g.menu.push_back(item(("Copy"), "copy", Act::Copy));
+        g.menu.push_back(item(("Copy Full Path"), "link", Act::CopyPath));
+        g.menu.push_back(item(("Rename"), "pen", Act::Rename, 0, one));
+        g.menu.push_back(item(("Move to Trash"), "trash-bin-minimalistic", Act::Trash));
+        MenuItem more = item(("More Actions"), "list", Act::None);
+        more.children.push_back(item(("Copy Name"), "clipboard-text", Act::CopyNames));
+        more.children.push_back(item(("Duplicate"), "documents", Act::Duplicate));
         if (g.split) {
             const Pane& other = g.panes[1 - g.activePane];
             const bool enabled = other.cwd != pane().cwd && other.cwd != trashFiles();
-            more.children.push_back(item(i18n::tr("Copy to Other Pane"), "copy", Act::CopyToPane, 0, enabled));
-            more.children.push_back(item(i18n::tr("Move to Other Pane"), "folder-open", Act::MoveToPane, 0, enabled));
+            more.children.push_back(item(("Copy to Other Pane"), "copy", Act::CopyToPane, 0, enabled));
+            more.children.push_back(item(("Move to Other Pane"), "folder-open", Act::MoveToPane, 0, enabled));
         }
         if (one && sel[0]->dir) {
             auto colors = folderColorMenu(sel[0]->path, sel[0]->folderIcon);
-            colors.children.insert(colors.children.begin(), item(i18n::tr("Back to More Actions"), "alt-arrow-left", Act::MenuBack));
+            colors.children.insert(colors.children.begin(), item(("Back to More Actions"), "alt-arrow-left", Act::MenuBack));
             more.children.push_back(std::move(colors));
             addFolderActions(more.children, true);
             if (!placeExists(sel[0]->path))
-                more.children.push_back(item(i18n::tr("Add to Places"), "bookmark", Act::AddPlace));
+                more.children.push_back(item(("Add to Places"), "bookmark", Act::AddPlace));
         }
         g.menu.push_back(std::move(more));
         const size_t beforeTools = g.menu.size();
@@ -965,71 +965,71 @@ void buildMenu(bool onItem) {
             }
             return m;
         };
-        if (allImage) g.menu.push_back(convertMenu(i18n::tr("Convert to"), "gallery-edit", Group::Image, Group::Image, false));
+        if (allImage) g.menu.push_back(convertMenu(("Convert to"), "gallery-edit", Group::Image, Group::Image, false));
         if (allVideo) {
-            g.menu.push_back(convertMenu(i18n::tr("Convert video to"), "video-frame-replace", Group::Video, Group::Video, false));
-            g.menu.push_back(convertMenu(i18n::tr("Extract audio as"), "music-note", Group::Audio, Group::Audio, false));
+            g.menu.push_back(convertMenu(("Convert video to"), "video-frame-replace", Group::Video, Group::Video, false));
+            g.menu.push_back(convertMenu(("Extract audio as"), "music-note", Group::Audio, Group::Audio, false));
         }
-        if (allAudio) g.menu.push_back(convertMenu(i18n::tr("Convert to"), "music-note-slider", Group::Audio, Group::Audio, false));
+        if (allAudio) g.menu.push_back(convertMenu(("Convert to"), "music-note-slider", Group::Audio, Group::Audio, false));
         if (allArchive) {
-            g.menu.push_back(item(i18n::tr("Extract"), "archive-down", Act::Extract));
-            g.menu.push_back(item(i18n::tr("Extract here"), "archive-down-minimlistic", Act::ExtractHere));
+            g.menu.push_back(item(("Extract"), "archive-down", Act::Extract));
+            g.menu.push_back(item(("Extract here"), "archive-down-minimlistic", Act::ExtractHere));
         }
-        MenuItem pack = item(i18n::tr("Compress to"), "archive-up", Act::None);
+        MenuItem pack = item(("Compress to"), "archive-up", Act::None);
         const auto& formats = archiveFormats();
         for (size_t i = 0; i < formats.size(); i++) if (haveTool(formats[i].tool)) pack.children.push_back(item(formats[i].label, "", Act::Compress, static_cast<int>(i)));
         if (!pack.children.empty()) g.menu.push_back(std::move(pack));
         if (g.menu.size() > beforeTools)
             g.menu.insert(g.menu.begin() + beforeTools, separatorItem());
         g.menu.push_back(separatorItem());
-        g.menu.push_back(item(i18n::tr("Select all"), "list-check", Act::SelectAll));
+        g.menu.push_back(item(("Select all"), "list-check", Act::SelectAll));
         return;
     }
-    g.menu.push_back(item(i18n::tr("New folder"), "add-folder", Act::NewFolder));
-    g.menu.push_back(item(i18n::tr("New file"), "document-add", Act::NewFile));
+    g.menu.push_back(item(("New folder"), "add-folder", Act::NewFolder));
+    g.menu.push_back(item(("New file"), "document-add", Act::NewFile));
     g.menu.push_back(separatorItem());
-    g.menu.push_back(item(i18n::tr("Paste"), "clipboard-add", Act::Paste, 0, !g.clip.empty()));
-    g.menu.push_back(item(i18n::tr("Copy Folder Path"), "link", Act::CopyFolderPath));
-    MenuItem folder = item(i18n::tr("Folder Actions"), "folder-open", Act::None);
+    g.menu.push_back(item(("Paste"), "clipboard-add", Act::Paste, 0, !g.clip.empty()));
+    g.menu.push_back(item(("Copy Folder Path"), "link", Act::CopyFolderPath));
+    MenuItem folder = item(("Folder Actions"), "folder-open", Act::None);
     addFolderActions(folder.children, false);
     if (!placeExists(pane().cwd))
-        folder.children.push_back(item(i18n::tr("Add this folder to Places"), "bookmark", Act::AddPlace, 1));
+        folder.children.push_back(item(("Add this folder to Places"), "bookmark", Act::AddPlace, 1));
     g.menu.push_back(std::move(folder));
     g.menu.push_back(folderColorMenu(pane().cwd, directoryIcon(pane().cwd)));
-    g.menu.push_back(item(i18n::tr("Select all"), "list-check", Act::SelectAll));
+    g.menu.push_back(item(("Select all"), "list-check", Act::SelectAll));
     g.menu.push_back(separatorItem());
-    g.menu.push_back(item(i18n::tr(pane().showHidden ? "Hide hidden files" : "Show hidden files"), "eye", Act::Hidden));
-    g.menu.push_back(item(i18n::tr("Refresh"), "restart", Act::Refresh));
+    g.menu.push_back(item((pane().showHidden ? "Hide hidden files" : "Show hidden files"), "eye", Act::Hidden));
+    g.menu.push_back(item(("Refresh"), "restart", Act::Refresh));
 }
 // The menu of a row of the sidebar (a place of the user, the Trash, a drive...), or of the blank part of it (side == -1).
 void buildSideMenu(int side) {
     g.menu.clear();
     g.menuSub = -1; g.menuNested = -1; g.menuOffset = 0;
     g.subPending = -2;
-    const auto toggleView = item(i18n::tr(g.compactPlaces ? "Use Standard Places View" : "Use Compact Places View"),
+    const auto toggleView = item((g.compactPlaces ? "Use Standard Places View" : "Use Compact Places View"),
                                  "align-vertical-spacing", Act::TogglePlacesView);
     if (side < 0 || side >= static_cast<int>(g_sideRows.size())) {
         g.menu.push_back(toggleView);
         g.menu.push_back(separatorItem());
-        g.menu.push_back(item(i18n::tr("Add this folder to Places"), "add-circle", Act::AddPlace, 1, !inTrash() && !placeExists(pane().cwd)));
-        g.menu.push_back(item(i18n::tr("Reset Places"), "restart", Act::ResetPlaces));
+        g.menu.push_back(item(("Add this folder to Places"), "add-circle", Act::AddPlace, 1, !inTrash() && !placeExists(pane().cwd)));
+        g.menu.push_back(item(("Reset Places"), "restart", Act::ResetPlaces));
         return;
     }
-    g.menu.push_back(item(i18n::tr("Open"), "folder-open", Act::OpenPlace, side));
-    g.menu.push_back(item(i18n::tr("Copy Full Path"), "link", Act::CopyPlacePath, side));
+    g.menu.push_back(item(("Open"), "folder-open", Act::OpenPlace, side));
+    g.menu.push_back(item(("Copy Full Path"), "link", Act::CopyPlacePath, side));
     if (side < static_cast<int>(g.places.size())) {
         const Place& place = g.places[static_cast<size_t>(side)];
         g.menu.push_back(folderColorMenu(place.path, directoryIcon(place.path)));
-        g.menu.push_back(item(i18n::tr("Remove from Places"), "close-circle", Act::RemovePlace, side));
+        g.menu.push_back(item(("Remove from Places"), "close-circle", Act::RemovePlace, side));
     }
-    else if (g_sideRows[static_cast<size_t>(side)].path == trashFiles()) g.menu.push_back(item(i18n::tr("Empty the Trash"), "trash-bin-trash", Act::EmptyTrash));
+    else if (g_sideRows[static_cast<size_t>(side)].path == trashFiles()) g.menu.push_back(item(("Empty the Trash"), "trash-bin-trash", Act::EmptyTrash));
     g.menu.push_back(separatorItem());
     g.menu.push_back(toggleView);
 }
 void openMenu(bool onItem, int side = -2, bool address = false) {
     if (address) {
-        g.menu = {item(i18n::tr("Edit Location"), "pen", Act::EditLocation),
-                  item(i18n::tr("Copy Folder Path"), "link", Act::CopyFolderPath)};
+        g.menu = {item(("Edit Location"), "pen", Act::EditLocation),
+                  item(("Copy Folder Path"), "link", Act::CopyFolderPath)};
         g.menuSub = -1; g.menuNested = -1; g.menuOffset = 0;
         g.subPending = -2;
         if (!inTrash()) addFolderActions(g.menu, false);
@@ -1056,13 +1056,13 @@ void runAct(const MenuItem& m) {
             if (fs::is_regular_file(m.target, ec) && access(m.target.c_str(), X_OK) == 0) {
                 const std::string folder = fs::path(m.target).parent_path().string();
                 launchDetached(m.target.c_str(), nullptr, folder.c_str(), true);
-            } else say(i18n::tr("This file is no longer executable"));
+            } else say(("This file is no longer executable"));
             break;
         }
         case Act::SetFolderColor: {
             if (m.arg < 0 || m.arg >= static_cast<int>(std::size(folderColorsMenu))) break;
             const char* icon = folderColorsMenu[m.arg].icon;
-            if (!saveFolderColor(m.target, icon)) { say(i18n::tr("Could not save the folder color")); break; }
+            if (!saveFolderColor(m.target, icon)) { say(("Could not save the folder color")); break; }
             for (auto& place : g.places) if (place.path == m.target) place.folderIcon = icon;
             for (auto& p : g.panes) {
                 for (auto& entry : p.entries) if (entry.path == m.target) entry.folderIcon = icon;
@@ -1071,8 +1071,8 @@ void runAct(const MenuItem& m) {
             break;
         }
         case Act::SaveFolderView:
-            if (!saveDirectoryView(pane().cwd, pane())) say(i18n::tr("Could not save the folder view"));
-            else { say(i18n::tr("Folder view saved")); reload(true); }
+            if (!saveDirectoryView(pane().cwd, pane())) say(("Could not save the folder view"));
+            else { say(("Folder view saved")); reload(true); }
             break;
         case Act::SetView: setView(static_cast<ViewMode>(m.arg)); break;
         case Act::TogglePlacesView: togglePlacesView(); break;
@@ -1086,7 +1086,7 @@ void runAct(const MenuItem& m) {
             if (sel.size() == 1 && sel[0]->dir) {
                 const std::string path = sel[0]->path;
                 if (!g.favorites.erase(path)) g.favorites.insert(path);
-                if (!saveFavorites(g.favorites)) say(i18n::tr("Could not save the favorites"));
+                if (!saveFavorites(g.favorites)) say(("Could not save the favorites"));
                 for (Pane& p : g.panes) { markFavorites(p.entries); p.viewDirty = true; }
                 resort();
             }
@@ -1094,7 +1094,7 @@ void runAct(const MenuItem& m) {
         }
         case Act::FavoritesFirst:
             g.favoritesFirst = !g.favoritesFirst;
-            if (!rememberFavoritesFirst(g.favoritesFirst)) say(i18n::tr("Could not save the favorites"));
+            if (!rememberFavoritesFirst(g.favoritesFirst)) say(("Could not save the favorites"));
             for (Pane& p : g.panes) p.viewDirty = true;
             resort();
             break;
@@ -1143,9 +1143,9 @@ void runAct(const MenuItem& m) {
         case Act::Trash: trashSelection(); break;
         case Act::Delete: askDeleteForever(); break;
         case Act::Restore: restoreSelection(); break;
-        case Act::EmptyTrash: if (!pane().entries.empty()) { pane().selected.clear(); selectAll(); g.dialog = Dlg::ConfirmDelete; } break;
-        case Act::NewFolder: openDialog(Dlg::NewFolder, i18n::tr("New folder")); break;
-        case Act::NewFile: openDialog(Dlg::NewFile, i18n::tr("New file")); break;
+        case Act::EmptyTrash: emptyTrash(); break;
+        case Act::NewFolder: openDialog(Dlg::NewFolder, ("New folder")); break;
+        case Act::NewFile: openDialog(Dlg::NewFile, ("New file")); break;
         case Act::Convert: convertSelection(m.arg); break;
         case Act::Compress: compressSelection(m.arg); break;
         case Act::Extract: extractSelection(true); break;
@@ -1373,7 +1373,7 @@ bool handleKey(uint32_t key) {
             }
             case XKB_KEY_space: if (pane().cursor >= 0 && pane().cursor < static_cast<int>(pane().view.size())) toggleOne(pane().cursor); return false;  // Ctrl+Space: toggles the one in focus
             case XKB_KEY_N: case XKB_KEY_n:
-                if (shift && !inTrash()) openDialog(Dlg::NewFolder, i18n::tr("New folder"));
+                if (shift && !inTrash()) openDialog(Dlg::NewFolder, ("New folder"));
                 return false;
             default: return false;
         }
@@ -1453,9 +1453,9 @@ void updateLasso() {
 void gitDo(GitAct act) {
     const std::string root = pane().cwd;
     switch (act) {
-        case GitAct::Pull: gitRun(root, "pull", {"pull", "--ff-only"}, i18n::tr("Pulled"), i18n::tr("Pull failed")); break;
-        case GitAct::Push: gitRun(root, "push", {"push"}, i18n::tr("Pushed"), i18n::tr("Push failed")); break;
-        case GitAct::Fetch: gitRun(root, "fetch", {"fetch", "--all", "--prune"}, i18n::tr("Fetched"), i18n::tr("Fetch failed")); break;
+        case GitAct::Pull: gitRun(root, "pull", {"pull", "--ff-only"}, ("Pulled"), ("Pull failed")); break;
+        case GitAct::Push: gitRun(root, "push", {"push"}, ("Pushed"), ("Push failed")); break;
+        case GitAct::Fetch: gitRun(root, "fetch", {"fetch", "--all", "--prune"}, ("Fetched"), ("Fetch failed")); break;
         case GitAct::NewBranch: openDialog(Dlg::NewBranch, ""); break;
         case GitAct::Terminal: launchDetached(g.terminal.c_str(), nullptr, root.c_str()); break;
         case GitAct::Web: {
@@ -1474,7 +1474,7 @@ void copyCommit(int index) {
         const auto it = g_git.repos.find(pane().cwd);
         if (it != g_git.repos.end() && index >= 0 && index < static_cast<int>(it->second.info.commits.size())) hash = it->second.info.commits[static_cast<size_t>(index)].hash;
     }
-    if (!hash.empty()) { copyText({hash}); say(i18n::tr("Copied")); }
+    if (!hash.empty()) { copyText({hash}); say(("Copied")); }
 }
 
 // The pointer: an arrow by default, a hand over what can be clicked, a text cursor over the fields. (Without this the compositor may show whatever it had.)
@@ -1610,7 +1610,7 @@ void onClick(uint32_t button) {
         case BtnForward: goForward(); break;
         case BtnUp: goUp(); break;
         case BtnClose: g.running = false; break;
-        case BtnNew: openDialog(Dlg::NewFolder, i18n::tr("New folder")); break;
+        case BtnNew: openDialog(Dlg::NewFolder, ("New folder")); break;
         case PickOpen:
             if (g.pick.save) openDialog(Dlg::SaveAs, g.pick.name);
             else if (auto targets = pickTargets(); !targets.empty()) commitPick(std::move(targets));
@@ -1657,8 +1657,8 @@ void onClick(uint32_t button) {
             dragScrollTo();
             break;
         case StatusCancel: g.worker.cancelAll(); break;
-        case EmptyNewFile: openDialog(Dlg::NewFile, i18n::tr("New file")); break;
-        case EmptyNewFolder: openDialog(Dlg::NewFolder, i18n::tr("New folder")); break;
+        case EmptyNewFile: openDialog(Dlg::NewFile, ("New file")); break;
+        case EmptyNewFolder: openDialog(Dlg::NewFolder, ("New folder")); break;
         case DiskSpace: g.spaceAsPercent = !g.spaceAsPercent; g.dirty = true; saveViewPrefs(); break;
         case Empty:
             pane().lassoBase = modActive(XKB_MOD_NAME_CTRL) || modActive(XKB_MOD_NAME_SHIFT) ? pane().selected : std::set<std::string>{};
@@ -1925,7 +1925,7 @@ void tick() {
         if (g.worker.changed) {
             g.worker.changed = false;
             g.dirty = true;
-            if (g.worker.textCopied) { say(i18n::tr("Copied to the clipboard")); g.worker.textCopied = false; }
+            if (g.worker.textCopied) { say(("Copied to the clipboard")); g.worker.textCopied = false; }
             if (!g.worker.failure.empty()) { say(g.worker.failure); g.worker.failure.clear(); }
         }
         if (!g.worker.running && (g.status == "running" || !g.worker.outputs.empty())) {
@@ -2059,9 +2059,7 @@ int run(int argc, char** argv) {
     }
     if (!g.pick.on) g.pick = {};
     if (markdown) g.pick.globs = {"*.md", "*.markdown"};
-    std::string lang;
     const std::string cfg = readFile(configPath());
-    jsonValue(cfg, "language", lang);
     std::string terminal;
     if (jsonValue(cfg, "terminal", terminal) && !terminal.empty()) g.terminal = std::move(terminal);
     g.defaultView.showHidden = readFile(hiddenPreferenceFile()) == "1";
@@ -2073,10 +2071,9 @@ int run(int argc, char** argv) {
     matsym::enabled() = jsonValue(cfg, "materialIcons", mat) && mat == "1";
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
     if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style;
-    i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();
-    if (g.pick.on && g.pick.title.empty()) g.pick.title = markdown ? i18n::tr("Open Markdown file") : g.pick.save ? i18n::tr("Save") : g.pick.dir ? i18n::tr("Select") : i18n::tr("Open");
+    if (g.pick.on && g.pick.title.empty()) g.pick.title = markdown ? ("Open Markdown file") : g.pick.save ? ("Save") : g.pick.dir ? ("Select") : ("Open");
     if (!connectWayland()) return g.pick.on ? 2 : 1;
     cairo_surface_t* dummy = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t* dcr = mkcr(dummy);

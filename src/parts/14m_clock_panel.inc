@@ -53,7 +53,7 @@ std::string clkFirstGlyph(const std::string& s) {  // the first character (UTF-8
 
 std::string clkFormat(const char* fmt, const std::tm& tm) {
     char b[96];
-    const size_t n = i18n::strftime(b, sizeof b, fmt, &tm);
+    const size_t n = std::strftime(b, sizeof b, fmt, &tm);
     return std::string(b, n);
 }
 
@@ -90,7 +90,7 @@ void clkAdvance(ClockTimer& T, std::chrono::steady_clock::time_point now) {
     T.left = clkLap(T);
     T.end = now + std::chrono::milliseconds(static_cast<long>(T.left * 1000));
     const char* phase = clkLongBreak(T) ? "Long break" : T.isBreak ? "Break" : "Focus";
-    const std::string body = std::string(i18n::tr(phase)) + " · " + std::to_string(static_cast<int>(T.left) / 60) + " min";
+    const std::string body = std::string((phase)) + " · " + std::to_string(static_cast<int>(T.left) / 60) + " min";
     runDetached({"notify-send", "-a", "rei", "-i", "alarm-symbolic", "Pomodoro", body.c_str()});
 }
 
@@ -200,7 +200,7 @@ struct ClkCtx {
 std::string clkWeekChip(const std::tm& tm) {
     char b[8];
     std::strftime(b, sizeof b, "%V", &tm);
-    return std::string(i18n::tr("Week")) + " " + std::to_string(std::atoi(b));
+    return std::string(("Week")) + " " + std::to_string(std::atoi(b));
 }
 
 void clkHero(ClkCtx& X, double x, double y, const std::tm& tm) {
@@ -220,7 +220,7 @@ void clkHero(ClkCtx& X, double x, double y, const std::tm& tm) {
     X.literal(clockTimeString(X.app, tm), 62, true, x + 18, y + 54, ink);
     X.literal(clkFormat("%A, %e %B", tm), 15, false, x + 20, y + 108, ink, 0.88);
     double cx = x + 18;
-    for (const std::string& label : {clkWeekChip(tm), std::string(i18n::tr("Day")) + " " + std::to_string(tm.tm_yday + 1)}) {
+    for (const std::string& label : {clkWeekChip(tm), std::string(("Day")) + " " + std::to_string(tm.tm_yday + 1)}) {
         const int tw = X.textRaw(label, 12, true);
         roundedRect(cr, cx, y + h - 46, tw + 20, 28, 10);
         setSource(cr, ink, 0.14);
@@ -415,8 +415,8 @@ void clkWorld(ClkCtx& X, double x, double y, double w, const std::tm& nowTm) {
         const Color ink = X.app.color("on_surface");
         const int dayDiff = clkDayKey(row.tm) == clkDayKey(nowTm) ? 0 : clkDayKey(row.tm) > clkDayKey(nowTm) ? 1 : -1;
         const long minutes = (row.tm.tm_gmtoff - nowTm.tm_gmtoff) / 60;
-        const std::string rel = minutes == 0 ? std::string(i18n::tr("Same time")) : (minutes > 0 ? "+" : "-") + std::to_string(std::abs(minutes) / 60) + (std::abs(minutes) % 60 ? ":" + std::to_string(std::abs(minutes) % 60) : "") + " h";
-        const std::string day = i18n::tr(dayDiff > 0 ? "Tomorrow" : dayDiff < 0 ? "Yesterday" : "Today");
+        const std::string rel = minutes == 0 ? std::string(("Same time")) : (minutes > 0 ? "+" : "-") + std::to_string(std::abs(minutes) / 60) + (std::abs(minutes) % 60 ? ":" + std::to_string(std::abs(minutes) % 60) : "") + " h";
+        const std::string day = (dayDiff > 0 ? "Tomorrow" : dayDiff < 0 ? "Yesterday" : "Today");
         X.literal(row.name, namePx, true, x + 20, ry + rowH / 2 - subPx * 0.9, ink);
         X.literal(day + " · " + rel, subPx, false, x + 20, ry + rowH / 2 + namePx * 0.8, ink, 0.7);
         X.literal(clock, timePx, true, x, ry + rowH / 2, ink, 1.0, w - rightPad, 2);
@@ -548,12 +548,12 @@ void clkWxHero(ClkCtx& X, double x, double y) {
     drawIcon(cr, "gps", x + 20, y + 26 - 9, 18, ink, false);
     cairo_pop_group_to_source(cr);
     cairo_paint_with_alpha(cr, 0.92);
-    X.literal(wx.city.empty() ? std::string(i18n::tr("Weather")) : wx.city, 15, true, x + 44, y + 26, ink, 0.92);
+    X.literal(wx.city.empty() ? std::string(("Weather")) : wx.city, 15, true, x + 44, y + 26, ink, 0.92);
     {
         const int numW = X.literal(std::to_string(static_cast<int>(std::lround(wx.temp))), 76, true, x + 16, y + 80, ink, 1.0);
         X.literal("°", 76 * 0.52, true, x + 16 + numW + 2, y + 63, ink, 1.0);
     }
-    const std::string chip = i18n::tr(label.c_str());
+    const std::string chip = (label.c_str());
     const int tw = X.textRaw(chip, 13, true);
     roundedRect(cr, x + 20, y + 126, tw + 24, 28, 14);
     setSource(cr, ink, 0.14);
@@ -695,21 +695,21 @@ double clkCodexHeroHeight(const App& app, const ClockPanel& panel) {
 }
 
 std::string clkCodexExpiry(const App& app, long long timestamp) {
-    if (timestamp == 0) return i18n::tr("No expiry");
-    if (timestamp < 0) return i18n::tr("Expiry unavailable");
+    if (timestamp == 0) return ("No expiry");
+    if (timestamp < 0) return ("Expiry unavailable");
     const auto time = static_cast<std::time_t>(timestamp);
     std::tm local{};
-    if (!localtime_r(&time, &local)) return i18n::tr("Expiry unavailable");
+    if (!localtime_r(&time, &local)) return ("Expiry unavailable");
     char date[96]{};
     if (!std::strftime(date, sizeof date, app.cfg.clock24 ? "%x %H:%M" : "%x %I:%M %p", &local))
-        return i18n::tr("Expiry unavailable");
+        return ("Expiry unavailable");
     return date;
 }
 
 std::string clkCodexResetLabel(const Config& cfg, const App::BarAi& usage, bool weekly, std::time_t now) {
     if (!usage.seen || usage.resetsAt <= now) return {};
     if (cfg.aiCodexResetFormat != "local")
-        return std::string(i18n::tr("resets in")) + " " + clkDuration(usage.resetsAt - now);
+        return std::string(("resets in")) + " " + clkDuration(usage.resetsAt - now);
 
     const auto time = static_cast<std::time_t>(usage.resetsAt);
     std::tm local{};
@@ -717,10 +717,10 @@ std::string clkCodexResetLabel(const Config& cfg, const App::BarAi& usage, bool 
     std::string clock = clkFormat(cfg.clock24 ? "%H:%M" : "%I:%M %p", local);
     if (clock.empty()) return {};
     if (!cfg.clock24 && clock.front() == '0') clock.erase(0, 1);
-    std::string label = std::string(i18n::tr("resets at")) + " " + clock;
+    std::string label = std::string(("resets at")) + " " + clock;
     if (weekly) {
         const std::string date = clkFormat("%b %e", local);
-        if (!date.empty()) label += " " + std::string(i18n::tr("on")) + " " + date;
+        if (!date.empty()) label += " " + std::string(("on")) + " " + date;
     }
     return label;
 }
@@ -737,7 +737,7 @@ void clkCodexSummary(ClkCtx& X, double x, double y) {
     const bool pending = X.app.codexRefresh == App::CodexRefresh::Pending;
     const char* status = pending ? "Refreshing…" :
         X.app.codexRefresh == App::CodexRefresh::Failed ? "Refresh failed" : "Account limit";
-    X.literal(std::string("Codex · ") + i18n::tr(status), 14, true, x + 20, y + 26, ink, 1, w - 80);
+    X.literal(std::string("Codex · ") + (status), 14, true, x + 20, y + 26, ink, 1, w - 80);
     const double bx = x + w - 50, by = y + 9;
     if (!pending) X.hit(ClkCodexRefresh, bx, by, 34, 34);
     roundedRect(cr, bx, by, 34, 34, 17);
@@ -749,8 +749,8 @@ void clkCodexSummary(ClkCtx& X, double x, double y) {
     const auto now = std::time(nullptr);
     auto window = [&](const App::BarAi& usage, const char* label, double left, bool withDate) {
         const double fraction = codexFraction(X.app.cfg, usage);
-        std::string text = std::string(i18n::tr(label)) + " ";
-        text += usage.seen ? aiPercentText(fraction) + " " + i18n::tr(mode) : "—";
+        std::string text = std::string((label)) + " ";
+        text += usage.seen ? aiPercentText(fraction) + " " + (mode) : "—";
         X.literal(text, 16, true, left, y + 74, ink);
         const auto alert = codexAlert(usage);
         const Color progress = alert == CodexAlert::Normal ? ink : codexAlertColor(alert, X.app.cfg.colorMode == "light");
@@ -779,7 +779,7 @@ void clkCodexSummary(ClkCtx& X, double x, double y) {
     window(weekly, "Weekly", x + 32 + track, true);
     if (const int count = X.app.codexAvailableResets; count >= 0) {
         const double footer = y + kCodexFooterTop;
-        const char* label = i18n::tr(count == 1 ? "reset available" : "resets available");
+        const char* label = (count == 1 ? "reset available" : "resets available");
         setSource(cr, ink, 0.18);
         cairo_rectangle(cr, x + 20, footer, w - 40, 1);
         cairo_fill(cr);
@@ -801,10 +801,10 @@ void clkCodexSummary(ClkCtx& X, double x, double y) {
             const int first = std::clamp(X.P.codexResetScroll, 0, std::max(0, total - kCodexResetVisibleRows));
             const int end = std::min(total, first + kCodexResetVisibleRows);
             const double top = footer + 42;
-            if (total == 0) X.text(i18n::tr("Reset details unavailable"), 12, false, x + 20, top + 13, ink, 0.8);
+            if (total == 0) X.text(("Reset details unavailable"), 12, false, x + 20, top + 13, ink, 0.8);
             for (int i = first; i < end; ++i) {
                 const double cy = top + (i - first + 0.5) * kCodexResetRowH;
-                X.literal(std::string(i18n::tr("Reset")) + " " + std::to_string(i + 1), 12, false, x + 20, cy, ink, 0.8);
+                X.literal(std::string(("Reset")) + " " + std::to_string(i + 1), 12, false, x + 20, cy, ink, 0.8);
                 X.literal(clkCodexExpiry(X.app, expiries[i]), 12, true, x + 120, cy, ink, 1, w - 145, 2);
             }
             if (total > kCodexResetVisibleRows) {
@@ -835,13 +835,13 @@ void clkAiHero(ClkCtx& X, double x, double y, int kind) {
     const Color ink = X.app.color("on_primary_container");
     drawIcon(cr, "claude", x + w - 78 - 32, y + 84 - 32, 64, ink, false);
     cairo_restore(cr);
-    const std::string title = std::string("Claude Code · ") + i18n::tr("5 h window");
+    const std::string title = std::string("Claude Code · ") + ("5 h window");
     X.literal(title, 14, true, x + 20, y + 26, ink, 0.92);
     const int tw = X.literal(std::to_string(static_cast<int>(std::lround(used * 100))), 76, false, x + 16, y + 80, ink, 1.0, 0, 0, true);
     X.literal("%", 30, false, x + 20 + tw, y + 98, ink, 0.85, 0, 0, true);
     const long long left = a.resetsAt - static_cast<long long>(std::time(nullptr));
-    std::string info = std::to_string(a.sessions) + " " + i18n::tr(a.sessions == 1 ? "session" : "sessions");
-    if (a.resetsAt > 0 && left > 0) info += " · " + std::string(i18n::tr("resets in")) + " " + clkDuration(left);
+    std::string info = std::to_string(a.sessions) + " " + (a.sessions == 1 ? "session" : "sessions");
+    if (a.resetsAt > 0 && left > 0) info += " · " + std::string(("resets in")) + " " + clkDuration(left);
     X.literal(info, 13, false, x + 22, y + 140, ink, 0.78);
 }
 
@@ -882,7 +882,7 @@ void clkClaudeBody(ClkCtx& X, double x, double y, double w, double h) {
     char clock[24];
     if (a.resetsAt > 0 && left > 0) std::snprintf(clock, sizeof clock, "%lld:%02lld:%02lld", left / 3600, (left % 3600) / 60, left % 60); else std::snprintf(clock, sizeof clock, "–");
     X.literal(clock, 30, false, x + tw + gap + 16, y + th / 2 + 8, X.app.color("on_surface"));
-    if (left > 0 && a.resetsAt > 0) X.literal(clkDuration(left) + " " + i18n::tr("left"), 12, false, x + tw + gap + 16, y + th - 22, X.app.color("on_surface_variant"), 0.9);
+    if (left > 0 && a.resetsAt > 0) X.literal(clkDuration(left) + " " + ("left"), 12, false, x + tw + gap + 16, y + th - 22, X.app.color("on_surface_variant"), 0.9);
     clkAiTile(X, x, y + th + gap, tw, th, "Open sessions");
     X.literal(std::to_string(a.sessions), 34, false, x + 16, y + th + gap + th / 2 + 6, X.app.color("on_surface"));
     for (int i = 0; i < 5; i++) {
@@ -898,7 +898,7 @@ void clkClaudeBody(ClkCtx& X, double x, double y, double w, double h) {
     const double lim = std::max(1, X.app.cfg.aiTokenLimit) * 1000.0;
     if (lim >= 1e6) std::snprintf(limit, sizeof limit, "%.1f M", lim / 1e6); else std::snprintf(limit, sizeof limit, "%.0fk", lim / 1e3);
     X.literal(used, 30, false, x + tw + gap + 16, y + th + gap + th / 2 + 6, X.app.color("on_surface"));
-    X.literal(std::string(i18n::tr("of")) + " " + limit, 12, false, x + tw + gap + 16, y + th + gap + th - 22, X.app.color("on_surface_variant"), 0.9);
+    X.literal(std::string(("of")) + " " + limit, 12, false, x + tw + gap + 16, y + th + gap + th - 22, X.app.color("on_surface_variant"), 0.9);
 }
 
 // The mounted disks of this machine: one per device (a btrfs with subvolumes counts once), local file systems only, no virtual ones.
@@ -1035,22 +1035,22 @@ void clkResHero(ClkCtx& X, double x, double y, int tab) {
     if (tab == 0) {
         pct = app.res.cpu;
         title = "CPU"; number = std::to_string(static_cast<int>(std::lround(std::clamp(pct, 0.0, 1.0) * 100))); unit = "%";
-        info = (app.res.tempC >= 0 ? std::to_string(static_cast<int>(std::lround(app.res.tempC))) + " °C · " : std::string()) + std::to_string(std::max<size_t>(1, P.cores.size())) + " " + i18n::tr("cores");
+        info = (app.res.tempC >= 0 ? std::to_string(static_cast<int>(std::lround(app.res.tempC))) + " °C · " : std::string()) + std::to_string(std::max<size_t>(1, P.cores.size())) + " " + ("cores");
     } else if (tab == 1) {
         pct = app.res.ram; icon = "server-square";
-        title = i18n::tr("Memory"); number = std::to_string(static_cast<int>(std::lround(std::clamp(pct, 0.0, 1.0) * 100))); unit = "%";
-        info = clkGb(app.res.ramUsedGb) + " " + i18n::tr("of") + " " + clkGb(app.res.ramTotalGb) + " GB";
+        title = ("Memory"); number = std::to_string(static_cast<int>(std::lround(std::clamp(pct, 0.0, 1.0) * 100))); unit = "%";
+        info = clkGb(app.res.ramUsedGb) + " " + ("of") + " " + clkGb(app.res.ramTotalGb) + " GB";
     } else if (tab == 2) {
         pct = app.res.disk; icon = "database";
-        title = i18n::tr("Disk"); number = std::to_string(static_cast<int>(std::lround(std::clamp(pct, 0.0, 1.0) * 100))); unit = "%";
-        info = clkGb(app.res.diskUsedGb) + " " + i18n::tr("of") + " " + clkGb(app.res.diskTotalGb) + " GB";
+        title = ("Disk"); number = std::to_string(static_cast<int>(std::lround(std::clamp(pct, 0.0, 1.0) * 100))); unit = "%";
+        info = clkGb(app.res.diskUsedGb) + " " + ("of") + " " + clkGb(app.res.diskTotalGb) + " GB";
     } else {
         network = true; icon = "wi-fi-router";
         std::string upValue, upUnit;
         clkRate(P.netDown, number, unit);
         clkRate(P.netUp, upValue, upUnit);
-        title = i18n::tr("Network");
-        info = std::string(i18n::tr("Upload")) + " " + upValue + " " + upUnit;
+        title = ("Network");
+        info = std::string(("Upload")) + " " + upValue + " " + upUnit;
     }
     cairo_save(cr);
     roundedRect(cr, x, y, w, h, 24);
@@ -1077,7 +1077,7 @@ void clkResHero(ClkCtx& X, double x, double y, int tab) {
     X.literal(unit, unit == "%" ? 30 : 20, false, x + 22 + tw, y + 98, ink, 0.85, 0, 0, true);
     const bool critical = !network && pct >= 0.9;
     const char* state = network ? (P.netDown + P.netUp > 20e3 ? "Active" : "Idle") : critical ? "Critical" : pct >= 0.7 ? "High" : "Normal";
-    const std::string chip = i18n::tr(state);
+    const std::string chip = (state);
     const int cw = X.textRaw(chip, 13, true);
     roundedRect(cr, x + 20, y + 126, cw + 24, 28, 14);
     setSource(cr, critical ? app.color("error") : ink, critical ? 0.3 : 0.14);
@@ -1234,7 +1234,7 @@ void clkBatHero(ClkCtx& X, double x, double y) {
     const int tw = X.literal(std::to_string(pct), 76, false, x + 16, y + 80, ink, 1.0, 0, 0, true);
     X.literal("%", 30, false, x + 22 + tw, y + 98, ink, 0.85, 0, 0, true);
     const char* state = full ? "Full" : app.batCharging ? "Charging" : app.batPlugged ? "Plugged in" : low ? "Low" : "Discharging";
-    const std::string chip = i18n::tr(state);
+    const std::string chip = (state);
     const int cw = X.textRaw(chip, 13, true);
     roundedRect(cr, x + 20, y + 126, cw + 24, 28, 14);
     setSource(cr, low ? app.color("error") : ink, low ? 0.3 : 0.14);
@@ -1243,7 +1243,7 @@ void clkBatHero(ClkCtx& X, double x, double y) {
     std::string info;
     if (P.batHours > 0 && !full) {
         const long long mins = static_cast<long long>(P.batHours * 60 + 0.5);
-        info = (mins >= 60 ? std::to_string(mins / 60) + " h " + std::to_string(mins % 60) + " min " : std::to_string(mins) + " min ") + i18n::tr(app.batCharging ? "to full" : "left");
+        info = (mins >= 60 ? std::to_string(mins / 60) + " h " + std::to_string(mins % 60) + " min " : std::to_string(mins) + " min ") + (app.batCharging ? "to full" : "left");
     }
     if (P.batWatts >= 0) { char b[24]; std::snprintf(b, sizeof b, P.batWatts < 10 ? "%.1f W" : "%.0f W", P.batWatts); info += (info.empty() ? "" : " · ") + std::string(b); }
     if (!info.empty()) X.literal(info, 13, false, x + 22, y + 172, ink, 0.78);
@@ -1256,11 +1256,11 @@ void clkBatBody(ClkCtx& X, double x, double y, double w, double h) {
     const double gap = 8;
     struct Profile { const char* id; const char* icon; const char* label; };
     static const Profile kProfiles[3] = {{"power-saver", "leaf", "Power saver"}, {"balanced", "battery-half", "Balanced"}, {"performance", "bolt", "Performance"}};
-    const bool haveProfiles = !P.profile.empty();
-    double top = y;
-    if (haveProfiles) {
-        const double ch = 132;
-        clkAiTile(X, x, y, w, ch, "Power profile");
+    const double ch = 132;
+    clkAiTile(X, x, y, w, ch, "Power profile");
+    if (P.profile.empty()) {
+        X.text(("Unavailable"), 13, false, x + 12, y + 36 + 18, X.app.color("on_surface_variant"), 0.8);
+    } else {
         const double bw = (w - 24 - 2 * 6) / 3, by = y + 36, bh = ch - 36 - 12;
         for (int i = 0; i < 3; i++) {
             const double bx = x + 12 + i * (bw + 6);
@@ -1270,15 +1270,16 @@ void clkBatBody(ClkCtx& X, double x, double y, double w, double h) {
             setSource(cr, X.app.color(on ? "primary" : X.hot(ClkProfile + i) ? "surface_container_highest" : "surface_container"));
             cairo_fill(cr);
             const Color ink = X.app.color(on ? "on_primary" : "on_surface");
-            const double top = by + (bh - 50) / 2;
-            drawIcon(cr, kProfiles[i].icon, bx + (bw - 28) / 2, top, 28, ink, false);
-            X.text(kProfiles[i].label, 12, true, bx, top + 28 + 8 + 7, ink, 1.0, bw, 1);
+            const double iconY = by + (bh - 50) / 2;
+            drawIcon(cr, kProfiles[i].icon, bx + (bw - 28) / 2, iconY, 28, ink, false);
+            X.text(kProfiles[i].label, 12, true, bx, iconY + 28 + 8 + 7, ink, 1.0, bw, 1);
         }
-        top = y + ch + gap;
     }
+    const double top = y + ch + gap;
     const double th = (y + h - top - gap) / 2, tw = (w - gap) / 2, x2 = x + tw + gap, y2 = top + th + gap;
     std::string left = "–", unit;
     if (P.batHours > 0) { const long long mins = static_cast<long long>(P.batHours * 60 + 0.5); char b[16]; std::snprintf(b, sizeof b, "%lld:%02lld", mins / 60, mins % 60); left = b; unit = "h"; }
+    else if (app.batPlugged && app.batPct >= 100) left = ("Full");
     char watts[16], health[16];
     if (P.batWatts >= 0) std::snprintf(watts, sizeof watts, P.batWatts < 10 ? "%.1f" : "%.0f", P.batWatts); else std::snprintf(watts, sizeof watts, "–");
     if (P.batHealth >= 0) std::snprintf(health, sizeof health, "%.0f", P.batHealth * 100); else std::snprintf(health, sizeof health, "–");
@@ -1320,7 +1321,7 @@ void clkKbdHero(ClkCtx& X, double x, double y) {
         setSource(cr, ink, 0.14);
         cairo_fill(cr);
         X.literal(name, 13, true, x + 32, y + 140, ink, 0.95, cw - 24);
-        const std::string count = std::string(i18n::tr("Layouts")) + ": " + std::to_string(app.kbd.list.size());
+        const std::string count = std::string(("Layouts")) + ": " + std::to_string(app.kbd.list.size());
         X.literal(count, 13, false, x + 22, y + 172, ink, 0.78);
     }
 }

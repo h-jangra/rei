@@ -15,7 +15,7 @@ struct TrJob {
     std::string out, in;
     size_t inOff = 0;
     Clock::time_point deadline;
-    bool finished = false, ok = false, timedOut = false, eof = false;
+    bool finished = false, ok = false, timedOut = false, eof = false, lost = false;  // lost: reaped elsewhere, the status is unknown
 
     TrJob() = default;
     TrJob(const TrJob&) = delete;
@@ -24,12 +24,12 @@ struct TrJob {
 
     bool running() const { return pid > 0; }
 
-    bool start(const std::vector<std::string>& argv, const std::string& stdinData, int timeoutMs, bool capture = true) {
+    bool start(const std::vector<std::string>& argv, const std::string& stdinData, int timeoutMs, bool capture = true, bool captureErr = false) {
         kill();
         out.clear();
         in = stdinData;
         inOff = 0;
-        finished = ok = timedOut = eof = false;
+        finished = ok = timedOut = eof = lost = false;
         int po[2], pi[2];
         if (pipe2(po, O_CLOEXEC) < 0) return false;
         if (pipe2(pi, O_CLOEXEC) < 0) { close(po[0]); close(po[1]); return false; }
@@ -43,7 +43,7 @@ struct TrJob {
             dup2(pi[0], 0);
             const int nul = open("/dev/null", O_WRONLY);
             dup2(capture ? po[1] : nul, 1);
-            if (nul >= 0) dup2(nul, 2);
+            dup2(captureErr ? po[1] : nul, 2);  // (captureErr only together with capture)
             execvp(args[0], args.data());
             _exit(127);
         }
@@ -77,11 +77,18 @@ struct TrJob {
         pumpInput();
         pumpOutput();
         int status = 0;
-        if (eof && waitpid(pid, &status, WNOHANG) == pid) {
+        const pid_t w = eof ? waitpid(pid, &status, WNOHANG) : 0;
+        if (w == pid) {
             pid = -1;
             closeFds();
             finished = true;
             ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+        } else if (w < 0 && errno == ECHILD) {
+            // Another reaper got it first (a GLib child watch, for one): the job is over, but its exit status is not ours to know.
+            pid = -1;
+            closeFds();
+            finished = true;
+            lost = true;
         } else if (Clock::now() > deadline) {
             kill();
             finished = timedOut = true;
@@ -205,7 +212,7 @@ bool trJsonString(const std::string& t, size_t& i, std::string& out) {
                 cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
                 i += 6;
             }
-            i18n::appendUtf8(out, cp);
+            jsonmini::appendUtf8(out, cp);
         } else out += e;
     }
     return false;

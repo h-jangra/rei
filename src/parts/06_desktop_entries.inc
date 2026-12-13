@@ -1152,7 +1152,7 @@ double launcherM3Paint(cairo_t* cr, const App& app, PangoLayout* layout, double 
     constexpr double gap = 6;
     const double disc = kM3Disc;
     constexpr int iconSize = 16;
-    const std::string label = i18n::tr("Apps");
+    const std::string label = ("Apps");
     PangoFontDescription* f = pango_font_description_from_string("Sans");
     pango_font_description_set_absolute_size(f, 15 * PANGO_SCALE);
     pango_layout_set_font_description(layout, f);
@@ -1184,7 +1184,7 @@ double launcherM3Paint(cairo_t* cr, const App& app, PangoLayout* layout, double 
 double launcherM3W(const App& app) {
     static std::string cachedLabel;
     static double cachedW = 0;
-    const std::string label = i18n::tr("Apps");
+    const std::string label = ("Apps");
     if (label != cachedLabel || cachedW <= 0) {
         cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
         cairo_t* cr = mkcr(surf);

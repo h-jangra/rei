@@ -52,7 +52,6 @@
 #include "../elastic.h"
 #include "../textsel_pango.h"
 #include "../hidpi.h"
-#include "../i18n.h"
 #include "../shellfont.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "gitmodel.h"

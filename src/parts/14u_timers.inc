@@ -133,7 +133,7 @@ void alarmAction(App& app, const Notif& n, const std::string& key) {
 
 void timersRing(App& app, const std::string& title, const std::string& body) {
     alarmStop();
-    const std::string snooze = i18n::tr("Snooze 5 min"), dismiss = i18n::tr("Dismiss");
+    const std::string snooze = ("Snooze 5 min"), dismiss = ("Dismiss");
     const NotifyAction actions[2] = {{"snooze", snooze.c_str()}, {"dismiss", dismiss.c_str()}};
     NotifyRequest r{};
     r.app = "rei";

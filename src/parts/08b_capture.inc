@@ -735,7 +735,7 @@ void captureFinish(App& app, bool save) {
 
 // tesseract's names for the languages this shell is shown in, besides English
 std::string capOcrLanguages(const App& app) {
-    std::string lang = app.cfg.language;
+    std::string lang;
     if (lang.empty()) { const char* l = std::getenv("LANG"); lang = l ? l : "en"; }
     static const std::map<std::string, std::string> codes = {{"es", "spa"}, {"fr", "fra"}, {"de", "deu"}, {"it", "ita"}, {"pt", "por"}, {"ru", "rus"}, {"ja", "jpn"}, {"ko", "kor"},
         {"zh-Hans", "chi_sim"}, {"zh-Hant", "chi_tra"}, {"zh", "chi_sim"}, {"ar", "ara"}, {"he", "heb"}, {"nl", "nld"}, {"pl", "pol"}, {"sv", "swe"}, {"tr", "tur"}, {"uk", "ukr"},

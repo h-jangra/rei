@@ -9,25 +9,28 @@ void say(const std::string& msg);
 // ---- the image -----------------------------------------------------------------------------------------------------------------------------------
 // The file dialog runs in a thread of its own; the image is read there too (a few kilobytes), and the result waits under the mutex.
 void chooseIso() {
+    const std::string files = filesProgram();
+    if (files.empty()) { say(("The Files app is not installed")); return; }
     {
         std::lock_guard<std::mutex> lock(g.mutex);
         if (g.boot.step != Boot::Setup || g.boot.choosing) return;
         g.boot.choosing = true;
     }
-    std::thread([] {
+    std::thread([files] {
         bool ok = false;
         const std::string title = T("Choose an ISO image");
-        std::string out = runCapture({"zenity", "--file-selection", "--title=" + title, "--filename=" + homeDir() + "/Downloads/", "--file-filter=ISO | *.iso *.ISO"}, 0, ok);
+        std::string out = runCapture({files, "--pick", "--title", title, "--filter", "*.iso;*.ISO", "--", homeDir() + "/Downloads"}, 0, ok);
         while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
         dm::IsoInfo info;
-        if (ok && !out.empty()) {
+        // The output is the truth, not the exit code: the code can be lost to another reaper of the child.
+        if (!out.empty()) {
             const int fd = open(out.c_str(), O_RDONLY | O_CLOEXEC);
             info = dm::readIsoInfo(fd);
             if (fd >= 0) close(fd);
         }
         {
             std::lock_guard<std::mutex> lock(g.mutex);
-            if (ok && !out.empty()) { g.boot.iso = out; g.boot.info = info; g.boot.hasInfo = true; }
+            if (!out.empty()) { g.boot.iso = out; g.boot.info = info; g.boot.hasInfo = true; }
             g.boot.choosing = false;
         }
         wake();

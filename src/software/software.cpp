@@ -45,7 +45,6 @@
 
 #include "../elastic.h"
 #include "../hidpi.h"
-#include "../i18n.h"
 #include "../icontheme.h"
 #include "../shellfont.h"
 #include "cursor-shape-v1-client-protocol.h"
@@ -65,7 +64,7 @@ using sw::Source;
 constexpr int kDefaultW = 1100, kDefaultH = 760, kMinW = 720, kMinH = 520;
 constexpr double kPad = 16, kHead = 44, kTabsY = 76, kTabH = 36, kContentY = 126, kRadius = 28;
 
-enum Id { None, BtnSettings, BtnHelp, BtnClose, SearchBox, SearchClear, TabBtn, FilterBtn, CatBtn, Card, HeroCard, ToggleBtn, AurHelperBtn, DialogClose, DialogMain, DialogSecond, DialogThird, PackageWebsite, AurPageLink, AurConfirm, AurRetry,
+enum Id { None, BtnSettings, BtnHelp, BtnClose, SearchBox, SearchClear, TabBtn, FilterBtn, SortBtn, CatBtn, Card, HeroCard, ToggleBtn, AurHelperBtn, DialogClose, DialogMain, DialogSecond, DialogThird, PackageWebsite, AurPageLink, AurConfirm, AurRetry,
           AurCopy, UpdateAll, UpdateWithAur, Refresh, TransactionDetails, TransactionClose, TransactionYes, TransactionNo, TransactionSend, Scrim, Content };
 struct Hit { Rect r; int id, arg; };
 #include "../gui/pageslide.h"
@@ -156,6 +155,7 @@ struct App {
     // What is shown.
     Tab tab = Tab::Discover;
     int filter = 0;     // 0 all, 1 flatpak, 2 pacman, 3 aur, 4 xbps
+    int sortMode = 0;   // 0 name, 1 size
     int category = 0;
     std::vector<Pkg> shown;  // the packages of the cards drawn in this frame (a click on a card says which by its number)
     Elastic band;

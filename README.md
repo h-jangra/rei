@@ -14,7 +14,7 @@ No Qt, no QML, no GTK widgets: just `cairo` + `pango` in one small process.
 ![License](https://img.shields.io/badge/license-GPL--3.0-bb9af7?style=flat-square)
 ![Status](https://img.shields.io/badge/status-pre--alpha3-e0af68?style=flat-square)
 
-[Install](docs/install.md) · [Features](docs/features.md) · [CLI reference](docs/commands.md) · [Keybinds](docs/keybinds.md) · [Configuration](docs/configuration.md) · [Languages](docs/languages.md) · [Troubleshooting](docs/troubleshooting.md)
+[Install](docs/install.md) · [Features](docs/features.md) · [CLI reference](docs/commands.md) · [Keybinds](docs/keybinds.md) · [Configuration](docs/configuration.md) · [Troubleshooting](docs/troubleshooting.md)
 
 </div>
 
@@ -101,7 +101,6 @@ Other distributions, the packages it needs, updating (`rei update`) and launchin
 | [Command line reference](docs/commands.md) | Every `rei` command |
 | [Keybinds](docs/keybinds.md) | The default binds and how to edit them |
 | [Configuration](docs/configuration.md) | Where the settings live |
-| [Languages](docs/languages.md) | Choosing and translating |
 | [Troubleshooting](docs/troubleshooting.md) | When something does not work |
 
 > [!NOTE]

@@ -533,8 +533,8 @@ std::vector<std::string> jobArgv(const Job& j) {
     }
     if (!sw::validPackageName(p.id)) return {};
     if (p.src == Source::Xbps) {
-        if (j.kind == "install") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", p.id};
-        if (j.kind == "update") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-u", p.id};
+        if (j.kind == "install") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-S", p.id};
+        if (j.kind == "update") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-Su", p.id};
         if (j.kind == "remove") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-remove", "-R", p.id};
         return {};
     }
@@ -676,8 +676,8 @@ void sendTransactionReply(const std::string& reply) {
 
 void enqueue(const std::string& kind, const Pkg& p) {
     auto command = jobArgv({kind, p});
-    if (command.empty()) { say(i18n::tr("That package name is not valid")); return; }
-    const char* verb = kind == "install" ? i18n::tr("Installing") : kind == "remove" ? i18n::tr("Removing") : i18n::tr("Updating");
+    if (command.empty()) { say(("That package name is not valid")); return; }
+    const char* verb = kind == "install" ? ("Installing") : kind == "remove" ? ("Removing") : ("Updating");
     startTransaction(std::string(verb) + " " + p.name, {std::move(command)}, pkgKey(p));
 }
 
@@ -710,7 +710,7 @@ void updateAll(bool withAur = false) {
         commands.push_back({"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-S", "-u"});
     }
     if (sourceOn(Source::Flatpak)) commands.push_back({"flatpak", "update"});
-    startTransaction(i18n::tr("Update the system"), std::move(commands));
+    startTransaction(("Update the system"), std::move(commands));
 }
 
 // ---- the keys --------------------------------------------------------------------------------------------------------------------------
@@ -891,13 +891,12 @@ void onClick(uint32_t button) {
             if (!argv.empty()) {
                 const std::string name = p.name;
                 const std::string key = pkgKey(p);
-                const char* verb = action == AurAction::Install ? i18n::tr("Installing")
-                    : action == AurAction::Update ? i18n::tr("Updating") : i18n::tr("Rebuilding");
+                const char* verb = action == AurAction::Install ? ("Installing")
+                    : action == AurAction::Update ? ("Updating") : ("Rebuilding");
                 closeTopDialog();
                 startTransaction(std::string(verb) + " " + name, {std::move(argv)}, key);
             }
         } else if (id == BtnClose) g.running = false;
-        else if (id == BtnHelp) g.helpOpen = true;
         g.dirty = true;
         return;
     }
@@ -905,7 +904,6 @@ void onClick(uint32_t button) {
         const Pkg p = g.detail;
         if (g.helpOpen) return;
         if (id == BtnClose) g.running = false;
-        else if (id == BtnHelp) g.helpOpen = true;
         else if (id == PackageWebsite && hasPackageWebsite(p)) {
             spawn({"xdg-open", p.url});
         } else if (id == DialogMain) {
@@ -922,18 +920,17 @@ void onClick(uint32_t button) {
     if (g.helpOpen) return;
     switch (id) {
         case BtnClose: g.running = false; break;
-        case BtnHelp: g.helpOpen = true; break;
-        case BtnSettings: goToTab(g.tab == Tab::Settings ? Tab::Discover : Tab::Settings); break;
         case SearchClear: g.query.clear(); g.cursor = 0; queryChanged(); break;
         case SearchBox: break;
         case TabBtn: goToTab(static_cast<Tab>(arg)); break;
         case FilterBtn: g.slide.reset(); g.filter = arg; g.band.reset(); break;
+        case SortBtn: g.sortMode = arg; g.band.reset(); break;
         case CatBtn: g.category = arg; g.band.reset(); break;
         case Card: if (arg >= 0 && arg < static_cast<int>(g.shown.size())) openDetail(g.shown[static_cast<size_t>(arg)]); break;
         case HeroCard: if (const Pkg* f = featured()) openDetail(*f); break;
         case UpdateAll: updateAll(); break;
         case UpdateWithAur: updateAll(true); break;
-        case Refresh: loadAll(); say(i18n::tr("Looking for updates…")); break;
+        case Refresh: loadAll(); say(("Looking for updates…")); break;
         case AurHelperBtn: selectAurHelper(arg); break;
         case ToggleBtn:
             if (arg == 3) {
@@ -1176,15 +1173,12 @@ volatile sig_atomic_t g_term = 0;
 void onTermSignal(int) { g_term = 1; }
 
 int run() {
-    std::string lang;
     const std::string cfg = readFile(configPath());
-    jsonValue(cfg, "language", lang);
     std::string mat, style, scale;
     matsym::assetsDir() = assetsDir();
     matsym::enabled() = jsonValue(cfg, "materialIcons", mat) && mat == "1";
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
     if (jsonValue(cfg, "iconStyle", style)) g_iconStyle = (style == "filled-color" || style == "bold") ? "filled-color" : "line-duotone";
-    i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();
     loadSettings();

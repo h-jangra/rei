@@ -136,7 +136,7 @@ bool openPreview(int viewIndex) {
                     else if (line.size() < 500) line += c;
                 }
                 if (!r.lines.empty() && r.lines.back().empty()) r.lines.pop_back();
-                r.meta = std::to_string(r.lines.size()) + " " + i18n::tr("lines") + "  ·  " + base;
+                r.meta = std::to_string(r.lines.size()) + " " + ("lines") + "  ·  " + base;
             }
             r.ok = !r.lines.empty();
         } else if (kind == 4) {

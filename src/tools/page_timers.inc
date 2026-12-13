@@ -281,7 +281,7 @@ struct TimersPage final : ToolPage {
         pango_layout_set_width(l, static_cast<int>(innerW * PANGO_SCALE));
         pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
         const std::string shown = label.empty() ? std::string(placeholder) : label;
-        pango_layout_set_text(l, label.empty() ? i18n::tr(placeholder) : label.c_str(), label.empty() ? -1 : static_cast<int>(label.size()));
+        pango_layout_set_text(l, label.empty() ? (placeholder) : label.c_str(), label.empty() ? -1 : static_cast<int>(label.size()));
         PangoRectangle caret{};
         pango_layout_get_cursor_pos(l, label.empty() ? 0 : static_cast<int>(label.size()), &caret, nullptr);
         const double caretBottom = (caret.y + caret.height) / double(PANGO_SCALE), shift = std::max(0.0, caretBottom - innerH);  // past the bottom: it scrolls

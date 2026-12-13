@@ -78,7 +78,6 @@
   "fontFamily": "Google Sans Flex",
   "widgetStyles": "activewindow=plain,power=m3,tools=plain,aiusage=outline,network=plain,weather=outline,settings=pill,updates=plain,notifications=dot,battery=m3,volume=plain,launcher=plain,avatar=plain,visualizer=reflect,quickactions=plain,keyboard=badge,media=plain",
   "sideWidgetStyles": "tools=plain,workspaces=icons,network=badge,power=plain,launcher=plain,activewindow=plain,weather=plain,resources=filled,keyboard=plain,media=m3,clock=pill,avatar=plain,notifications=outline",
-  "language": "en",
   "volumeMax": 100,
   "volumeStep": 2,
   "batteryLow": 20,

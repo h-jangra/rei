@@ -1,5 +1,4 @@
 #include <cairo.h>
-#include "i18n.h"
 #include "jsonmini.h"
 #include "identity.h"
 #include "hotcorners.h"
@@ -67,6 +66,7 @@ static cairo_t* mkcr(cairo_surface_t* s) {
 
 namespace {
 using Clock = std::chrono::steady_clock;
+#include "gui/proc.h"  // filesProgram(): the Files app as the file dialog
 
 struct Color { double r = 0, g = 0, b = 0; };
 struct Rect {
@@ -559,12 +559,10 @@ std::vector<Page> makePages() {
         {Slider, "weatherInterval", "Update every", "How often the weather is fetched again while the screen is locked. A fresh answer is not fetched twice within this time.", {}, 5, 120, 5, "min"},
         {Toggle, "weatherTheme", "Use the theme colors", "Paints the weather card of the desktop with the colors of your theme instead of the colors of the sky.", {}},
         {Text, "weatherCity", "Weather city", "Leave it empty to find your place by IP address."},
-        {Toggle, "updatesEnable", "Check for updates", "Now and then, count pending Void Linux (xbps) updates (and Flatpak below, when on)."},
-        {Toggle, "updatesAur", "Include AUR", "Unused on Void Linux."},
-        {Toggle, "updatesFlatpak", "Include Flatpak", "Also check and install Flatpak updates."},
+        {Toggle, "updatesEnable", "Check for updates", "Now and then, count pending Void Linux (XBPS) updates."},
         {Slider, "updatesInterval", "Check every", "How long to wait between two checks.", {}, 15, 1440, 15, "min"},
         {Slider, "updatesMinShow", "Show in the bar from", "The bar shows the updates widget only when at least this many updates are pending. 0 keeps it always visible.", {}, 0, 200, 5, ""},
-        {Info, "updSummary", "Pending updates", ""},
+        {Info, "updSummary", "XBPS updates", "Pending updates from the last check."},
         {Action, "updCheck", "Check now", "Look for updates right away.", {}, 0, 100, 1, "Check"},
         {Text, "webappAdd", "Add a webapp", "Type a site address and press Enter. It becomes an app in the launcher (needs Chromium)."},
         {Text, "searchEngine", "Web search address", "Where the launcher sends a web search. The text you type goes at the end."},
@@ -578,6 +576,16 @@ std::vector<Page> makePages() {
         {Text, "prefixWeb", "Web", "Type this first to search the web."},
         {Text, "prefixKeybind", "Keybinds", "Type this first to search keybinds."},
         {Text, "prefixTranslate", "Translator", "Type this first to translate between English and Spanish."},
+        {Info, "svc:dbus:status", "DBus", "System message bus (needed by most desktop services)."},
+        {Action, "svc:dbus:fix", "Fix DBus", "Enable and restart the dbus service.", {}, 0, 100, 1, "Fix"},
+        {Info, "svc:net:status", "Network (Wi-Fi/Ethernet)", "NetworkManager status."},
+        {Action, "svc:net:fix", "Fix network", "Install NetworkManager if missing, then enable and restart it.", {}, 0, 100, 1, "Fix"},
+        {Info, "svc:bt:status", "Bluetooth", "Bluetooth service (bluez) status."},
+        {Action, "svc:bt:fix", "Fix Bluetooth", "Install bluez if missing, then enable and restart bluetoothd.", {}, 0, 100, 1, "Fix"},
+        {Info, "svc:audio:status", "Audio (PipeWire)", "PipeWire / pipewire-pulse / wireplumber status."},
+        {Action, "svc:audio:fix", "Fix audio", "Install PipeWire packages if missing, then restart the audio services.", {}, 0, 100, 1, "Fix"},
+        {Info, "svc:power:status", "Power profiles", "power-profiles-daemon status (for performance/balanced/saver)."},
+        {Action, "svc:power:fix", "Fix power profiles", "Install power-profiles-daemon if missing, then enable and restart it.", {}, 0, 100, 1, "Fix"},
     }});
     p.push_back({"System", "cpu", {
         {Split, "sys:cursor", "Cursor theme", "The mouse pointer, for every app.", {}},
@@ -717,7 +725,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
-        else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}});
+        else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}, {"svc:dbus:status", "Troubleshoot"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
         for (auto& r : pg.rows) if (r.kind == Split && (r.key.compare(0, 4, "sys:") == 0 || r.key == "fontFamily")) r.splitW = 280;
@@ -733,6 +741,59 @@ std::vector<Page> makePages() {
     };
     std::stable_sort(p.begin(), p.end(), [&](const Page& a, const Page& b) { return rank(a) < rank(b); });
     return p;
+}
+
+struct SvcDef { const char* id; const char* svc; const char* pkg; const char* extra; bool user; };
+static const SvcDef kSvcDefs[] = {
+    {"dbus", "dbus", "dbus", "", false},
+    {"net", "NetworkManager", "NetworkManager", "dbus", false},
+    {"bt", "bluetoothd", "bluez", "dbus", false},
+    {"audio", "pipewire", "pipewire", "pipewire-pulse wireplumber", false},
+    {"power", "power-profiles-daemon", "power-profiles-daemon", "dbus", false},
+};
+
+static std::string svcRun(const std::string& cmd) {
+    std::string out; FILE* p = popen(cmd.c_str(), "r"); if (!p) return out;
+    char buf[256]; while (fgets(buf, sizeof buf, p)) out += buf; pclose(p);
+    while (!out.empty() && (out.back()=='\n' || out.back()=='\r' || out.back()==' ')) out.pop_back();
+    return out;
+}
+static bool pkgInstalled(const char* pkg) { return std::system((std::string("xbps-query ") + pkg + " >/dev/null 2>&1").c_str()) == 0; }
+static std::string svcStatusText(const SvcDef& d) {
+    const bool installed = pkgInstalled(d.pkg);
+    if (!installed) return std::string("Not installed (") + d.pkg + ")";
+    if (std::string(d.id) == "audio") {
+        const bool pw = std::system("pgrep -x pipewire >/dev/null 2>&1") == 0;
+        const bool wp = std::system("pgrep -x wireplumber >/dev/null 2>&1") == 0;
+        std::string s = std::string("pipewire: ") + (pw?"running":"not running") + ", wireplumber: " + (wp?"running":"not running");
+        return s;
+    }
+    const std::string linked = svcRun((std::string("test -L /var/service/") + d.svc + " && echo yes || echo no").c_str());
+    const std::string st = svcRun((std::string("sv status /var/service/") + d.svc + " 2>/dev/null | awk '{print $1}' | tr -d ':'").c_str());
+    std::string s = linked == "yes" ? "enabled" : "not enabled";
+    if (!st.empty()) s += ", " + st;
+    else s += ", not running";
+    return s;
+}
+static void fixSvc(const SvcDef& d) {
+    // Install missing packages (pkexec asks for password).
+    std::string pkgs;
+    auto add = [&](const char* name){ if (!name || !*name) return; std::istringstream in(name); for (std::string p; in>>p;) if (!pkgInstalled(p.c_str())) { if(!pkgs.empty()) pkgs+=" "; pkgs+=p; } };
+    add(d.pkg); add(d.extra);
+    if (!pkgs.empty()) {
+        std::system((std::string("pkexec --disable-internal-agent xbps-install -Sy ") + pkgs + " >/dev/null 2>&1").c_str());
+    }
+    if (std::string(d.id) == "audio") {
+        // Restart user-level PipeWire processes (common Void setup).
+        std::system("pkill -x pipewire >/dev/null 2>&1; pkill -x pipewire-pulse >/dev/null 2>&1; pkill -x wireplumber >/dev/null 2>&1; "
+                    "nohup pipewire >/tmp/pipewire.log 2>&1 & nohup wireplumber >/tmp/wireplumber.log 2>&1 & nohup pipewire-pulse >/tmp/pipewire-pulse.log 2>&1 &");
+        return;
+    }
+    // Enable (symlink) and restart system runit service.
+    const std::string svc = d.svc;
+    const std::string cmd = std::string("pkexec --disable-internal-agent sh -c ") +
+        "\"[ -d /etc/sv/" + svc + " ] || exit 0; [ -L /var/service/" + svc + " ] || ln -s /etc/sv/" + svc + " /var/service/" + svc + "; sv restart /var/service/" + svc + " >/dev/null 2>&1 || sv up /var/service/" + svc + " >/dev/null 2>&1\"";
+    std::system(cmd.c_str());
 }
 
 struct ModInfo { const char* id; const char* label; const char* icon; };
@@ -1026,9 +1087,6 @@ void loadConfig() {
     g.val.insert({"clockDaily", "badge"});
     g.val.insert({"clockPixel", "horizontal"});
     for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"visualizerFps", "60"}, {"deskVizStyle", "bars"}, {"deskVizPos", "bottom"}, {"deskVizColor", "gradient"}, {"deskVizSize", "220"}, {"deskVizBars", "48"}, {"customTextFont", "Display"}, {"customTextFontName", ""}, {"customTextColor", "on_surface"}, {"customTextAlign", "center"}, {"customTextFit", "1"}, {"customTextSize", "56"}, {"customTextBold", "0"}, {"customTextItalic", "0"}, {"customTextShadow", "1"}}) g.val.insert(d);
-    g.val.insert({"language", ""});
-    g.val.insert({"updatesAur", "0"});
-    g.val.insert({"updatesFlatpak", "0"});
     g.val.insert({"updatesInterval", "60"});
     g.val.insert({"updatesMinShow", "0"});
     g.val.insert({"peripheralNotify", "1"});
@@ -1070,11 +1128,6 @@ void loadConfig() {
                 else if (!ok(g.val[l.key])) g.val[l.key] = l.allowed.front();
             }
         }
-    }
-    {
-        static std::string lastLang = "\x01";
-        const std::string lang = g.val["language"];
-        if (lang != lastLang) { lastLang = lang; i18n::load(lang, assetsDir(), configDir() + "/i18n"); }
     }
     {
         std::string q = "picker,record,screenshot,wallpaper";
@@ -1693,8 +1746,9 @@ void loadThemeAccents() {
     g.dirty = true;
 }
 void importTheme() {
-    const std::string script = scriptPath("../matugen/named_scheme.py");
-    const std::string cmd = "p=$(zenity --file-selection --title='Choose a theme (.json)' --file-filter='JSON | *.json') && [ -n \"$p\" ] && { out=$(python3 -I " + shq(script) +
+    const std::string script = scriptPath("../matugen/named_scheme.py"), files = filesProgram();
+    if (files.empty()) return;
+    const std::string cmd = "p=$('" + files + "' --pick --title='Choose a theme (.json)' --filter='*.json') && [ -n \"$p\" ] && { out=$(python3 -I " + shq(script) +
                             " --import \"$p\") || notify-send -a rei 'Theme not added' \"$out\"; }";
     spawn({"bash", "-c", cmd});
 }
@@ -1743,32 +1797,12 @@ void sysSend(const std::string& key, const std::string& value) {
     if (!cmd.empty()) spawn({"bash", "-c", cmd});
 }
 
-void openTranslation() {
-    const std::string chosen = g.val.count("language") ? g.val["language"] : "";
-    std::string tag = chosen.empty() ? i18n::systemLanguage() : i18n::normalize(chosen);
-    if (tag.empty() || tag == "en" || tag.rfind("en-", 0) == 0) tag = "translate-me";
-    const std::string dir = configDir() + "/i18n", file = dir + "/" + tag + ".json";
-    if (!i18n::exists(file)) {
-        std::string src = i18n::findFile(assetsDir() + "/i18n", tag);
-        if (src.empty()) src = assetsDir() + "/i18n/en.json";
-        std::error_code ec;
-        std::filesystem::create_directories(dir, ec);
-        std::filesystem::copy_file(src, file, ec);
-        if (ec) return;
-    }
-    spawn({"bash", "-c", "d=$(xdg-mime query default text/plain); { [ -n \"$d\" ] && command -v gtk-launch >/dev/null && gtk-launch \"${d%.desktop}\" \"$1\"; } || xdg-open \"$1\"", "sh", file});
-}
-
 bool edCenterLocked();
-// "Pending updates": the counts of the sources that are turned on (AUR and Flatpak are left out of the line when their switch is off).
-// g.val["updRaw"] keeps the three counts as the check left them ("<pacman> <aur> <flatpak>").
+// "Pending updates": XBPS count from the last check.
+// g.val["updRaw"] holds that count as a string.
 void refreshUpdSummary() {
-    int a = 0, b = 0, c = 0;
-    if (!g.val.count("updRaw") || std::sscanf(g.val["updRaw"].c_str(), "%d %d %d", &a, &b, &c) != 3) { g.val["updSummary"] = "Not checked yet"; return; }
-    std::string s = std::to_string(a) + " pacman";
-    if (g.val["updatesAur"] == "1") s += " · " + std::to_string(b) + " AUR";
-    if (g.val["updatesFlatpak"] == "1") s += " · " + std::to_string(c) + " Flatpak";
-    g.val["updSummary"] = s;
+    if (!g.val.count("updRaw")) { g.val["updSummary"] = "Not checked yet"; return; }
+    g.val["updSummary"] = g.val["updRaw"] + " (XBPS)";
 }
 
 void sendSet(const std::string& key, const std::string& value) {
@@ -1806,7 +1840,7 @@ void sendSet(const std::string& key, const std::string& value) {
     if (isMangoKey(key)) { mangoSend(key, value); g.dirty = true; return; }
     g.val[key] = value;
     ipc("set " + key + " " + (value.empty() ? "-" : value));
-    if (key == "updatesAur" || key == "updatesFlatpak") refreshUpdSummary();
+
     if ((key == "dynamicIsland" || key == "barStyle") && edCenterLocked()) g.lay[1].clear();
     if (key == "fontFamily" || key == "fontWeightText" || key == "fontWeightTitle") {  // live: this window changes at once, the shell gets the same setting
         const std::string fam = key == "fontFamily" ? (value == "-" ? "" : value) : (g.val["fontFamily"] == "-" ? "" : g.val["fontFamily"]);
@@ -2360,10 +2394,11 @@ std::string scriptPath(const char* name) { return assetsDir() + "/../scripts/" +
 
 void loadUpdates() {
     const std::string t = readFile(updatesPath());
-    std::string a, b, c, when;
-    if (!jsonValue(t, "pacman", a) || !jsonValue(t, "aur", b) || !jsonValue(t, "flatpak", c)) { g.val.erase("updRaw"); refreshUpdSummary(); g.val["updTime"] = "0"; }
+    std::string n, when;
+    if (!jsonValue(t, "xbps", n)) jsonValue(t, "pacman", n); // old cache format
+    if (n.empty()) { g.val.erase("updRaw"); refreshUpdSummary(); g.val["updTime"] = "0"; }
     else {
-        g.val["updRaw"] = a + " " + b + " " + c;
+        g.val["updRaw"] = n;
         refreshUpdSummary();
         jsonValue(t, "time", when);
         g.val["updTime"] = when.empty() ? "0" : when;
@@ -2532,17 +2567,17 @@ void saveRules() {
 
 std::string ruleSummary(const RuleItem& r) {
     std::vector<std::string> p;
-    if (r.workspace > 0) p.push_back(std::string(i18n::tr("Workspace")) + " " + std::to_string(r.workspace));
+    if (r.workspace > 0) p.push_back(std::string(("Workspace")) + " " + std::to_string(r.workspace));
     if (!r.monitor.empty()) p.push_back(r.monitor);
-    if (r.mode == 1) p.push_back(i18n::tr("Floating"));
-    if (r.mode == 2) p.push_back(i18n::tr("Tiled"));
-    if (r.center) p.push_back(i18n::tr("Centered"));
+    if (r.mode == 1) p.push_back(("Floating"));
+    if (r.mode == 2) p.push_back(("Tiled"));
+    if (r.center) p.push_back(("Centered"));
     if (!r.size.empty()) p.push_back(r.size);
-    if (r.opacity < 100) p.push_back(std::string(i18n::tr("Opacity")) + " " + std::to_string(r.opacity) + "%");
-    if (r.pin) p.push_back(i18n::tr("Pinned"));
-    if (r.blur == 1) p.push_back(i18n::tr("No blur"));
-    if (r.blur == 2) p.push_back(i18n::tr("Blur"));
-    if (p.empty()) return i18n::tr("No action yet: open the rule to choose what it does.");
+    if (r.opacity < 100) p.push_back(std::string(("Opacity")) + " " + std::to_string(r.opacity) + "%");
+    if (r.pin) p.push_back(("Pinned"));
+    if (r.blur == 1) p.push_back(("No blur"));
+    if (r.blur == 2) p.push_back(("Blur"));
+    if (p.empty()) return ("No action yet: open the rule to choose what it does.");
     std::string o;
     for (const auto& s : p) o += (o.empty() ? "" : "  ·  ") + s;
     return o;
@@ -2597,7 +2632,7 @@ void rebuildRuleRows() {
                 {Info, k + "matches", "Open now", ""},
             };
             const int n = ruleCountOpen(it);
-            opts.back().desc = n == 0 ? std::string("No open window matches this rule.") : std::string(i18n::tr("Windows that match this rule")) + ": " + std::to_string(n);
+            opts.back().desc = n == 0 ? std::string("No open window matches this rule.") : std::string(("Windows that match this rule")) + ": " + std::to_string(n);
             for (Row& o : opts) { o.section = "Rules"; pg.rows.push_back(o); }
         }
     }
@@ -2779,9 +2814,8 @@ void loadSysInfo() {
     s.gpu = gpu.empty() ? "Not found" : gpu;
     const char* sh = std::getenv("SHELL");
     s.shell = sh ? std::string(sh).substr(std::string(sh).rfind('/') + 1) : "sh";
-    std::string pk = runLine("pacman -Qq 2>/dev/null | wc -l");
-    const std::string fp = runLine("flatpak list --app 2>/dev/null | wc -l");
-    s.packages = pk + " pacman" + (fp != "0" && !fp.empty() ? " · " + fp + " Flatpak" : "");
+    std::string pk = runLine("xbps-query -l 2>/dev/null | wc -l");
+    s.packages = (!pk.empty() ? pk : "0") + " xbps";
     const std::string hv = runLine("hyprctl version 2>/dev/null | head -1");
     char ver[64] = "";
     s.hyprland = std::sscanf(hv.c_str(), "Hyprland %63s", ver) == 1 ? std::string("Hyprland ") + ver : "";
@@ -2813,9 +2847,8 @@ cairo_surface_t* distroMask(int size) {
 }
 
 std::string updatesText() {
-    int a = 0, b = 0, c = 0;
-    if (!g.val.count("updRaw") || std::sscanf(g.val["updRaw"].c_str(), "%d %d %d", &a, &b, &c) != 3) return "Not checked yet";
-    const int total = a + (g.val["updatesAur"] == "1" ? b : 0) + (g.val["updatesFlatpak"] == "1" ? c : 0);  // (only the sources that are turned on)
+    if (!g.val.count("updRaw")) return "Not checked yet";
+    const int total = std::max(0, std::atoi(g.val["updRaw"].c_str()));
     return total == 0 ? "Up to date" : std::to_string(total) + " pending";
 }
 
@@ -4161,6 +4194,9 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             cairo_fill(cr);
             if (live) g.hits.push_back({{t.x, rl.ctrl.y - 2, t.w, t.h}, static_cast<int>(i), -1, Toggle});
         } else if (r.kind == Info) {
+            if (r.key.rfind("svc:", 0) == 0 && valStr(r).empty()) {
+                for (const auto& d : kSvcDefs) if (r.key == std::string("svc:") + d.id + ":status") { g.val[r.key] = svcStatusText(d); break; }
+            }
             const std::string v = valStr(r);
             double vw = 0, vh = 0;
             measure(v, 15, false, 0, vw, vh);
@@ -4417,7 +4453,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             measure(shown, 14, false, 0, tw, h2);
             if (!focus && shown.empty()) {  // an empty field shows an example, faded
                 const char* sample = "";
-                if (*sample) text(cr, std::string(i18n::tr("e.g.")) + " " + sample, f.x + 14, f.y + (f.h - h2) / 2, 14, false, onSurface, 0, 0.4);
+                if (*sample) text(cr, std::string(("e.g.")) + " " + sample, f.x + 14, f.y + (f.h - h2) / 2, 14, false, onSurface, 0, 0.4);
             }
             const double tx = fieldTextX(f.x, f.w, shown, focus ? g.caret : 0);
             if (focus) { g.fieldTx = tx; g.fieldR = f; }
@@ -4800,8 +4836,8 @@ void searchRun() {
                 if (at == names.end()) continue;
                 secIdx = static_cast<int>(at - names.begin());
             }
-            const std::string desc = descOf(r), titleTr = i18n::tr(r.title.c_str()), descTr = i18n::tr(desc.c_str());
-            const std::string pageTr = i18n::tr(pg.name.c_str()), secTr = r.section.empty() ? "" : i18n::tr(r.section.c_str());
+            const std::string desc = descOf(r), titleTr = (r.title.c_str()), descTr = (desc.c_str());
+            const std::string pageTr = (pg.name.c_str()), secTr = r.section.empty() ? "" : (r.section.c_str());
             const std::string t1 = sNorm(r.title), t2 = sNorm(titleTr), w1 = sNorm(pg.name + " " + r.section), w2 = sNorm(pageTr + " " + secTr);
             const std::string d1 = sNorm(desc), d2 = sNorm(descTr), key = sNorm(r.key);
             double total = 0;
@@ -5652,7 +5688,6 @@ void click() {
         if (r.key == "avatarReset") sendSet("avatarPicture", "");
         if (r.key == "groupLooksReset") sendSet("groupLooks", "-");
         if (r.key == "fontWeightReset") { sendSet("fontWeightText", "450"); sendSet("fontWeightTitle", "550"); }
-        else if (r.key == "langTemplate") openTranslation();
         else if (r.key == "collageReset") resetCollage();
         else if (r.key == "collageInherit") {
             if (ipc("collage monitor " + g.val["collageTarget"] + " inherit") == "ok") loadConfig();
@@ -5684,6 +5719,10 @@ void click() {
         else if (r.key == "layoutEditor") { g_armed.clear(); clearLayout(); }
         else if (r.key == "oskToggle") ipc("osk toggle");
         else if (r.key == "updCheck") { ipc("updates check"); g.updChecking = true; g.updCheckStart = Clock::now(); }
+        else if (r.key.rfind("svc:", 0) == 0 && r.key.size() > 8 && r.key.substr(r.key.size()-4) == ":fix") {
+            const std::string id = r.key.substr(4, r.key.size() - 8);
+            for (const auto& d : kSvcDefs) if (id == d.id) { fixSvc(d); g.val[std::string("svc:") + id + ":status"] = svcStatusText(d); break; }
+        }
     } else if (h.kind == Rule) {
         const std::string id = r.key.substr(5, r.key.rfind(':') - 5);
         if (h.opt == 0) { g_ruleOpen = g_ruleOpen == id ? "" : id; g_rulesRebuild = true; }

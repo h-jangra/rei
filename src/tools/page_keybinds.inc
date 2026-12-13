@@ -3,7 +3,7 @@
 // shortcut is captured from the keyboard itself. Each change rewrites the table and reloads Hyprland.
 // Included by src/tools.cpp (inside its anonymous namespace), after keybinds_store.inc.
 
-std::string kbT(const char* s) { return std::string(i18n::tr(s)); }
+std::string kbT(const char* s) { return std::string((s)); }
 
 struct KeybindsPage final : ToolPage {
     enum Id { None, Search, SearchClear, Add, Restore, Cat, Alt, Row, RowToggle, RowEdit, RowDel, Undo,

@@ -132,15 +132,15 @@ std::string resultText(const calc::Num& v) { g.fmt.wordBits = g.env.wordBits; re
 
 std::string errorText(const calc::Result& r) {
     switch (r.err) {
-        case calc::Err::DivZero: return i18n::tr("Cannot divide by zero");
-        case calc::Err::Domain: return i18n::tr("This is not defined for that value");
-        case calc::Err::Overflow: return i18n::tr("The number is too large");
-        case calc::Err::Unknown: return std::string(i18n::tr("Unknown name")) + ": " + r.detail;
-        case calc::Err::Args: return std::string(i18n::tr("Wrong number of values for")) + " " + r.detail;
-        case calc::Err::NeedInt: return i18n::tr("This operation needs a whole number");
-        case calc::Err::Depth: return i18n::tr("The function calls itself too deeply");
-        case calc::Err::Reserved: return std::string(i18n::tr("This name is reserved")) + ": " + r.detail;
-        default: return i18n::tr("This is not a valid expression");
+        case calc::Err::DivZero: return ("Cannot divide by zero");
+        case calc::Err::Domain: return ("This is not defined for that value");
+        case calc::Err::Overflow: return ("The number is too large");
+        case calc::Err::Unknown: return std::string(("Unknown name")) + ": " + r.detail;
+        case calc::Err::Args: return std::string(("Wrong number of values for")) + " " + r.detail;
+        case calc::Err::NeedInt: return ("This operation needs a whole number");
+        case calc::Err::Depth: return ("The function calls itself too deeply");
+        case calc::Err::Reserved: return std::string(("This name is reserved")) + ": " + r.detail;
+        default: return ("This is not a valid expression");
     }
 }
 
@@ -256,13 +256,13 @@ void evaluateNow() {
     const bool definition = calc::detail::splitDefinition(text, name, params, body, isFn);
     if (definition && isFn) {
         saveNames();
-        say(std::string(i18n::tr("Function defined")) + ": " + name);
+        say(std::string(("Function defined")) + ": " + name);
         pushHistory(text, "");
         clearAll();
         return;
     }
     g.env.ans = r.value;
-    if (definition) { saveNames(); say(std::string(i18n::tr("Saved")) + ": " + name); }
+    if (definition) { saveNames(); say(std::string(("Saved")) + ": " + name); }
     pushHistory(text, entryText(r.value));
     setExpr(entryText(r.value));
     g.fresh = true;
@@ -284,7 +284,7 @@ void setMode(Mode m) {
 // ---- the clipboard -----------------------------------------------------------------------------------------------------------------------
 void copyText(const std::string& text) {
     if (text.empty()) return;
-    say(runWrite({"wl-copy"}, text) ? i18n::tr("Copied") : i18n::tr("It could not be copied (is wl-clipboard installed?)"));
+    say(runWrite({"wl-copy"}, text) ? ("Copied") : ("It could not be copied (is wl-clipboard installed?)"));
 }
 bool convertedValue(double& out);
 // What "copy" gives when nothing is selected: the result, or the expression when there is none.
@@ -693,15 +693,12 @@ volatile sig_atomic_t g_term = 0;
 void onTermSignal(int) { g_term = 1; }
 
 int run(int argc, char** argv) {
-    std::string lang;
     const std::string cfg = readFile(configPath());
-    jsonValue(cfg, "language", lang);
     std::string mat, style, scale;
     matsym::assetsDir() = assetsDir();
     matsym::enabled() = jsonValue(cfg, "materialIcons", mat) && mat == "1";
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
     if (jsonValue(cfg, "iconStyle", style)) g_iconStyle = (style == "filled-color" || style == "bold") ? "filled-color" : "line-duotone";
-    i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();
     loadSettings();

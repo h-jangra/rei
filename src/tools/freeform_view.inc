@@ -293,7 +293,7 @@
                 cairo_fill(cr);
             }
             PangoLayout* l = pango_cairo_create_layout(cr);
-            const std::string label = families[i].empty() ? i18n::tr("Default") : families[i];
+            const std::string label = families[i].empty() ? ("Default") : families[i];
             ffdraw::userLayout(l, label, 16, 0, false, families[i]);
             pango_layout_set_width(l, static_cast<int>((fontPop.w - 40) * PANGO_SCALE));
             pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);

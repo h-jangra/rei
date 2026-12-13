@@ -83,10 +83,10 @@ void resWTurns(App& app) {
 ResWFourth resWFourth(App& app, int which = -1) {
     ResWFourth F;
     if (app.batPresent) {
-        F.label = i18n::tr("Battery");
+        F.label = ("Battery");
         F.level = app.batPct / 100.0;
         F.big = std::to_string(app.batPct);
-        F.sub = app.batCharging ? i18n::tr("Charging") : "";
+        F.sub = app.batCharging ? ("Charging") : "";
         F.icon = app.batCharging ? "battery-charge" : "battery-full";
         F.low = !app.batCharging && app.batPct <= app.cfg.batteryLow;
         return F;
@@ -106,7 +106,7 @@ ResWFourth resWFourth(App& app, int which = -1) {
     }
     static const bool hasNet = resWHasNetwork();
     if (hasNet) {
-        F.label = i18n::tr("Network");
+        F.label = ("Network");
         F.icon = "transfer-horizontal";
         resWRate(X.netDown, F.big, F.unit);
         std::string un, uu;
@@ -115,7 +115,7 @@ ResWFourth resWFourth(App& app, int which = -1) {
         F.level = X.netPeak > 0 ? std::clamp(X.netDown / X.netPeak, 0.0, 1.0) : 0;
         return F;
     }
-    F.label = i18n::tr("Uptime");
+    F.label = ("Uptime");
     F.icon = "clock-circle";
     F.flat = true;
     std::ifstream up("/proc/uptime");

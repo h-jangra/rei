@@ -204,10 +204,10 @@ void drawCrumbs(cairo_t* cr, const Rect& r) {
     struct Seg { std::string label, path; };
     std::vector<Seg> segs;
     const std::string home = homeDir();
-    if (inTrash()) segs.push_back({i18n::tr("Trash"), pane().cwd});
+    if (inTrash()) segs.push_back({("Trash"), pane().cwd});
     else {
         std::string rest = pane().cwd, acc;
-        if (pane().cwd == home || pane().cwd.rfind(home + "/", 0) == 0) { segs.push_back({i18n::tr("Home"), home}); rest = pane().cwd.substr(home.size()); acc = home; }
+        if (pane().cwd == home || pane().cwd.rfind(home + "/", 0) == 0) { segs.push_back({("Home"), home}); rest = pane().cwd.substr(home.size()); acc = home; }
         else segs.push_back({"/", "/"});
         std::stringstream ss(rest);
         std::string part;
@@ -260,7 +260,7 @@ void drawHeader(cairo_t* cr, int W) {
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
     if (repo) discButton(cr, {gitX, y, h, h}, BtnGit, "branching-paths-up", dashboardOpen());
     if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "mirror-left", g.split);
-    drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, i18n::tr("Search"), true);
+    drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, ("Search"), true);
     discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
     discButton(cr, {settingsX, y, h, h}, BtnSettings, "settings");
     discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);
@@ -338,7 +338,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
     };
 
     // Places: the ones the user keeps (add with the menu of a folder, remove with the menu of a row, reorder with a long press), then the Trash.
-    sectionTitle(i18n::tr("Places"));
+    sectionTitle(("Places"));
     const int n = static_cast<int>(g.places.size());
     for (const Place& p : g.places) { Place q = p; g_sideRows.push_back(q); }  // (in order: the index of a row is the position of the place)
     g.placeRowsY0 = y;
@@ -354,12 +354,12 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
         placeRow(cr, {x, ry, w, rowH}, g.places[static_cast<size_t>(order[static_cast<size_t>(slot)])], order[static_cast<size_t>(slot)], pane().cwd == g.places[static_cast<size_t>(order[static_cast<size_t>(slot)])].path);
     }
     y += n * (rowH + 2);
-    if (n == 0) { text(cr, i18n::tr("Right-click a folder to add it here"), x + 14, y, 13, false, color("on_surface_variant"), 0.7, w - 28, 0, true); y += 44; }
-    fixedRow({i18n::tr("Trash"), trashFiles(), "trash-bin-minimalistic"});
+    if (n == 0) { text(cr, ("Right-click a folder to add it here"), x + 14, y, 13, false, color("on_surface_variant"), 0.7, w - 28, 0, true); y += 44; }
+    fixedRow({("Trash"), trashFiles(), "trash-bin-minimalistic"});
     y += 8;
-    if (!g.drives.empty()) { sectionTitle(i18n::tr("Drives")); for (const Place& p : g.drives) fixedRow(p); y += 8; }
-    sectionTitle(i18n::tr("System"));
-    fixedRow({i18n::tr("Computer"), "/", "server-minimalistic"});
+    if (!g.drives.empty()) { sectionTitle(("Drives")); for (const Place& p : g.drives) fixedRow(p); y += 8; }
+    sectionTitle(("System"));
+    fixedRow({("Computer"), "/", "server-minimalistic"});
 
     // The mark of the program at the bottom, so the sidebar is never an empty column (it gives way when the rows need the room).
     {
@@ -861,7 +861,7 @@ void drawList(cairo_t* cr, const Rect& area) {
         const Col& c = cols[i];
         const bool hov = hot({c.x - 6, hy, c.w + 12, headH}, BtnSort, 10 + static_cast<int>(c.by));
         const bool on = pane().sort == c.by;
-        const std::string label = i18n::tr(c.label);
+        const std::string label = (c.label);
         text(cr, label, c.x, hy + (headH - 18) / 2, 13, true, color(on ? "primary" : "on_surface_variant"), hov ? 1.0 : 0.9, c.w - (on ? 18 : 0), c.align);
         if (on) {
             const double tw = std::min(c.w - 18, textWidth(label, 13, true));
@@ -995,10 +995,10 @@ std::string hoveredType(const Entry& entry) {
 
 std::string statusCounts(size_t folders, size_t files) {
     std::string label;
-    if (folders) label = std::to_string(folders) + " " + i18n::tr(folders == 1 ? "folder" : "folders");
+    if (folders) label = std::to_string(folders) + " " + (folders == 1 ? "folder" : "folders");
     if (files || label.empty()) {
         if (!label.empty()) label += ", ";
-        label += std::to_string(files) + " " + i18n::tr(files == 1 ? "file" : "files");
+        label += std::to_string(files) + " " + (files == 1 ? "file" : "files");
     }
     return label;
 }
@@ -1006,10 +1006,10 @@ std::string statusCounts(size_t folders, size_t files) {
 std::string diskSpaceLabel(const fs::space_info& space, bool percent) {
     if (percent) {
         const double ratio = std::clamp(double(space.available) / space.capacity, 0.0, 1.0);
-        return std::to_string(static_cast<int>(std::lround(ratio * 100))) + "% " + i18n::tr("free");
+        return std::to_string(static_cast<int>(std::lround(ratio * 100))) + "% " + ("free");
     }
     gchar* size = g_format_size(space.available);
-    std::string label = std::string(size) + " " + i18n::tr("free");
+    std::string label = std::string(size) + " " + ("free");
     g_free(size);
     return label;
 }
@@ -1019,7 +1019,7 @@ void drawStatus(cairo_t* cr, const Rect& bar) {
     if (g.pick.on) {
         const auto targets = pickTargets();
         const bool ready = g.pick.save || !targets.empty();
-        const char* verb = g.pick.save ? i18n::tr("Save") : g.pick.dir ? i18n::tr("Select") : i18n::tr("Open");
+        const char* verb = g.pick.save ? ("Save") : g.pick.dir ? ("Select") : ("Open");
         const Rect open{bar.x + bar.w - std::max(100.0, textWidth(verb, 14, true) + 48), bar.y, std::max(100.0, textWidth(verb, 14, true) + 48), bar.h};
         const Color ink = color(ready ? "on_primary" : "on_surface_variant");
         const bool hovered = ready && hot(open, PickOpen);
@@ -1029,7 +1029,7 @@ void drawStatus(cairo_t* cr, const Rect& bar) {
         text(cr, verb, open.x, open.y + (open.h - 19) / 2, 14, true, ink, ready ? 1 : 0.55, open.w, 1);
         double labelEnd = open.x;
         if (!inTrash()) {
-            const char* folderLabel = i18n::tr("New folder");
+            const char* folderLabel = ("New folder");
             const double width = textWidth(folderLabel, 14, true) + 32;
             const Rect create{open.x - 8 - width, bar.y, width, bar.h};
             const bool hovered = hot(create, BtnNew);
@@ -1041,7 +1041,7 @@ void drawStatus(cairo_t* cr, const Rect& bar) {
         }
         std::string label = g.pick.title;
         if (targets.size() == 1) label = fs::path(targets[0]).filename().string();
-        else if (targets.size() > 1) label = std::to_string(targets.size()) + " " + i18n::tr("selected");
+        else if (targets.size() > 1) label = std::to_string(targets.size()) + " " + ("selected");
         text(cr, label, bar.x + 8, bar.y + (bar.h - 18) / 2, 13, false, color("on_surface_variant"), 1, std::max(0.0, labelEnd - bar.x - 20));
         return;
     }
@@ -1050,8 +1050,8 @@ void drawStatus(cairo_t* cr, const Rect& bar) {
     else if (p.selectionFolders + p.selectionFiles > 0) {
         if (p.selectionFolders + p.selectionFiles == 1)
             summary = p.selectionName + " · " + p.selectionType;
-        else summary = statusCounts(p.selectionFolders, p.selectionFiles) + " " + i18n::tr("selected");
-        if (p.sizePending) summary += " · " + std::string(i18n::tr("Calculating size…"));
+        else summary = statusCounts(p.selectionFolders, p.selectionFiles) + " " + ("selected");
+        if (p.sizePending) summary += " · " + std::string(("Calculating size…"));
         else summary += " (" + std::string(p.sizePartial ? "≥ " : "") + formatSize(p.selectionBytes) + ")";
     } else if (g.hoverId == Item && g.hoverPane == g.hitPane && g.hoverArg >= 0 &&
                g.hoverArg < static_cast<int>(p.view.size())) {
@@ -1215,7 +1215,7 @@ void drawContent(cairo_t* cr, const Rect& card) {
     else if (p.view.empty()) {
         p.scroll = p.scrollMax = 0;
         const bool emptyFolder = !p.loading && p.loadError.empty() && p.search.s.empty();
-        const std::string msg = p.loading ? std::string() : !p.loadError.empty() ? p.loadError : !p.search.s.empty() ? i18n::tr("No file matches your search") : i18n::tr("This folder is empty");
+        const std::string msg = p.loading ? std::string() : !p.loadError.empty() ? p.loadError : !p.search.s.empty() ? ("No file matches your search") : ("This folder is empty");
         if (!emptyFolder) text(cr, msg, area.x, area.y + area.h / 2 - 10, 16, false, color("on_surface_variant"), 0.8, area.w, 1);
         else {  // an empty folder: a Material shape with an empty box, what it says, and two buttons to put something in it
             const bool offer = !g.pick.on && !inTrash();
@@ -1227,7 +1227,7 @@ void drawContent(cairo_t* cr, const Rect& card) {
             icon(cr, "box-minimalistic", cx - 30, top + shape / 2 - 30, 60, color("on_primary_container"));
             text(cr, msg, area.x, top + shape + 20, 17, false, color("on_surface_variant"), 0.9, area.w, 1);
             if (offer) {
-                const std::string leftLabel = i18n::tr("New file"), rightLabel = i18n::tr("New folder");
+                const std::string leftLabel = ("New file"), rightLabel = ("New folder");
                 const double lw = textWidth(leftLabel, 15, true) + 48, rw = textWidth(rightLabel, 15, true) + 48, gap = 12, by = top + shape + 20 + textH + 24;
                 const Rect left{cx - (lw + gap + rw) / 2, by, lw, btnH}, right{left.x + lw + gap, by, rw, btnH};
                 // the left one only has a line around it, the right one is filled
@@ -1403,24 +1403,24 @@ void drawDialog(cairo_t* cr, int W, int H) {
     rrect(cr, x, y, w, h, 28);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 1);  // (a click inside the dialog is not a click on the scrim)
-    std::string title, okLabel = i18n::tr("OK");
+    std::string title, okLabel = ("OK");
     switch (g.dialog) {
-        case Dlg::NewFolder: title = i18n::tr("New folder"); okLabel = i18n::tr("Create"); break;
-        case Dlg::NewFile: title = i18n::tr("New file"); okLabel = i18n::tr("Create"); break;
-        case Dlg::Rename: title = i18n::tr("Rename"); okLabel = i18n::tr("Rename"); break;
-        case Dlg::SaveAs: title = i18n::tr("Save"); okLabel = i18n::tr("Save"); break;
-        case Dlg::NewBranch: title = i18n::tr("New branch"); okLabel = i18n::tr("Create"); break;
-        default: title = i18n::tr("Delete forever?"); okLabel = i18n::tr("Delete"); break;
+        case Dlg::NewFolder: title = ("New folder"); okLabel = ("Create"); break;
+        case Dlg::NewFile: title = ("New file"); okLabel = ("Create"); break;
+        case Dlg::Rename: title = ("Rename"); okLabel = ("Rename"); break;
+        case Dlg::SaveAs: title = ("Save"); okLabel = ("Save"); break;
+        case Dlg::NewBranch: title = ("New branch"); okLabel = ("Create"); break;
+        default: title = ("Delete forever?"); okLabel = ("Delete"); break;
     }
     text(cr, title, x + 24, y + 22, 24, true, color("on_surface"));
     if (field) drawField(cr, {x + 24, y + 76, w - 48, 52}, DialogField, g.dialogField, 2, "", false, false);
-    else text(cr, i18n::tr("The selected items will be deleted for good. This cannot be undone."), x + 24, y + 70, 15, false, color("on_surface_variant"), 1, w - 48, 0, true);
+    else text(cr, ("The selected items will be deleted for good. This cannot be undone."), x + 24, y + 70, 15, false, color("on_surface_variant"), 1, w - 48, 0, true);
     const double bh = 40, by = y + h - 24 - bh;
-    const double okW = textWidth(okLabel, 15, true) + 48, cancelW = textWidth(i18n::tr("Cancel"), 15, true) + 32;
+    const double okW = textWidth(okLabel, 15, true) + 48, cancelW = textWidth(("Cancel"), 15, true) + 32;
     const Rect ok{x + w - 24 - okW, by, okW, bh}, cancel{ok.x - 8 - cancelW, by, cancelW, bh};
     const bool ch = hot(cancel, DialogCancel), oh = hot(ok, DialogOk);
     if (ch) { src(cr, color("primary"), 0.08); rrect(cr, cancel.x, cancel.y, cancel.w, cancel.h, 20); cairo_fill(cr); }
-    text(cr, i18n::tr("Cancel"), cancel.x, cancel.y + (bh - 20) / 2, 15, true, color("primary"), 1, cancel.w, 1);
+    text(cr, ("Cancel"), cancel.x, cancel.y + (bh - 20) / 2, 15, true, color("primary"), 1, cancel.w, 1);
     const bool danger = g.dialog == Dlg::ConfirmDelete;
     src(cr, danger ? color("error") : color("primary"));
     rrect(cr, ok.x, ok.y, ok.w, ok.h, 20);
@@ -1453,7 +1453,7 @@ void drawPreview(cairo_t* cr, int W, int H) {
     rrect(cr, x, y, w, h, 28);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 1);
-    const std::string openLabel = i18n::tr("Open");
+    const std::string openLabel = ("Open");
     const double openW = textWidth(openLabel, 14, true) + 40;
     text(cr, g.previewName, x + 28, y + 20, 18, true, color("on_surface"), 1, w - 56 - 52 - openW - 12);
     text(cr, g.previewMeta, x + 28, y + 48, 13, false, color("on_surface_variant"), 1, w - 56 - 52 - openW - 12);
@@ -1482,10 +1482,10 @@ void drawPreview(cairo_t* cr, int W, int H) {
         cairo_new_path(cr);
         cairo_arc(cr, area.x + area.w / 2, area.y + area.h / 2 - 12, 14, t * 5, t * 5 + 4.2);
         cairo_stroke(cr);
-        text(cr, i18n::tr("Loading…"), area.x, area.y + area.h / 2 + 14, 15, false, color("on_surface_variant"), 1, area.w, 1);
+        text(cr, ("Loading…"), area.x, area.y + area.h / 2 + 14, 15, false, color("on_surface_variant"), 1, area.w, 1);
         g.animating = true;
     } else if (g.previewFailed) {
-        text(cr, i18n::tr("No preview available"), area.x, area.y + area.h / 2 - 10, 16, false, color("on_surface_variant"), 1, area.w, 1);
+        text(cr, ("No preview available"), area.x, area.y + area.h / 2 - 10, 16, false, color("on_surface_variant"), 1, area.w, 1);
     } else if (g.previewImage) {
         const double iw = cairo_image_surface_get_width(g.previewImage), ih = cairo_image_surface_get_height(g.previewImage);
         const double sc = std::min((area.w - 24) / iw, (area.h - 24) / ih);

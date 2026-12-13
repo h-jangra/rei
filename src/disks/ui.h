@@ -1,7 +1,7 @@
 // What Disk Manager draws. Included once by disks.cpp, inside its anonymous namespace.
 #pragma once
 
-std::string T(const char* s) { return i18n::tr(s); }
+std::string T(const char* s) { return (s); }
 
 bool hot(const Rect& r, int id, int arg = 0) {
     g.hits.push_back({r, id, arg});

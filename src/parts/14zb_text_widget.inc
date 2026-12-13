@@ -78,7 +78,7 @@ void textWPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     if (app.cfg.widgetsLocked) X.typingOn = false;  // (locked: the text is only shown)
     const double w = std::max(20.0, W - 2 * kTwPad), h = std::max(10.0, H - 2 * kTwPad);
     const bool empty = X.ed.s.empty(), hint = empty && !app.cfg.widgetsLocked;
-    const std::string placeholder = i18n::tr("Click to write");
+    const std::string placeholder = ("Click to write");
     const double px = app.cfg.customTextFit ? twFitPx(app, empty ? placeholder : X.ed.s, w, h) : static_cast<double>(app.cfg.customTextSize);
     const std::string look = app.cfg.customTextFont + app.cfg.customTextFontName + "|" + std::to_string(static_cast<int>(px * 10)) + "|" + std::to_string(app.cfg.customTextBold) + std::to_string(app.cfg.customTextItalic) + "|" + app.cfg.customTextAlign + "|" + std::to_string(static_cast<int>(w));
     if (look != X.look) {

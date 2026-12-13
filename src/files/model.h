@@ -157,7 +157,7 @@ Place makePlace(const std::string& path) {
     struct Known { const char* dir; const char* label; const char* icon; };
     static const Known known[] = {{"", "Home", "home-smile"}, {"/Desktop", "Desktop", "monitor"}, {"/Documents", "Documents", "document-text"}, {"/Downloads", "Downloads", "download-minimalistic"},
                                   {"/Music", "Music", "music-note"}, {"/Pictures", "Pictures", "gallery"}, {"/Videos", "Videos", "videocamera"}};
-    for (const Known& k : known) if (path == home + k.dir) return {i18n::tr(k.label), path, k.icon, -1, folderIcon};
+    for (const Known& k : known) if (path == home + k.dir) return {(k.label), path, k.icon, -1, folderIcon};
     const std::string name = fs::path(path).filename().string();
     return {name.empty() ? path : name, path, "folder", -1, folderIcon};
 }
@@ -552,9 +552,9 @@ struct StatusProbe : std::enable_shared_from_this<StatusProbe> {
 };
 
 std::string entryType(const Entry& entry) {
-    if (entry.link) return i18n::tr("Symbolic link");
-    if (entry.dir) return i18n::tr("Folder");
-    if (!entry.regular) return i18n::tr("Special file");
+    if (entry.link) return ("Symbolic link");
+    if (entry.dir) return ("Folder");
+    if (!entry.regular) return ("Special file");
     gboolean uncertain = false;
     char* contentType = g_content_type_guess(entry.name.c_str(), nullptr, 0, &uncertain);
     char* description = !uncertain && contentType ? g_content_type_get_description(contentType) : nullptr;
@@ -564,8 +564,8 @@ std::string entryType(const Entry& entry) {
         label = entry.extension;
         for (char& c : label) c = g_ascii_toupper(c);
         label += " · ";
-        label += i18n::tr("File");
-    } else label = i18n::tr("File");
+        label += ("File");
+    } else label = ("File");
     g_free(description);
     g_free(contentType);
     return label;
@@ -1099,7 +1099,7 @@ struct Worker {
                 const bool ok = !cancel && copyText(job.dest);
                 std::lock_guard<std::mutex> lock(mutex);
                 textCopied |= ok;
-                if (!ok && !cancel) failure = i18n::tr("Could not copy to the clipboard");
+                if (!ok && !cancel) failure = ("Could not copy to the clipboard");
             } else if (job.op == Op::Command) {
                 for (const Cmd& cmd : job.cmds) {
                     if (cancel) break;

@@ -212,7 +212,7 @@ void openPath(const std::string& given) {
     std::string error;
     if (!fs::exists(path, ec)) { d->path = path; d->detect(); }
     else if (!d->load(path, error)) { say(fs::path(path).filename().string() + ": " + error); return; }
-    else if (d->readOnly) say(std::string(i18n::tr("Opened read-only: the file is not valid UTF-8")));
+    else if (d->readOnly) say(std::string(("Opened read-only: the file is not valid UTF-8")));
     // an untouched empty document that is the only one is replaced by the file
     if (g.docs.size() == 1 && g.docs[0]->path.empty() && !g.docs[0]->modified && g.docs[0]->lines.size() == 1 && g.docs[0]->lines[0].empty()) g.docs.clear();
     g.docs.push_back(std::move(d));
@@ -237,7 +237,7 @@ void closeDoc(int i) {
 void closeWindowChecked();
 
 void startFileDialog(const fs::path& start, const std::shared_ptr<t3::Doc>& target = {}, After after = After::Nothing) {
-    if (g.fileDialog) { say(i18n::tr("Close the open file dialog first")); return; }
+    if (g.fileDialog) { say(("Close the open file dialog first")); return; }
     auto dialog = std::make_shared<FileDialog>();
     dialog->saving = static_cast<bool>(target);
     dialog->document = target;
@@ -245,12 +245,10 @@ void startFileDialog(const fs::path& start, const std::shared_ptr<t3::Doc>& targ
     g.fileDialog = dialog;
 
     const bool saving = dialog->saving;
-    const char* title = saving ? i18n::tr("Save As") : i18n::tr("Open files");
-    std::error_code ec;
-    const auto executable = fs::read_symlink("/proc/self/exe", ec);
+    const char* title = saving ? ("Save As") : ("Open files");
     std::vector<std::string> native;
-    if (!ec) {
-        native = {(executable.parent_path() / "rei-files").string(), "--pick", "--title", title};
+    if (const std::string files = filesProgram(); !files.empty()) {  // the Files app is the dialog; zenity stays the fallback
+        native = {files, "--pick", "--title", title};
         if (saving) {
             native.push_back("--save");
             native.push_back(start.filename().string());
@@ -289,7 +287,7 @@ void chooseFiles() {
 void saveDocAs(int i, After after = After::Nothing) {
     if (i < 0 || i >= static_cast<int>(g.docs.size())) return;
     const auto& target = g.docs[static_cast<size_t>(i)];
-    if (target->readOnly) { say(i18n::tr("This file is read-only")); return; }
+    if (target->readOnly) { say(("This file is read-only")); return; }
     const fs::path dir = g.sideDir.empty() ? homeDir() : g.sideDir;
     const fs::path start = target->path.empty() ? dir / target->title() : fs::path(target->path);
     startFileDialog(start, target, after);
@@ -319,7 +317,7 @@ void finishFileDialog() {
     g.fileDialog.reset();
     const auto target = dialog->document.lock();
     if (status == 1 || (dialog->saving && !target)) return;
-    if (status != 0 || paths.empty()) { say(i18n::tr("Could not open the file dialog")); return; }
+    if (status != 0 || paths.empty()) { say(("Could not open the file dialog")); return; }
     if (!dialog->saving) {
         std::stringstream files(paths);
         for (std::string path; std::getline(files, path);) if (!path.empty()) openPath(path);
@@ -365,7 +363,7 @@ void dialogAnswer(int id) {
             g.dirty = true;
             return;
         }
-        if (target->path.empty()) { say(i18n::tr("Close the open file dialog first")); return; }
+        if (target->path.empty()) { say(("Close the open file dialog first")); return; }
     }
     g.dialog = Dlg::None;
     g.dialogDoc.reset();
@@ -401,7 +399,7 @@ void findNext(bool forward, bool fromStart = false) {
     if (g.find.s.empty()) return;
     t3::Pos from = fromStart ? d.selStart() : (forward ? d.selEnd() : d.selStart());
     t3::Pos found;
-    if (!d.find(g.find.s, g.matchCase, from, forward, found)) { say(i18n::tr("No matches")); return; }
+    if (!d.find(g.find.s, g.matchCase, from, forward, found)) { say(("No matches")); return; }
     d.anchor = found;
     d.cur = {found.line, found.col + static_cast<int>(g.find.s.size())};
     d.wantVis = -1;
@@ -424,7 +422,7 @@ void replaceEverything() {
     t3::Doc& d = doc();
     if (d.readOnly || g.find.s.empty()) return;
     const int n = d.replaceAll(g.find.s, g.replace.s, g.matchCase);
-    say(std::string(i18n::tr("Replaced")) + ": " + std::to_string(n));
+    say(std::string(("Replaced")) + ": " + std::to_string(n));
     ensureCursorVisible();
 }
 
@@ -612,7 +610,7 @@ bool handleKey(uint32_t key) {
     bool consumed;
     const std::string t = keyText(key, sym, consumed);
     if (t.empty()) return consumed;
-    if (d.readOnly) { say(i18n::tr("This file is read-only")); return false; }
+    if (d.readOnly) { say(("This file is read-only")); return false; }
     d.insertText(t, 1);
     ensureCursorVisible();
     return true;
@@ -952,15 +950,12 @@ volatile sig_atomic_t g_term = 0;
 void onTermSignal(int) { g_term = 1; }
 
 int run(int argc, char** argv) {
-    std::string lang;
     const std::string cfg = readFile(configPath());
-    jsonValue(cfg, "language", lang);
     std::string mat, style, scale;
     matsym::assetsDir() = assetsDir();
     matsym::enabled() = jsonValue(cfg, "materialIcons", mat) && mat == "1";
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
     if (jsonValue(cfg, "iconStyle", style)) g_iconStyle = (style == "filled-color" || style == "bold") ? "filled-color" : "line-duotone";
-    i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();
     loadSettings();

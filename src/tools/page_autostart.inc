@@ -3,7 +3,7 @@
 // command; each change is saved at once.
 // Included by src/tools.cpp (inside its anonymous namespace), after autostart_store.inc.
 
-std::string asT(const char* s) { return std::string(i18n::tr(s)); }
+std::string asT(const char* s) { return std::string((s)); }
 
 struct AutostartPage final : ToolPage {
     enum Id { None, Add, RemoveAll, SaveOpen, Row, RowToggle, RowUp, RowDown, RowEdit, RowDel,

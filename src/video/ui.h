@@ -64,7 +64,7 @@ void drawIdle(cairo_t* cr, int W, int H) {
     src(cr, color("primary_container"));
     cairo_fill(cr);
     icon(cr, g.loaded ? "music-notes" : "play-stream", cx - 32, top + size / 2 - 32, 64, color("on_primary_container"));
-    const std::string msg = g.loaded ? titleOfFile() : i18n::tr("Open a video to play it here");
+    const std::string msg = g.loaded ? titleOfFile() : ("Open a video to play it here");
     text(cr, msg, 24, top + size + 22, 18, false, color("on_surface_variant"), 1, W - 48, 1);
 }
 

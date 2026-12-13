@@ -154,16 +154,6 @@ hl.window_rule({
     decorate    = false,
 })
 
--- scrcpy (the phone mirror that Tools > Phone starts): the window is always floating and centred, so it keeps the shape of the phone's screen
--- instead of being tiled.
-hl.window_rule({
-    name  = "rei-scrcpy",
-    match = { class = "^scrcpy$" },
-
-    float  = true,
-    center = true,
-})
-
 -- Window rules made in Settings > Hyprland > Rules: a table (~/.config/hypr/windowrules.tsv). See hyprland/rules.lua.
 do
     local ok, err = pcall(dofile, os.getenv("HOME") .. "/.config/rei/hyprland/rules.lua")

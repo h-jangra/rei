@@ -120,7 +120,7 @@ void applyLoaded() {
     for (Loaded& l : done) {
         g.loading = false;
         if (!l.doc) {
-            if (l.encrypted) { g.pendingPath = l.path; openField(Overlay::Password); if (g.passwordTried) g.error = i18n::tr("That password does not open it"); g.passwordTried = false; }
+            if (l.encrypted) { g.pendingPath = l.path; openField(Overlay::Password); if (g.passwordTried) g.error = ("That password does not open it"); g.passwordTried = false; }
             else say(fs::path(l.path).filename().string() + ": " + l.error);
             continue;
         }
@@ -178,7 +178,7 @@ void openPath(const std::string& given, const std::string& password = "") {
     char real[4096];
     const std::string path = realpath(given.c_str(), real) ? std::string(real) : given;
     struct stat st{};
-    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) { say(fs::path(given).filename().string() + ": " + i18n::tr("This file is not a document that can be shown")); return; }
+    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) { say(fs::path(given).filename().string() + ": " + ("This file is not a document that can be shown")); return; }
     g.passwordTried = !password.empty();
     startLoad(path, password);
 }
@@ -188,7 +188,8 @@ void startDialogThread(std::vector<std::string> argv) {
         bool ok = false;
         std::string out = runCapture(argv, 0, ok);
         while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
-        if (ok && !out.empty()) {
+        // The output is the truth, not the exit code: the code can be lost to another reaper of the child.
+        if (!out.empty()) {
             std::lock_guard<std::mutex> lock(g.chosenMutex);
             g.chosenOpen.push_back(out);
         }
@@ -196,7 +197,9 @@ void startDialogThread(std::vector<std::string> argv) {
     }).detach();
 }
 void chooseFile() {
-    startDialogThread({"zenity", "--file-selection", std::string("--file-filter=") + i18n::tr("Documents") + " | *.pdf *.PDF", "--title=Viewer"});
+    const std::string files = filesProgram();
+    if (files.empty()) { say(("The Files app is not installed")); return; }
+    startDialogThread({files, "--pick", "--filter", "*.pdf;*.PDF", "--title", "Viewer"});
 }
 
 // ---- the view ----------------------------------------------------------------------------------------------------------------------------
@@ -392,7 +395,7 @@ void submitOverlay() {
     if (g.overlay == Overlay::Goto) {
         const int n = std::atoi(g.field.s.c_str());
         if (n >= 1 && n <= static_cast<int>(g.sizes.size())) { closeOverlay(); goPage(n - 1); }
-        else g.error = std::string(i18n::tr("The pages go from 1 to")) + " " + std::to_string(g.sizes.size());
+        else g.error = std::string(("The pages go from 1 to")) + " " + std::to_string(g.sizes.size());
     } else if (g.overlay == Overlay::Password) {
         const std::string pass = g.field.s, path = g.pendingPath;
         if (pass.empty()) return;
@@ -405,7 +408,7 @@ void submitOverlay() {
 void copySelection() {
     const std::string t = selectionText();
     if (t.empty()) return;
-    say(runWrite({"wl-copy"}, t) ? i18n::tr("Copied") : i18n::tr("It could not be copied (is wl-clipboard installed?)"));
+    say(runWrite({"wl-copy"}, t) ? ("Copied") : ("It could not be copied (is wl-clipboard installed?)"));
 }
 void clearSelection() { g.haveSelection = g.selecting = false; g.selRects.clear(); g.dirty = true; }
 
@@ -538,7 +541,7 @@ void followLink(const LinkArea& l) {
     if (l.page >= 0) { goPage(l.page); return; }
     const std::string& u = l.uri;
     const bool safe = u.rfind("http://", 0) == 0 || u.rfind("https://", 0) == 0 || u.rfind("mailto:", 0) == 0 || u.rfind("ftp://", 0) == 0;
-    if (!safe) { say(i18n::tr("This link is not opened from here")); return; }
+    if (!safe) { say(("This link is not opened from here")); return; }
     std::thread([u] { bool ok = false; runCapture({"xdg-open", u}, 4000, ok); }).detach();
 }
 void onRelease(uint32_t button) {
@@ -927,15 +930,12 @@ volatile sig_atomic_t g_term = 0;
 void onTermSignal(int) { g_term = 1; }
 
 int run(int argc, char** argv) {
-    std::string lang;
     const std::string cfg = readFile(configPath());
-    jsonValue(cfg, "language", lang);
     std::string mat, style, scale;
     matsym::assetsDir() = assetsDir();
     matsym::enabled() = jsonValue(cfg, "materialIcons", mat) && mat == "1";
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
     if (jsonValue(cfg, "iconStyle", style)) g_iconStyle = (style == "filled-color" || style == "bold") ? "filled-color" : "line-duotone";
-    i18n::load(lang, assetsDir(), dataDir() + "/i18n");
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();
     loadSettings();

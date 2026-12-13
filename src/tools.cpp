@@ -5,9 +5,9 @@
 #include "freeform.h"
 #include "tools_tabs.h"
 #include "elastic.h"
-#include "i18n.h"
 #include "jsonmini.h"
 #include "oled.h"
+#include "phone_share.h"
 #include "units.h"
 #include <arpa/inet.h>
 #include <dirent.h>
@@ -86,6 +86,22 @@ std::string envDir(const char* var, const std::string& fallback) { const char* x
 std::string stateDir() { return envDir("XDG_STATE_HOME", homeDir() + "/.local/state") + "/rei"; }
 std::string configDir() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/rei"; }
 std::string runtimeDir() { return envDir("XDG_RUNTIME_DIR", "/tmp"); }
+// The Files app is the file dialog of the shell (`rei-files --pick`): it sits beside this program, in the build folder or the install prefix.
+std::string filesProgram() {
+    char exe[4096];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n > 0) {
+        exe[n] = 0;
+        std::string path = exe;
+        path = path.substr(0, path.rfind('/') + 1) + "rei-files";
+        if (access(path.c_str(), X_OK) == 0) return path;
+    }
+    const char* p = std::getenv("PATH");
+    std::stringstream ss(p ? p : "/usr/bin");
+    for (std::string dir; std::getline(ss, dir, ':');)
+        if (!dir.empty() && access((dir + "/rei-files").c_str(), X_OK) == 0) return dir + "/rei-files";
+    return "";
+}
 std::string colorsPath() { return stateDir() + "/generated/colors.json"; }
 std::string projectDir() {
     char exe[4096];
@@ -336,13 +352,11 @@ void loadConfig() {
     std::string order;
     jsonValue(t, "toolsTabOrder", order);
     g.toolsTabOrder = tools_tabs::parseOrder(order);
-    std::string style, lang;
+    std::string style;
     g.iconStyle = (jsonValue(t, "iconStyle", style) && style == "filled-color") ? "filled-color" : "line-duotone";
     std::string mat;
     matsym::assetsDir() = assetsDir();
     matsym::enabled() = jsonValue(t, "materialIcons", mat) && mat == "1";
-    jsonValue(t, "language", lang);
-    i18n::load(lang, assetsDir(), configDir() + "/i18n");
     loadColors();
 }
 
@@ -566,7 +580,7 @@ bool sampleReady(const std::future<T>& sample) {
 }
 
 void drawSampleLoading(cairo_t* cr, Rect r) {
-    const std::string label = i18n::tr("Loading…");
+    const std::string label = ("Loading…");
     double w = 0, h = 0;
     measure(label, 16, false, 0, w, h);
     text(cr, label, (r.w - w) / 2, (r.h - h) / 2, 16, false, g.color("outline"));

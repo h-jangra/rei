@@ -67,7 +67,7 @@ int confirmBodyLines(const std::string& body) {
 }
 
 std::string confirmBody(const ConfirmState& S) {
-    return std::string(i18n::tr("Thumbnails, lyrics, clipboard images and other temporary files will be deleted. The shell rebuilds them when needed.")) + "\n" + std::string(i18n::tr("It will free")) + " " + confirmSizeText(S.bytes) + ".";
+    return std::string(("Thumbnails, lyrics, clipboard images and other temporary files will be deleted. The shell rebuilds them when needed.")) + "\n" + std::string(("It will free")) + " " + confirmSizeText(S.bytes) + ".";
 }
 
 void confirmBufferRelease(void*, wl_buffer* b) { wl_buffer_destroy(b); }
@@ -97,7 +97,7 @@ void drawConfirmCard(App& app) {
     setSource(cr, app.color("error_container"));
     cairo_fill(cr);
     drawIcon(cr, "trash-bin-minimalistic", cx - 15, kCfPad + kCfIcon / 2 - 15, 30, app.color("on_error_container"));
-    clkText(cr, L, i18n::tr("Clear cache?"), 22, false, kCfPad, kCfPad + kCfIcon + 16 + 13, app.color("on_surface"), 1, kCfBodyW, 1);
+    clkText(cr, L, ("Clear cache?"), 22, false, kCfPad, kCfPad + kCfIcon + 16 + 13, app.color("on_surface"), 1, kCfBodyW, 1);
     PangoLayout* B = confirmBodyLayout(cr, body);
     pango_layout_set_alignment(B, PANGO_ALIGN_LEFT);
     setSource(cr, app.color("on_surface_variant"));
@@ -114,8 +114,8 @@ void drawConfirmCard(App& app) {
         const int tw = clkTextWidth(L, label, 14, true);
         clkText(cr, L, label, 14, true, r.x + (r.w - tw) / 2.0, r.y + r.h / 2.0, ink, 1);
     };
-    button(G.cancel, i18n::tr("Cancel"), S.hover == 0, false);
-    button(G.ok, i18n::tr("Clear"), S.hover == 1, true);
+    button(G.cancel, ("Cancel"), S.hover == 0, false);
+    button(G.ok, ("Clear"), S.hover == 1, true);
     g_object_unref(L);
     cairo_destroy(cr);
     wl_buffer* buffer = hidpi::buffer(hf, app.shm);
@@ -172,7 +172,7 @@ void clearShellCache() {
     for (const std::string& d : cacheDirsToClear()) std::filesystem::remove_all(root + "/" + d, ec);
     for (const std::string& f : cacheFilesToClear()) std::filesystem::remove(root + "/" + f, ec);
     const std::string freed = confirmSizeText(before);
-    runDetached({"notify-send", "-a", "rei", "-i", "edit-clear-all", i18n::tr("Cache cleared"), (std::string(i18n::tr("Freed")) + " " + freed).c_str()});
+    runDetached({"notify-send", "-a", "rei", "-i", "edit-clear-all", ("Cache cleared"), (std::string(("Freed")) + " " + freed).c_str()});
 }
 
 int confirmHit(App& app, double x, double y) {

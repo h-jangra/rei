@@ -36,7 +36,6 @@
 
 #include "../elastic.h"
 #include "../hidpi.h"
-#include "../i18n.h"
 #include "../shellfont.h"
 #include "engine.h"
 #include "mpris.h"
@@ -46,6 +45,8 @@
 
 namespace {
 using Clock = std::chrono::steady_clock;
+#include <sys/wait.h>
+#include "../gui/proc.h"
 
 #include "../gui/draw.h"
 #include "shapemenu.h"
@@ -392,7 +393,7 @@ void saveQueueAsPlaylist() {
     if (name.empty() || g.queue.empty()) return;
     std::vector<std::string> paths;
     for (const Track& t : g.queue) paths.push_back(t.path);
-    g.plNote = writeM3u(playlistsDir() + "/" + name + ".m3u", paths) ? std::string(i18n::tr("Saved")) + ": " + name : i18n::tr("The playlist could not be saved");
+    g.plNote = writeM3u(playlistsDir() + "/" + name + ".m3u", paths) ? std::string(("Saved")) + ": " + name : ("The playlist could not be saved");
     g.plName = {};
     g.focus = 0;
     refreshPlaylists();
@@ -513,7 +514,7 @@ void addDownload() {
     g.dirty = true;
     if (url.empty()) return;
     checkDownloader();
-    if (!download::validUrl(url)) { g.dlNote = i18n::tr("That is not a link."); return; }
+    if (!download::validUrl(url)) { g.dlNote = ("That is not a link."); return; }
     if (g.dlMissing) return;
     g_downloads.add(url, downloadDir(), g.saved.downloadFormat, g.saved.downloadQuality);
     g.dlUrl = {};
@@ -579,7 +580,7 @@ void openSongMenu(const std::string& path) {
     if (g.playlistsDirty) refreshPlaylists();
     g.songMenuPath = path;
     g.songMenuItems.clear();
-    g.songMenuItems.push_back({i18n::tr("Favorites"), favoritesPath(), listHolds(favoritesPath(), path)});
+    g.songMenuItems.push_back({("Favorites"), favoritesPath(), listHolds(favoritesPath(), path)});
     for (const PlaylistInfo& pl : g.playlists) g.songMenuItems.push_back({pl.name, pl.path, listHolds(pl.path, path)});
     g.songMenu = true;
     g.songMenuScroll = 0;
@@ -602,14 +603,11 @@ bool g_chosenForDownloads = false;  // that folder is where the downloads go, no
 std::mutex g_chosenMutex;
 int g_wakeFd = -1;         // written by that thread to wake the loop
 void chooseFolder(bool forDownloads = false) {
-    std::thread([forDownloads] {
-        std::string out;
-        if (FILE* f = popen("zenity --file-selection --directory --title='Player' 2>/dev/null", "r")) {
-            char buf[4096];
-            size_t n;
-            while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
-            pclose(f);
-        }
+    const std::string files = filesProgram();
+    if (files.empty()) return;  // no dialog to open: the Files app is not installed
+    std::thread([forDownloads, files] {
+        bool ok = false;
+        std::string out = runCapture({files, "--pick", "--dir", "--title", "Player"}, 0, ok);
         while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
         if (out.empty()) return;
         {

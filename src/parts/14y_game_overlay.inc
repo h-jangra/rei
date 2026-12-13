@@ -201,8 +201,8 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
         drawIcon(cr, kGameIcons[w], hx + (kGameBadge - 24) / 2, hy + (kGameBadge - 24) / 2, 24, app.color("on_primary_container"));
         const char* sub = w == GwResources ? "Live" : w == GwVolume ? (G.mixTab == 1 ? "Input" : app.muted ? "Muted" : "Output") : w == GwNotes ? (g_gn.dirty ? "Saving..." : "Saved") : w == GwFps ? "Live" : (app.recording ? "Recording" : "Ready");
         const double tx = hx + kGameBadge + 14, tw = r.w - (w == GwNotes || w == GwFps ? 180 : 120);
-        clkText(cr, L, i18n::tr(kGameNames[w]), 16, true, tx, hy + 14, ink, 1, tw);
-        clkText(cr, L, i18n::tr(sub), 12.5, false, tx, hy + 33, app.recording && w == GwRecorder ? app.color("error") : dim, 1, tw);
+        clkText(cr, L, (kGameNames[w]), 16, true, tx, hy + 14, ink, 1, tw);
+        clkText(cr, L, (sub), 12.5, false, tx, hy + 33, app.recording && w == GwRecorder ? app.color("error") : dim, 1, tw);
         const Rect x{r.x + r.w - 16 - 40, hy + 2, 40, 40};
         hits.push_back({x, GhClose, w});
         cairo_arc(cr, x.x + 20, x.y + 20, 20, 0, 2 * M_PI);
@@ -246,7 +246,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
             cairo_fill(cr);
             drawIcon(cr, row.icon, bx + 12 + 8, y + 12 + 8, 24, app.color("on_secondary_container"));
             const double lx = bx + 12 + 40 + 12;
-            clkText(cr, L, i18n::tr(row.name), 12.5, false, lx, y + 12 + 10, dim, 1, bw - 120);
+            clkText(cr, L, (row.name), 12.5, false, lx, y + 12 + 10, dim, 1, bw - 120);
             clkText(cr, L, row.txt, 17, true, lx, y + 12 + 30, ink, 1, bw - 80);
             gameBar(app, cr, bx + 14, y + kGameTile - 12 - 8, bw - 28, 8, row.v);
             y += kGameTile + kGameTileGap;
@@ -256,7 +256,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
         setSource(cr, app.color("tertiary_container"));
         cairo_fill(cr);
         drawIcon(cr, "thermometer", bx + 12 + 5, y + kGameTempH / 2 - 9, 18, app.color("on_tertiary_container"));
-        clkText(cr, L, i18n::tr("Temperature"), 13, false, bx + 12 + 28 + 12, y + kGameTempH / 2.0, dim, 1, bw * 0.5);
+        clkText(cr, L, ("Temperature"), 13, false, bx + 12 + 28 + 12, y + kGameTempH / 2.0, dim, 1, bw * 0.5);
         char b[32];
         std::snprintf(b, sizeof b, R.tempC >= 0 ? "%.0f °C" : "—", R.tempC);
         const int tw = clkTextWidth(L, b, 17, true);
@@ -281,7 +281,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
                     cairo_fill(cr);
                 }
                 const Color fg = app.color(on ? "on_secondary_container" : "on_surface_variant");
-                const std::string label = i18n::tr(t == 0 ? "Output" : "Input");
+                const std::string label = (t == 0 ? "Output" : "Input");
                 const int lw = clkTextWidth(L, label, 14, true);
                 const double x0 = b.x + (b.w - 24 - lw) / 2;
                 drawIcon(cr, t == 0 ? "volume-loud" : "microphone", x0, b.y + (b.h - 18) / 2, 18, fg);
@@ -311,7 +311,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
         y += kMixTile + kMixGap;
         {  // the device in use, and the others to switch to
             std::vector<int> devs = gameMixDevices(app);
-            std::string title = i18n::tr(A.loaded ? "No device" : "Loading…");
+            std::string title = (A.loaded ? "No device" : "Loading…");
             for (int i : devs) if (A.devs[static_cast<size_t>(i)].isDefault) title = A.devs[static_cast<size_t>(i)].title;
             if (devs.size() > kMixMaxDevices) devs.resize(kMixMaxDevices);  // (a card with a dozen outputs would not fit the screen)
             const double h = kMixDevH + (G.mixDevOpen ? static_cast<double>(devs.size()) * kMixDevRow + 6 : 0);
@@ -347,7 +347,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
             const size_t shown = gameMixAppsShown(app);
             if (shown == 0) {
                 tile(kMixNoteH);
-                const std::string note = i18n::tr(A.loaded ? "No apps playing sound" : "Loading…");
+                const std::string note = (A.loaded ? "No apps playing sound" : "Loading…");
                 clkText(cr, L, note, 13.5, false, bx + 18, y + kMixNoteH / 2.0, dim, 1, bw - 36);
                 y += kMixNoteH;
             }
@@ -379,7 +379,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
                 gameSlider(app, cr, sx, cy, sw, volFrac(app, a.vol), volLoud(a.vol) && !a.muted, a.muted, 10);
                 y += kMixAppH + (i + 1 < shown ? kMixAppGap : 0);
             }
-            if (A.apps.size() > shown) clkText(cr, L, "+" + std::to_string(A.apps.size() - shown) + " " + i18n::tr("more"), 12.5, false, bx + 14, y + kMixAppGap + kMixMoreH / 2.0, dim, 1);
+            if (A.apps.size() > shown) clkText(cr, L, "+" + std::to_string(A.apps.size() - shown) + " " + ("more"), 12.5, false, bx + 14, y + kMixAppGap + kMixMoreH / 2.0, dim, 1);
         }
     } else {
         const bool rec = app.recording;
@@ -395,8 +395,8 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
             drawIcon(cr, icon, x0, p.y + (p.h - 22) / 2, 22, fg);
             clkText(cr, L, label, 16, true, x0 + 30, p.y + p.h / 2.0, fg, 1);
         };
-        button({bx, y, bw, 56}, rec ? "stop-circle" : "videocamera-record", i18n::tr(rec ? "Stop recording" : "Record the screen"), rec ? "error" : "primary", rec ? "on_error" : "on_primary", GhRecord);
-        button({bx, y + 56 + kGameTileGap, bw, 56}, "crop", i18n::tr("Screenshot"), "secondary_container", "on_secondary_container", GhShot);
+        button({bx, y, bw, 56}, rec ? "stop-circle" : "videocamera-record", (rec ? "Stop recording" : "Record the screen"), rec ? "error" : "primary", rec ? "on_error" : "on_primary", GhRecord);
+        button({bx, y + 56 + kGameTileGap, bw, 56}, "crop", ("Screenshot"), "secondary_container", "on_secondary_container", GhShot);
     }
 }
 

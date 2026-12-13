@@ -43,8 +43,8 @@ const wl_buffer_listener kIconBufferListener = {onIconBufferRelease};
 void drawDragIcon() {
     if (!g.dragIcon) return;
     const std::string first = fs::path(g.dragPaths.empty() ? "" : g.dragPaths.front()).filename().string();
-    std::string label = g.dragPaths.size() == 1 ? first : std::to_string(g.dragPaths.size()) + " " + i18n::tr("items");
-    label += "  ·  " + std::string(g.dragAction == kDndCopy ? i18n::tr("Copy") : i18n::tr("Move"));
+    std::string label = g.dragPaths.size() == 1 ? first : std::to_string(g.dragPaths.size()) + " " + ("items");
+    label += "  ·  " + std::string(g.dragAction == kDndCopy ? ("Copy") : ("Move"));
     const int margin = 14, pillW = static_cast<int>(std::clamp(textWidth(label, 14, true) + 36, 120.0, 380.0)), pillH = 38;
     hidpi::Frame f;
     if (!hidpi::begin(f, pillW + margin, pillH + margin, 1.0, "rei-files-drag")) return;
@@ -177,7 +177,7 @@ void performDrop(const std::vector<std::string>& given, const std::string& dest,
         if (p == dest || destSlash.rfind(p + "/", 0) == 0) continue;                                // a folder into itself
         if (std::find(paths.begin(), paths.end(), p) == paths.end()) paths.push_back(p);
     }
-    if (paths.empty() || !dndDestOk(dest)) { say(i18n::tr("Nothing to drop here")); return; }
+    if (paths.empty() || !dndDestOk(dest)) { say(("Nothing to drop here")); return; }
     if (action == kDndMove) {
         struct stat from{}, to{};
         if (stat(paths.front().c_str(), &from) == 0 && stat(dest.c_str(), &to) == 0 && from.st_dev != to.st_dev) action = kDndCopy;  // another drive: copy, do not take it away
