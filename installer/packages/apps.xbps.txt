@@ -5,3 +5,4 @@ foot           | terminal, with the config of this package (the MangoWC template
 eza            | ls with colours and icons
 btop           | resource monitor
 easyeffects    | audio effects
+cava           | audio visualizer for the media panel

@@ -628,7 +628,7 @@ void startTransaction(std::string title, std::vector<std::vector<std::string>> c
     if (!key.empty()) g.busyKeys.insert(key);
     g.jobRunning = true;
     g.transactionOpen = true;
-    g.transactionDetails = false;
+    g.transactionLogMode = 0;
     g.transactionScroll = 0;
     g.transactionLog.clear();
     g.transactionPartial.clear();
@@ -651,7 +651,7 @@ void startTransaction(std::string title, std::vector<std::vector<std::string>> c
             g.jobRunning = false;
             g.transactionOk = ok;
             g.txn.finish(ok);
-            g.transactionDetails = g.transactionDetails || !ok;
+            if (!ok) g.transactionLogMode = 1;
             g.dirty = true;
             loadAll();
         });
@@ -849,7 +849,7 @@ void onClick(uint32_t button) {
     setHoverImpl();  // (what is under the pointer now, not what was there at the last motion: a click can come right after the window gets the pointer)
     const int id = g.hoverId, arg = g.hoverArg;
     if (g.transactionOpen) {
-        if (id == TransactionDetails) g.transactionDetails = !g.transactionDetails;
+        if (id == TransactionDetails) g.transactionLogMode = g.transactionLogShown ? -1 : 1;
         else if (id == TransactionClose && !g.jobRunning) g.transactionOpen = false;
         else if (id == TransactionYes) sendTransactionReply("y");
         else if (id == TransactionNo) sendTransactionReply("n");
@@ -952,7 +952,7 @@ void onClick(uint32_t button) {
 }
 void onWheel(double v) {
     if (g.transactionOpen) {
-        if (g.transactionDetails) {
+        if (g.transactionLogShown) {
             const int bound = std::max(0, static_cast<int>(g.transactionLog.size()) - g.txnLogRows);
             g.transactionScroll = std::clamp(g.transactionScroll + (v > 0 ? -3 : 3), 0, bound);
             g.dirty = true;
@@ -1173,6 +1173,7 @@ volatile sig_atomic_t g_term = 0;
 void onTermSignal(int) { g_term = 1; }
 
 int run() {
+    std::signal(SIGCHLD, SIG_DFL);  // started by the shell it inherits SIGCHLD ignored, which breaks waitpid here and in the package managers (their scripts)
     const std::string cfg = readFile(configPath());
     std::string mat, style, scale;
     matsym::assetsDir() = assetsDir();

@@ -61,11 +61,13 @@ blur_params_radius = 0
 shadows = 1
 layer_shadows = 1
 exec_once = [
+  "dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE",
+  "rei run",
   "sh -c 'pgrep -x pipewire >/dev/null || pipewire &'",
   "sh -c 'pgrep -x wireplumber >/dev/null || wireplumber &'",
   "sh -c 'pgrep -x pipewire-pulse >/dev/null || pipewire-pulse &'",
-  "wl-paste --watch cliphist store",
-  # "/usr/libexec/polkit-gnome-authentication-agent-1 || /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 || lxpolkit"
+  "sh -c 'wl-paste --watch cliphist store'",
+  "sh -c 'sleep 2; bluetoothctl power on'"
 ]
 
 [env]

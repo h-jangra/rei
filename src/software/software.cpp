@@ -178,7 +178,9 @@ struct App {
     bool helpOpen = false;
 
     // Jobs.
-    bool transactionOpen = false, transactionDetails = false, transactionOk = false;
+    bool transactionOpen = false, transactionOk = false;
+    int transactionLogMode = 0;        // the log: 0 follows the output, 1 shown, -1 hidden
+    bool transactionLogShown = false;  // what the last frame drew (a click toggles it)
     std::deque<std::string> transactionLog;
     sw::TxnState txn;                // what the transaction says it is doing (steps, packages, counters)
     Clock::time_point txnStart = Clock::now();

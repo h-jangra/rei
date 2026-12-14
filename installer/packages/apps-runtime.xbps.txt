@@ -2,13 +2,13 @@
 # Files archive helpers
 files|zip
 files|unzip
-files|p7zip
+files|7zip
 files|libarchive
 files|unrar
 # Player downloader
 player|yt-dlp
 # Video wallpaper / lock video / thumbnails
 videos|mpv
-videos|ffmpeg
+videos|ffmpeg6
 # Disk Manager privileged helper uses pkexec (polkit agent is core)
 disks|udisks2

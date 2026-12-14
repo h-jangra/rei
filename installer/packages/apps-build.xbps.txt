@@ -1,6 +1,6 @@
 # Build deps for optional apps (install only for apps you selected).
 # player
-player|ffmpeg-devel
+player|ffmpeg6-devel
 player|taglib-devel
 player|pipewire-devel
 # viewer

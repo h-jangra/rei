@@ -6,6 +6,8 @@
   your home folder by the installer. `tools/sync-installer-templates.sh` refreshes the TOML template from
   `~/.config/mango/config.toml` of the machine that makes the package.
 - The tags are the workspaces, `SUPER` is the main key, the terminal is `foot`.
+- `rei.conf` also starts the user audio session (`scripts/session-audio.sh`: PipeWire, then WirePlumber, then
+  the PulseAudio compatibility socket) before the shell, so `wpctl` and `pactl` work at login.
 - The shell talks to MangoWC through `mmsg` (tags, windows, focus, keyboard layout); Hyprland-only features
   (overview, cursor zoom, key-bind list) stay off. See [Connect MangoWC](../docs/install.md#install).
 - **Settings → Mango** edits the running config directly (gaps, master, borders from the palette, shadows, blur,

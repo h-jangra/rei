@@ -1,7 +1,9 @@
-# Core packages for the Void Linux minimal shell build + runtime (xbps).
-# Optional app build deps are in apps-build.xbps.txt (installed only when those apps are selected).
+# Core packages for the VOID Linux desktop (xbps): the shell's build and runtime,
+# MangoWC, Wayland, audio, networking, portals and the small tools its features call.
+# The MangoWC compositor packages are in compositors/mango.xbps.txt.
+# Optional app build deps are in apps-build.xbps.txt, app runtime helpers in apps-runtime.xbps.txt.
 
-# --- build (core: rei, rei-settings, rei-tools, rei-lock, rei-greet)
+# --- build: rei, rei-settings, rei-tools, rei-lock, rei-greet and the app windows
 meson
 ninja
 gcc
@@ -17,33 +19,59 @@ pam-devel
 elogind-devel
 fontconfig-devel
 libglvnd-devel
+libglib-devel
+eudev-libudev-devel
 
-# --- session/runtime (core)
-xdg-desktop-portal-gtk
-xdg-utils
-xdg-user-dirs
+# --- session and authentication
 dbus
+elogind
+polkit
 greetd
 gnome-keyring
 libsecret
+
+# --- Wayland desktop and terminals
+foot
+xdg-desktop-portal
+xdg-desktop-portal-gtk
+xdg-desktop-portal-wlr
+xdg-utils
+xdg-user-dirs
+mesa-dri
+
+# --- fonts
+font-hack-ttf
+noto-fonts-ttf
+noto-fonts-emoji
+dejavu-fonts-ttf
 
 # --- colours/themes (core look)
 matugen
 python3
 python3-Pillow
 
-# --- screenshots, clipboard, notifications (core shell features)
+# --- screenshots, recording, clipboard, notifications (core shell features)
 grim
 slurp
+wf-recorder
+satty
 wl-clipboard
 cliphist
+qrencode
+tesseract-ocr
+tesseract-ocr-eng
 jq
 libnotify
 
-# --- audio/media controls (core bar/media integration)
+# --- audio: PipeWire user session + PulseAudio compatibility + ALSA routing
 pipewire
 wireplumber
+alsa-pipewire
+libspa-bluetooth
+rtkit
 pulseaudio-utils
+pavucontrol
+alsa-utils
 playerctl
 
 # --- network/bluetooth/power/brightness (core modules)
@@ -52,6 +80,15 @@ bluez
 upower
 power-profiles-daemon
 brightnessctl
+
+# --- file handling, thumbnails, disks
+ImageMagick
+ffmpeg6
+fd
+zenity
+udisks2
+shared-mime-info
+desktop-file-utils
 
 # --- small tools used by core scripts
 curl

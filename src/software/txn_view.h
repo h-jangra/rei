@@ -113,7 +113,8 @@ void drawTransaction(cairo_t* cr, int W, int H) {
     const auto prompt = g.jobRunning ? sw::packagePrompt(g.transactionPartial) : sw::Prompt::None;
     const bool known = !g.txn.packages.empty() || g.txn.phase > 0;
     const bool asking = prompt != sw::Prompt::None;
-    const bool log = g.transactionDetails || asking || !known;
+    const bool log = asking || (g.transactionLogMode != 0 ? g.transactionLogMode > 0 : !known);
+    g.transactionLogShown = log;
     const Rect r = dialogBox(cr, W, H, known ? 860 : 760, known ? 640 : 520);
     const double x = r.x + kPadX, width = r.w - 2 * kPadX;
     double y = r.y + 26;
@@ -195,5 +196,5 @@ void drawTransaction(cairo_t* cr, int W, int H) {
         const std::string reply = g.transactionInput.empty() ? ("Type a selection, or press Enter for the default") : g.transactionInput;
         text(cr, reply, x, buttonY + 10, 14, false, color("on_surface"), 1, right - x);
     }
-    if (!asking) button(g.transactionDetails ? ("Hide details") : ("Show details"), TransactionDetails, 1);
+    if (!asking) button(log ? ("Hide details") : ("Show details"), TransactionDetails, 1);
 }
