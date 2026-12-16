@@ -107,7 +107,6 @@ void savePage();
 double searchFlash(int pi, int ri);  // (Search, below)
 void commitText();
 void ruleSend(const std::string& key, const std::string& value);
-void loadRules();
 std::string colorsPath() { return stateDir() + "/generated/colors.json"; }
 std::string runtimeDir() { const char* d = std::getenv("XDG_RUNTIME_DIR"); return d ? d : "/tmp"; }
 
@@ -196,9 +195,6 @@ void sections(Page& pg, const SectionStarts& starts) {
 
 std::string compositorName() {
     auto has = [](const char* v) { const char* e = std::getenv(v); return e && *e; };
-    if (has("HYPRLAND_INSTANCE_SIGNATURE")) return "Hyprland";
-    if (has("NIRI_SOCKET")) return "Niri";
-    if (has("SWAYSOCK")) return "Sway";
     if (has("MANGO_INSTANCE_SIGNATURE")) return "MangoWC";
     if (has("WAYFIRE_SOCKET")) return "Wayfire";
     if (has("RIVER_SOCKET") || has("RIVERWM")) return "River";
@@ -211,150 +207,9 @@ std::string compositorName() {
     return "Compositor";
 }
 
-// ------------------------------------------------------------------------------------------------ Hyprland page
-// Its rows are keyed "hypr:<hyprland option>". They are not in config.json: the value is read from Hyprland itself
-// (scripts/hyprconf.py --dump) and saved by the same script into the file rei uses, hypr/hyprland/shellOverrides/main.lua.
 pid_t spawn(const std::vector<std::string>& args);
 std::string scriptPath(const char* name);
-bool isHyprKey(const std::string& k) { return k.compare(0, 5, "hypr:") == 0; }
-const std::map<std::string, int>& hyprFactors() {
-    static const std::map<std::string, int> f = {
-        {"input:sensitivity", 10}, {"input:touchpad:scroll_factor", 10}, {"decoration:active_opacity", 100}, {"decoration:inactive_opacity", 100},
-        {"decoration:dim_strength", 100}, {"decoration:blur:noise", 100}, {"decoration:blur:vibrancy", 100},
-        {"dwindle:default_split_ratio", 10}, {"master:mfact", 100}, {"scrolling:column_width", 100}, {"scrolling:follow_min_visible", 100}};
-    return f;
-}
-int hyprFactor(const std::string& key) { auto it = hyprFactors().find(key.substr(5)); return it == hyprFactors().end() ? 1 : it->second; }
-
-std::vector<Row> hyprRows() {
-    std::vector<Row> r = {
-        {DisplayMap, "mon:map", "Arrangement", "Drag a screen to place it. It snaps to the edges of the others; hold Shift to place it freely.", {}},
-        {Choice, "mon:select", "Display to configure", "Choose the display for resolution, scale, orientation, and position.", {}},
-        {Toggle, "mon:enabled", "Enabled", "Turn this screen on or off. The last screen on cannot be turned off."},
-        {Split, "mon:mode", "Resolution and refresh rate", "The modes this screen offers.", {}},
-        {Choice, "mon:scale", "Scale", "Makes everything bigger (above 1) or smaller on this screen.", {{"1", "1"}, {"1.25", "1.25"}, {"1.5", "1.5"}, {"1.75", "1.75"}, {"2", "2"}}},
-        {Choice, "mon:transform", "Orientation", "Turn the picture of this screen.", {{"0", "Normal"}, {"1", "90°"}, {"2", "180°"}, {"3", "270°"}}},
-        {Text, "mon:position", "Position", "Where this screen sits in the layout, as XxY, like 1920x0 for one to the right of a 1920 wide screen."},
-        {Choice, "mon:bitdepth", "Bit depth", "10 bit shows smoother colors, if the screen and the cable can do it.", {{"8", "8 bit"}, {"10", "10 bit"}}},
-        {Split, "mon:cm", "Color management", "How colors are handled on this screen. Auto is right for most.", {{"auto", "Auto"}, {"srgb", "sRGB"}, {"wide", "Wide"}, {"edid", "EDID"}, {"hdr", "HDR"}, {"hdredid", "HDR (EDID)"}}},
-        {Choice, "wallpaperPrimaryMonitor", "Wallpaper color source", "Use a monitor’s wallpaper or the default wallpaper to generate the shell colors.", {}},
-        {Choice, "hypr:general:layout", "Tiling layout", "How windows share the screen.", {{"dwindle", "Dwindle"}, {"master", "Master"}, {"scrolling", "Scrolling"}}},
-        {Toggle, "hypr:dwindle:preserve_split", "Preserve split direction", "Dwindle: keep a split's direction when windows come and go."},
-        {Toggle, "hypr:dwindle:smart_split", "Smart split", "Dwindle: split on the side of the window the cursor is nearest to."},
-        {Choice, "hypr:dwindle:force_split", "Force split side", "Dwindle: where the new window goes.", {{"0", "Auto"}, {"1", "Left / top"}, {"2", "Right / bottom"}}},
-        {Slider, "hypr:dwindle:default_split_ratio", "Default split ratio", "Dwindle: the size of the first window of a split (10 is half).", {}, 2, 18, 1, ""},
-        {Choice, "hypr:master:new_status", "New windows become", "Master: what a new window is.", {{"master", "Master"}, {"slave", "Slave"}, {"inherit", "Inherit"}}},
-        {Choice, "hypr:master:orientation", "Master position", "Master: where the master window sits.", {{"left", "Left"}, {"right", "Right"}, {"top", "Top"}, {"bottom", "Bottom"}, {"center", "Center"}}},
-        {Slider, "hypr:master:mfact", "Master size", "Master: how much of the screen the master window takes.", {}, 10, 90, 5, "%"},
-        {Choice, "hypr:scrolling:direction", "Scroll direction", "Scrolling: which way the columns run.", {{"right", "Right"}, {"left", "Left"}, {"down", "Down"}, {"up", "Up"}}},
-        {Slider, "hypr:scrolling:column_width", "Column width", "Scrolling: how wide a new column is, as a part of the screen.", {}, 10, 100, 5, "%"},
-        {Toggle, "hypr:scrolling:fullscreen_on_one_column", "Fullscreen on one column", "Scrolling: a single column takes the whole screen."},
-        {Choice, "hypr:scrolling:focus_fit_method", "Focus fit", "Scrolling: how the focused column is brought into view.", {{"0", "Center"}, {"1", "Fit"}}},
-        {Toggle, "hypr:scrolling:follow_focus", "Follow focus", "Scrolling: scroll to the column that gets the focus."},
-        {Slider, "hypr:scrolling:follow_min_visible", "Minimum visible", "Scrolling: how much of a column must show before it counts as in view.", {}, 0, 100, 5, "%"},
-        {Text, "hypr:input:kb_layout", "Keyboard layout", "Layout codes, like us or us,es."},
-        {Text, "hypr:input:kb_variant", "Keyboard variant", "For example intl. Empty for the default."},
-        {Text, "hypr:input:kb_options", "Keyboard options", "For example caps:escape. Empty for none."},
-        {Toggle, "hypr:input:numlock_by_default", "Numlock by default", "Turn numlock on when the session starts."},
-        {Slider, "hypr:input:repeat_delay", "Repeat delay", "How long a key is held before it repeats.", {}, 100, 1000, 10, "ms"},
-        {Slider, "hypr:input:repeat_rate", "Repeat rate", "How many times per second a held key repeats.", {}, 10, 100, 1, "/s"},
-        {Choice, "hypr:input:follow_mouse", "Follow mouse", "Whether the window under the cursor gets the focus.", {{"0", "Disabled"}, {"1", "Full"}, {"2", "Loose"}, {"3", "Explicit"}}},
-        {Slider, "hypr:input:sensitivity", "Pointer sensitivity", "-10 is the slowest, 10 the fastest.", {}, -10, 10, 1, ""},
-        {Choice, "hypr:input:accel_profile", "Acceleration profile", "How the pointer speeds up with the mouse.", {{"", "Default"}, {"flat", "Flat"}, {"adaptive", "Adaptive"}}},
-        {Toggle, "hypr:input:force_no_accel", "Raw input", "Turn the pointer acceleration off completely."},
-        {Toggle, "hypr:input:left_handed", "Left-handed buttons", "Swap the left and right buttons."},
-        {Toggle, "hypr:misc:middle_click_paste", "Middle click paste", "Paste the selection with the middle button."},
-        {Toggle, "hypr:input:touchpad:natural_scroll", "Natural scroll", "Content follows your fingers."},
-        {Toggle, "hypr:input:touchpad:disable_while_typing", "Disable while typing", "Ignore the touchpad while you type."},
-        {Toggle, "hypr:input:touchpad:clickfinger_behavior", "Clickfinger behavior", "One, two, three fingers click as left, right, middle."},
-        {Toggle, "hypr:input:touchpad:tap-to-click", "Tap to click", "A tap on the touchpad is a click."},
-        {Toggle, "hypr:input:touchpad:tap-and-drag", "Tap and drag", "Tap, then drag, to move things."},
-        {Toggle, "hypr:input:touchpad:middle_button_emulation", "Middle button emulation", "A three-finger tap is a middle click."},
-        {Slider, "hypr:input:touchpad:scroll_factor", "Scroll factor", "How fast the touchpad scrolls (10 is normal).", {}, 1, 30, 1, ""},
-        {Split, "idle:lock", "Lock the screen", "After this long without use. Never keeps it unlocked.", {{"0", "Never"}, {"60", "1 minute"}, {"120", "2 minutes"}, {"180", "3 minutes"}, {"300", "5 minutes"}, {"600", "10 minutes"}, {"900", "15 minutes"}, {"1200", "20 minutes"}, {"1800", "30 minutes"}, {"2700", "45 minutes"}, {"3600", "1 hour"}, {"7200", "2 hours"}, {"10800", "3 hours"}, {"18000", "5 hours"}, {"36000", "10 hours"}}},
-        {Split, "idle:screenOff", "Turn the screen off", "After this long without use. Never keeps it on.", {{"0", "Never"}, {"60", "1 minute"}, {"120", "2 minutes"}, {"180", "3 minutes"}, {"300", "5 minutes"}, {"600", "10 minutes"}, {"900", "15 minutes"}, {"1200", "20 minutes"}, {"1800", "30 minutes"}, {"2700", "45 minutes"}, {"3600", "1 hour"}, {"7200", "2 hours"}, {"10800", "3 hours"}, {"18000", "5 hours"}, {"36000", "10 hours"}}},
-        {Split, "idle:suspend", "Suspend", "Put the computer to sleep after this long without use. Never keeps it awake.", {{"0", "Never"}, {"60", "1 minute"}, {"120", "2 minutes"}, {"180", "3 minutes"}, {"300", "5 minutes"}, {"600", "10 minutes"}, {"900", "15 minutes"}, {"1200", "20 minutes"}, {"1800", "30 minutes"}, {"2700", "45 minutes"}, {"3600", "1 hour"}, {"7200", "2 hours"}, {"10800", "3 hours"}, {"18000", "5 hours"}, {"36000", "10 hours"}}},
-        {Slider, "hypr:decoration:rounding", "Window rounding", "How round the window corners are.", {}, 0, 40, 1, "px"},
-        {Slider, "hypr:general:border_size", "Border size", "Thickness of the window borders.", {}, 0, 10, 1, "px"},
-        {Slider, "hypr:general:gaps_in", "Gaps in", "Space between windows.", {}, 0, 30, 1, "px"},
-        {Slider, "hypr:general:gaps_out", "Gaps out", "Space between windows and the screen edge.", {}, 0, 60, 1, "px"},
-        {Slider, "hypr:decoration:active_opacity", "Active opacity", "Opacity of the focused window.", {}, 10, 100, 5, "%"},
-        {Slider, "hypr:decoration:inactive_opacity", "Inactive opacity", "Opacity of the other windows.", {}, 10, 100, 5, "%"},
-        {Toggle, "hypr:decoration:blur:enabled", "Blur", "Blur what is behind see-through windows."},
-        {Slider, "hypr:decoration:blur:size", "Blur size", "How far the blur reaches.", {}, 1, 20, 1, ""},
-        {Slider, "hypr:decoration:blur:passes", "Blur passes", "More passes: smoother blur, more work for the GPU.", {}, 1, 8, 1, ""},
-        {Slider, "hypr:decoration:blur:noise", "Blur noise", "A little grain over the blur.", {}, 0, 100, 1, "%"},
-        {Slider, "hypr:decoration:blur:vibrancy", "Blur vibrancy", "How saturated the blurred colors are.", {}, 0, 100, 5, "%"},
-        {Toggle, "hypr:decoration:shadow:enabled", "Window shadows", "A shadow under the windows."},
-        {Slider, "hypr:decoration:shadow:range", "Shadow range", "How far the shadow spreads.", {}, 1, 60, 1, "px"},
-        {Toggle, "hypr:decoration:dim_inactive", "Dim inactive windows", "Make the windows without focus darker."},
-        {Slider, "hypr:decoration:dim_strength", "Dim strength", "How dark they get.", {}, 0, 100, 5, "%"},
-        {Toggle, "borderColor", "Palette border colors", "Color the window borders from the wallpaper palette. They change with it."},
-        {Swatch, "borderActive", "Active border", "Color of the focused window's border.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
-        {Slider, "borderActiveOpacity", "Active border opacity", "How strong the focused border is.", {}, 0, 100, 5, "%"},
-        {Swatch, "borderInactive", "Inactive border", "Color of the other windows' borders.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
-        {Slider, "borderInactiveOpacity", "Inactive border opacity", "How strong the other borders are.", {}, 0, 100, 5, "%"},
-        {Toggle, "hypr:animations:enabled", "Animations", "Turn the window and workspace animations on or off."},
-        {Choice, "hypr:animPreset", "Preset", "A ready-made set of animations. It replaces the animations file.", {{"fast", "Elastic"}, {"normal", "Normal"}, {"niri", "Niri like"}, {"off", "None"}}},
-        {Toggle, "hypr:general:resize_on_border", "Resize on border", "Resize windows by dragging their borders."},
-        {Slider, "hypr:general:extend_border_grab_area", "Border grab area", "How far outside the border you can grab it.", {}, 0, 60, 1, "px"},
-        {Toggle, "hypr:general:allow_tearing", "Allow tearing", "Lower latency in games, with possible tearing."},
-        {Choice, "hypr:cursor:no_hardware_cursors", "Hardware cursor", "Turn it off if the cursor flickers or is missing.", {{"2", "Auto"}, {"0", "On"}, {"1", "Off"}}},
-        {Slider, "hypr:cursor:inactive_timeout", "Hide cursor after", "Seconds without moving. 0 never hides it.", {}, 0, 60, 1, "s"},
-        {Toggle, "hypr:cursor:hide_on_key_press", "Hide cursor while typing", "The cursor goes away when you press a key."},
-        {Choice, "hypr:cursor:warp_on_change_workspace", "Cursor follows workspace", "Move the cursor to the new workspace.", {{"0", "Off"}, {"1", "On"}, {"2", "Force"}}},
-        {Toggle, "hypr:misc:focus_on_activate", "Focus on activate", "A window that asks for attention gets the focus."},
-        {Choice, "hypr:misc:vrr", "Variable refresh rate", "Adaptive sync, if the screen supports it.", {{"0", "Off"}, {"1", "On"}, {"2", "Fullscreen only"}}},
-        {Toggle, "hypr:misc:enable_swallow", "Window swallowing", "A terminal hides while the app it launched is open."},
-        {Toggle, "hypr:misc:animate_manual_resizes", "Animate manual resizes", "Animate the size while you drag a window's edge."},
-        {Toggle, "hypr:misc:close_special_on_empty", "Close empty special workspace", "Hide the scratchpad when its last window closes."},
-        {Toggle, "hypr:misc:disable_hyprland_logo", "Hide the Hyprland logo", "No logo on the empty wallpaper."},
-        {Toggle, "hypr:misc:disable_splash_rendering", "Hide the splash text", "No random phrase on the empty wallpaper."},
-        {Toggle, "hypr:misc:mouse_move_enables_dpms", "Mouse wakes the screen", "Moving the mouse turns the screen back on."},
-        {Toggle, "hypr:misc:key_press_enables_dpms", "Keys wake the screen", "A key press turns the screen back on."},
-        {Toggle, "hypr:xwayland:force_zero_scaling", "Sharp XWayland apps", "Force zero scaling: sharp, but small on scaled screens."},
-        {Toggle, "hypr:group:auto_group", "Auto-group dragged windows", "A window dropped on another one joins its group."},
-        {Toggle, "hypr:binds:workspace_back_and_forth", "Workspace back and forth", "Going to the current workspace goes back to the last one."},
-        {Toggle, "hypr:binds:allow_workspace_cycles", "Allow workspace cycles", "Let the back-and-forth ping-pong between workspaces."},
-        {Choice, "hypr:render:direct_scanout", "Direct scanout", "Send fullscreen apps straight to the screen.", {{"0", "Off"}, {"1", "On"}, {"2", "Auto"}}},
-        {Action, "hyprReset", "Reset", "Put every Hyprland option back as it was before you changed anything here.", {}, 0, 100, 1, "Reset all"},
-        {Text, "rule:add", "Add a rule", "Type the class of an app (like firefox) and press Enter. The rule decides where the app opens and how."},
-        {Split, "rule:pick", "Pick an open app", "Or choose one of the apps that are open now.", {}},
-    };
-    return r;
-}
-
-std::string captureCmd(const std::string& cmd);
-bool isNiriKey(const std::string& k) { return k.compare(0, 5, "niri:") == 0; }
 bool isMangoKey(const std::string& k) { return k.compare(0, 6, "mango:") == 0; }
-std::vector<Row> niriRows() {
-    return {
-        {Slider, "niri:gaps", "Gaps", "Space between windows.", {}, 0, 40, 1, "px"},
-        {Info, "niri:status", "Not saved", ""},
-        {Slider, "niri:strut", "Screen margin", "Space between the windows and the edge of the screen, on top of the gaps.", {}, 0, 60, 1, "px"},
-        {Choice, "niri:center", "Center the focused column", "When the focused column is put in the middle of the screen.", {{"never", "Never"}, {"always", "Always"}, {"on-overflow", "When it overflows"}}},
-        {Slider, "niri:colWidth", "Column width", "How wide a new window is, as a part of the screen.", {}, 10, 100, 5, "%"},
-        {Slider, "niri:radius", "Window rounding", "How round the window corners are. The Settings and Tools windows keep their own.", {}, 0, 40, 1, "px"},
-        {Toggle, "niri:border", "Window border", "A border around every window. Its colors follow the wallpaper."},
-        {Slider, "niri:borderWidth", "Border size", "Thickness of the window borders.", {}, 1, 10, 1, "px"},
-        {Toggle, "borderColor", "Palette border colors", "Color the window borders from the wallpaper palette. They change with it."},
-        {Swatch, "borderActive", "Active border", "Color of the focused window's border.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
-        {Slider, "borderActiveOpacity", "Active border opacity", "How strong the focused border is.", {}, 0, 100, 5, "%"},
-        {Swatch, "borderInactive", "Inactive border", "Color of the other windows' borders.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
-        {Slider, "borderInactiveOpacity", "Inactive border opacity", "How strong the other borders are.", {}, 0, 100, 5, "%"},
-        {Toggle, "niri:ring", "Focus ring", "A ring around the focused window, outside its border."},
-        {Slider, "niri:ringWidth", "Focus ring size", "Thickness of the focus ring.", {}, 1, 10, 1, "px"},
-        {Toggle, "niri:shadow", "Window shadows", "A shadow under the windows."},
-        {Slider, "niri:shadowSoftness", "Shadow softness", "How far the shadow fades out.", {}, 0, 100, 5, "px"},
-        {Toggle, "niri:follow", "Focus follows mouse", "The window under the pointer gets the focus."},
-        {Choice, "niri:anim", "Animations", "The speed of the window and workspace animations.", {{"normal", "Normal"}, {"fast", "Fast"}, {"slow", "Slow"}, {"off", "Off"}}},
-        {Slider, "niri:repeatDelay", "Repeat delay", "How long a key is held before it repeats.", {}, 100, 1000, 10, "ms"},
-        {Slider, "niri:repeatRate", "Repeat rate", "How many times per second a held key repeats.", {}, 5, 100, 1, "/s"},
-        {Slider, "niri:accel", "Pointer speed", "-10 is the slowest, 10 the fastest. For the mouse and the touchpad.", {}, -10, 10, 1, ""},
-        {Action, "niriReset", "Reset", "Put everything on this page back as it was before you changed anything here.", {}, 0, 100, 1, "Reset all"},
-    };
-}
-
 std::vector<Row> mangoRows() {
     return {
         {Slider, "mango:gapsIn", "Gaps in", "Space between windows.", {}, 0, 40, 1, "px"},
@@ -390,6 +245,8 @@ std::vector<Row> mangoRows() {
         {Toggle, "mango:trackpadNatural", "Natural scroll (touchpad)", "Content follows your fingers. Needs a new login to apply."},
         {Toggle, "mango:tapToClick", "Tap to click", "A tap on the touchpad is a click."},
         {Slider, "mango:cursorSize", "Cursor size", "Size of the mouse pointer.", {}, 8, 64, 2, "px"},
+        {Text, "rule:add", "Add a rule", "Type an app_id (regex, like foot) and press Enter. The rule decides how matching windows open."},
+        {Split, "rule:pick", "Pick an open app", "Or choose one of the apps that are open now.", {}},
         {Action, "mangoReset", "Reset", "Put everything on this page back as it was before you changed anything here.", {}, 0, 100, 1, "Reset all"},
     };
 }
@@ -551,7 +408,6 @@ std::vector<Page> makePages() {
         {Choice, "overviewPosition", "Strip position", "The edge of the screen where the overview shows every workspace, live.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
         {Choice, "overviewIcon", "App icon position", "Where the app icon sits on every window of the overview.", {{"left", "Left"}, {"center", "Center"}, {"right", "Right"}}},
         {StyleCards, "switcherStyle", "Window switcher", "How Alt + Tab shows the windows: cards in a grid, or in a row across the middle of the screen.", {{"grid", "Grid"}, {"row", "Row"}}},
-        {Choice, "magnifier", "Screen magnifier", "Zoom the whole screen around the pointer. SUPER + = and SUPER + - do the same, one step at a time. It needs Hyprland.", {{"1.0", "Off"}, {"1.3", "1.3x"}, {"1.6", "1.6x"}, {"1.9", "1.9x"}, {"2.2", "2.2x"}, {"2.5", "2.5x"}, {"3.0", "3x"}}},
         {Slider, "sys:cursorSize", "Cursor size", "Make the mouse pointer bigger. It is the same setting as System > Cursor. Applies when you let go of the slider.", {}, 16, 64, 4, "px"},
         {Action, "oskToggle", "On-screen keyboard", "A keyboard on the screen that does not take the focus from the app you type into. Drag it by its top bar. It needs wtype.", {}, 0, 100, 1, "Show or hide"},
     }});
@@ -694,10 +550,7 @@ std::vector<Page> makePages() {
         {Toggle, "customTextFit", "Fit to the box", "The letters grow or shrink with the box. Turn it off to pick a size."},
         {Slider, "customTextSize", "Letter size", "The size of the letters when they do not fit the box.", {}, 12, 400, 2, "px"},
     }});
-    if (compositorName() == "Hyprland") p.push_back({"Hyprland", "widget", hyprRows()});
-    else if (compositorName() == "Niri") p.push_back({"Niri", "widget", niriRows()});
-    else if (compositorName() == "MangoWC") p.push_back({"Mango", "widget", mangoRows()});
-    else p.push_back({compositorName(), "widget", {}, false, false, true});
+    if (compositorName() == "MangoWC") p.push_back({"Mango", "widget", mangoRows()});
     p.push_back({"About", "info-circle", {}, true});
     p.push_back({"Profile", "user-circle", {
         {Text, "displayName", "Display name", "How you are called on the bar, the control center, the desktop card and the lock screen. Empty: your user name."},
@@ -710,9 +563,7 @@ std::vector<Page> makePages() {
         if (pg.name == "General") sections(pg, {{"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
         else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}});
-        else if (pg.name == "Hyprland") sections(pg, {{"mon:map", "Displays"}, {"hypr:general:layout", "Layout"}, {"hypr:input:kb_layout", "Keyboard"}, {"hypr:input:sensitivity", "Mouse"}, {"hypr:input:touchpad:natural_scroll", "Touchpad"}, {"idle:lock", "Idle"}, {"hypr:decoration:rounding", "Look"}, {"borderColor", "Borders"}, {"hypr:animations:enabled", "Animations"}, {"hypr:general:resize_on_border", "Windows"}, {"hypr:misc:focus_on_activate", "Misc"}, {"rule:add", "Rules"}});
-        else if (pg.name == "Niri") sections(pg, {{"niri:gaps", "Layout"}, {"niri:radius", "Windows"}, {"niri:follow", "Behavior"}, {"niri:repeatDelay", "Input"}, {"niriReset", "Reset"}});
-        else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"mangoReset", "Reset"}});
+        else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"rule:add", "Rules"}, {"mangoReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
@@ -721,10 +572,9 @@ std::vector<Page> makePages() {
         // fonts is read when the page opens), or the button grows when they do.
         for (auto& r : pg.rows) if (r.kind == Split && (r.key.compare(0, 4, "sys:") == 0 || r.key == "fontFamily")) r.splitW = 280;
     }
-    if (compositorName() != "Hyprland" && compositorName() != "Niri" && compositorName() != "MangoWC")
-        for (auto& pg : p) std::erase_if(pg.rows, [](const Row& r) { return r.key == "borderColor"; });
-    // Sidebar order follows makePages(): the compositor's own page is the Hyprland slot; Profile is hidden and reached from the profile card.
-    const std::vector<std::string> order = {"Appearance", "Bar", "Interface", "Desktop", "Hyprland", "System", "General", "Services", "About"};
+    /* Mango-only: border color handled in Mango page */
+    // Sidebar order follows makePages(); Profile is hidden and reached from the profile card.
+    const std::vector<std::string> order = {"Appearance", "Bar", "Interface", "Desktop", "Mango", "System", "General", "Services", "About"};
     const auto rank = [&](const Page& pg) {
         const auto it = std::find(order.begin(), order.end(), pg.name);
         if (it != order.end()) return static_cast<int>(it - order.begin());
@@ -1146,25 +996,7 @@ std::string captureCmd(const std::string& cmd) {
     }
     return runCapture(cmd);
 }
-std::string monitorsCmd() { return "python3 '" + scriptPath("hyprconf.py") + "' --monitors 2>/dev/null"; }
-std::string idleCmd() { return "python3 '" + scriptPath("hyprconf.py") + "' --idle-get 2>/dev/null"; }
-std::string dumpCmd() {
-    std::string cmd = "python3 '" + scriptPath("hyprconf.py") + "' --dump";
-    for (const auto& pg : g.pages)
-        for (const auto& r : pg.rows)
-            if (isHyprKey(r.key) && r.key != "hypr:animPreset") cmd += " " + r.key.substr(5);
-    return cmd + " 2>/dev/null";
-}
-void preloadHypr() {
-    const std::vector<std::string> cmds = {monitorsCmd(), idleCmd(), dumpCmd()};
-    g_preThread = std::thread([cmds] {
-        for (const auto& c : cmds) {
-            std::string out = runCapture(c);
-            std::lock_guard<std::mutex> lk(g_preMx);
-            g_pre[c] = std::move(out);
-        }
-    });
-}
+std::string monitorsCmd() { return "true"; }
 std::vector<std::string> linesOf(const std::string& text) {
     std::vector<std::string> out;
     std::istringstream in(text);
@@ -1218,7 +1050,7 @@ MapView mapViewFor(const Rect& canvas, const std::vector<dm::Screen>& screens) {
     v.ty = canvas.y + canvas.h / 2 - (b.y + b.h / 2.0) * v.scale;
     return v;
 }
-Row* hyprRow(const std::string& key) {
+Row* rowByKey(const std::string& key) {
     for (auto& pg : g.pages)
         for (auto& r : pg.rows) if (r.key == key) return &r;
     return nullptr;
@@ -1241,29 +1073,10 @@ void showMonitor() {
     g.val["mon:position"] = std::to_string(m.x) + "x" + std::to_string(m.y);
     g.val["mon:bitdepth"] = m.bitdepth;
     g.val["mon:cm"] = m.cm;
-    if (Row* r = hyprRow("mon:mode")) {
+    if (Row* r = rowByKey("mon:mode")) {
         r->opts.clear();
         for (const auto& md : m.modes) r->opts.push_back({md, md});
     }
-}
-void loadMonitors() {
-    g_mons.clear();
-    for (const std::string& l : linesOf(captureCmd(monitorsCmd()))) {
-        const auto p = splitOn(l, '|');
-        if (p.size() < 10) continue;
-        Mon m;
-        m.name = p[0]; m.mode = p[1]; m.x = std::atoi(p[2].c_str()); m.y = std::atoi(p[3].c_str());
-        m.scale = p[4]; m.transform = std::atoi(p[5].c_str()); m.disabled = p[6] == "1"; m.bitdepth = p[7]; m.cm = p[8];
-        m.modes = splitOn(p[9], ',');
-        if (p.size() > 10) m.desc = p[10];
-        g_mons.push_back(m);
-    }
-    if (g_monSel >= g_mons.size()) g_monSel = 0;
-    if (Row* r = hyprRow("mon:select")) {
-        r->opts.clear();
-        for (const auto& m : g_mons) r->opts.push_back({m.name, m.name});
-    }
-    showMonitor();
 }
 std::vector<uint32_t> g_screenGlobals;
 bool g_screensChanged = false;
@@ -1272,7 +1085,7 @@ std::string g_splitOpen;
 void selectHotCornerScreen(const std::string& screen) {
     g.val["hotCornerScreen"] = screen;
     for (const auto key : hotcorners::keys) {
-        Row* row = hyprRow(std::string(key));
+        Row* row = rowByKey(std::string(key));
         if (!row) continue;
         if (!row->opts.empty() && row->opts.front().first.empty()) row->opts.erase(row->opts.begin());
         if (!screen.empty()) row->opts.insert(row->opts.begin(), {"", "Use default"});
@@ -1283,12 +1096,10 @@ void selectHotCornerScreen(const std::string& screen) {
 void loadScreens() {
     const auto previous = std::move(g_screens);
     g_screens.clear();
-    const std::string screenList = compositorName() == "Niri" ? "niri msg --json outputs 2>/dev/null | jq -r 'keys[]'"
-                                 : compositorName() == "Sway" ? "swaymsg -r -t get_outputs 2>/dev/null | jq -r '.[] | select(.active) | .name' 2>/dev/null"
-                                                              : "hyprctl monitors -j 2>/dev/null | jq -r '.[].name' 2>/dev/null";
+    const std::string screenList = "mmsg get all-monitors 2>/dev/null | jq -r '.monitors[].name' 2>/dev/null";
     for (const std::string& l : linesOf(captureCmd(screenList)))
         if (!l.empty()) g_screens.push_back(l);
-    if (Row* r = hyprRow("collageMonitor")) {
+    if (Row* r = rowByKey("collageMonitor")) {
         r->opts = {{"", "Shared layout"}};
         for (const auto& name : g_screens) r->opts.push_back({name, name});
         const auto& monitor = g.val["collageMonitor"];
@@ -1298,7 +1109,7 @@ void loadScreens() {
             loadConfig();
     }
     const size_t n = g_screens.size();
-    if (Row* r = hyprRow("barScreens")) {
+    if (Row* r = rowByKey("barScreens")) {
         r->opts.clear();
         r->opts.push_back({"", "All screens"});
         for (unsigned mask = 1; mask < (1u << n) - 1 && n <= 20; mask++) {
@@ -1309,28 +1120,28 @@ void loadScreens() {
             r->opts.push_back({value, label});
         }
     }
-    if (Row* r = hyprRow("wallpaperPrimaryMonitor")) {
+    if (Row* r = rowByKey("wallpaperPrimaryMonitor")) {
         r->opts.clear();
         for (const auto& name : g_screens) r->opts.push_back({name, name});
         r->opts.push_back({"", "Default wallpaper"});
     }
-    if (Row* r = hyprRow("lockScreens")) {
+    if (Row* r = rowByKey("lockScreens")) {
         r->opts = {{"", "All screens"}};
         for (const auto& name : g_screens) r->opts.push_back({name, name});
     }
-    if (Row* r = hyprRow("hotCornerScreen")) {
+    if (Row* r = rowByKey("hotCornerScreen")) {
         r->opts = {{"", "Defaults"}};
         for (const auto& name : g_screens) r->opts.push_back({name, name});
         const auto& selected = g.val["hotCornerScreen"];
         if (g_screens.size() < 2 || std::find(g_screens.begin(), g_screens.end(), selected) == g_screens.end())
             selectHotCornerScreen("");
     }
-    if (Row* r = hyprRow("dockScreen")) {
+    if (Row* r = rowByKey("dockScreen")) {
         r->opts.clear();
         r->opts.push_back({"", "First screen"});
         for (const auto& name : g_screens) r->opts.push_back({name, name});
     }
-    if (Row* r = hyprRow("widgetScreen")) {
+    if (Row* r = rowByKey("widgetScreen")) {
         r->opts.clear();
         r->opts.push_back({"", "First screen"});
         for (const auto& name : g_screens) r->opts.push_back({name, name});
@@ -1363,103 +1174,18 @@ void monitorSend(const std::string& key, const std::string& value) {
     else if (key == "mon:bitdepth") m.bitdepth = value;
     else if (key == "mon:cm") m.cm = value;
     g.val[key] = value;
-    spawn({"python3", scriptPath("hyprconf.py"), "--monitor", m.name, "--set", field, v});
+    (void)m; (void)field; (void)v; /* Mango monitor rules not edited here */
 }
 
 std::string g_armed;
 double g_splitT = 1, g_splitScroll = 0;
 std::chrono::steady_clock::time_point g_splitStart;
 Rect g_splitRect;
-bool g_hyprLoaded = false;
 std::string idleLabel(long sec) {
     if (sec <= 0) return "Never";
     if (sec % 3600 == 0) return std::to_string(sec / 3600) + (sec == 3600 ? " hour" : " hours");
     if (sec % 60 == 0) return std::to_string(sec / 60) + (sec == 60 ? " minute" : " minutes");
     return std::to_string(sec) + " seconds";
-}
-void loadIdle() {
-    for (const std::string& l : linesOf(captureCmd(idleCmd()))) {
-        const size_t eq = l.find('=');
-        if (eq == std::string::npos) continue;
-        const std::string key = "idle:" + l.substr(0, eq), sec = l.substr(eq + 1);
-        g.val[key] = sec;
-        if (Row* r = hyprRow(key)) {
-            bool known = false;
-            for (const auto& o : r->opts) if (o.first == sec) known = true;
-            if (!known) r->opts.push_back({sec, idleLabel(std::atol(sec.c_str()))});
-        }
-    }
-}
-void idleSend(const std::string& key, const std::string& value) {
-    g.val[key] = value;
-    spawn({"python3", scriptPath("hyprconf.py"), "--idle", key.substr(5), value});
-}
-
-void loadHypr() {
-    if (g_hyprLoaded) return;
-    g_hyprLoaded = true;
-    loadMonitors();
-    loadIdle();
-    for (const std::string& l : linesOf(captureCmd(dumpCmd()))) {
-        const size_t eq = l.find('=');
-        if (eq == std::string::npos) continue;
-        const std::string key = "hypr:" + l.substr(0, eq), v = l.substr(eq + 1);
-        const int fac = hyprFactor(key);
-        g.val[key] = fac > 1 ? std::to_string(static_cast<int>(std::lround(std::atof(v.c_str()) * fac))) : v;
-    }
-    const char* home = std::getenv("HOME");
-    const std::string a = readFile(std::string(home ? home : "") + "/.config/hypr/hyprland/shellOverrides/animations.lua");
-    loadRules();
-    g.val["hypr:animPreset"] = a.find("pc_wobble") != std::string::npos ? "fast" : a.find("emphasizedDecel") != std::string::npos ? "normal" : a.find("niri_wobble") != std::string::npos ? "niri" : (a.empty() && g.val["hypr:animations:enabled"] == "0") ? "off" : "";
-}
-
-void hyprSend(const std::string& key, const std::string& ui) {
-    g.val[key] = ui;
-    if (key == "hypr:animPreset") { spawn({"python3", scriptPath("hyprconf.py"), "--anim-preset", ui}); g.val["hypr:animations:enabled"] = ui == "off" ? "0" : "1"; return; }
-    const int fac = hyprFactor(key);
-    std::string v = ui;
-    if (fac > 1) { char b[32]; std::snprintf(b, sizeof b, "%g", std::atoi(ui.c_str()) / double(fac)); v = b; }
-    spawn({"python3", scriptPath("hyprconf.py"), "--set", key.substr(5), v});
-}
-
-bool g_niriLoaded = false;
-std::time_t g_niriStatusStamp = 0;
-std::string niriCmd(const std::string& args) { return "python3 '" + scriptPath("niriconf.py") + "' " + args + " 2>/dev/null"; }
-std::string niriStatusFile() {
-    const char* st = std::getenv("XDG_STATE_HOME");
-    const char* home = std::getenv("HOME");
-    return (st && *st ? std::string(st) : std::string(home ? home : "") + "/.local/state") + "/rei/niri-status.txt";
-}
-void niriShowStatus() {
-    std::string t = readFile(niriStatusFile());
-    while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
-    g.val["niri:status"] = t;
-    if (Row* r = hyprRow("niri:status")) r->desc = t.compare(0, 7, "error: ") == 0 ? t.substr(7) : t;
-    g_niriStatusStamp = mtimeOf(niriStatusFile());
-}
-void loadNiri() {
-    if (g_niriLoaded) return;
-    g_niriLoaded = true;
-    std::string cmd = "--dump";
-    for (const auto& pg : g.pages)
-        for (const auto& r : pg.rows)
-            if (isNiriKey(r.key) && r.key != "niri:status") cmd += " " + r.key.substr(5);
-    for (const std::string& l : linesOf(captureCmd(niriCmd(cmd)))) {
-        const size_t eq = l.find('=');
-        if (eq != std::string::npos) g.val["niri:" + l.substr(0, eq)] = l.substr(eq + 1);
-    }
-    niriShowStatus();
-}
-void niriSend(const std::string& key, const std::string& ui) {
-    g.val[key] = ui;
-    spawn({"python3", scriptPath("niriconf.py"), "--set", key.substr(5), ui});
-}
-bool niriPoll() {
-    const std::time_t m = mtimeOf(niriStatusFile());
-    if (m == g_niriStatusStamp) return false;
-    niriShowStatus();
-    if (g.val["niri:status"].compare(0, 5, "error") == 0) { g_niriLoaded = false; loadNiri(); }
-    return true;
 }
 
 bool g_mangoLoaded = false;
@@ -1474,7 +1200,7 @@ void mangoShowStatus() {
     std::string t = readFile(mangoStatusFile());
     while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
     g.val["mango:status"] = t;
-    if (Row* r = hyprRow("mango:status")) r->desc = t.compare(0, 7, "error: ") == 0 ? t.substr(7) : t;
+    if (Row* r = rowByKey("mango:status")) r->desc = t.compare(0, 7, "error: ") == 0 ? t.substr(7) : t;
     g_mangoStatusStamp = mtimeOf(mangoStatusFile());
 }
 void loadMango() {
@@ -1604,7 +1330,7 @@ void loadPresets() {
     }
     std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
     for (auto& f : found) g_presets.push_back(std::move(f.second));
-    if (Row* r = hyprRow("presets")) {
+    if (Row* r = rowByKey("presets")) {
         r->opts.clear();
         for (const auto& p : g_presets) r->opts.push_back({p.name, p.name});
     }
@@ -1654,7 +1380,7 @@ void loadThemes() {
         for (int k = 0; k < 7; k++) t.cols[k] = f[3 + k];
         g_themes.push_back(t);
     }
-    if (Row* r = hyprRow("theme")) {
+    if (Row* r = rowByKey("theme")) {
         r->opts.clear();
         r->opts.push_back({"", "Wallpaper colors"});
         for (const auto& t : g_themes) r->opts.push_back({t.id, t.name});
@@ -1685,7 +1411,7 @@ void loadThemeAccents() {
         }
     }
     for (const char* key : {"themePrimary", "themeSecondary", "themeTertiary"})
-        if (Row* r = hyprRow(key)) r->opts = opts;
+        if (Row* r = rowByKey(key)) r->opts = opts;
     g.dirty = true;
 }
 void importTheme() {
@@ -1760,7 +1486,6 @@ void sendSet(const std::string& key, const std::string& value) {
     }
     if (key == "magnifier") { g.val[key] = value; ipc("magnifier set " + value); g.dirty = true; return; }
     if (key.compare(0, 4, "sys:") == 0) { sysSend(key, value); g.dirty = true; return; }
-    if (key.compare(0, 5, "idle:") == 0) { idleSend(key, value); g.dirty = true; return; }
     if (key.compare(0, 4, "mon:") == 0) { monitorSend(key, value); g.dirty = true; return; }
     if (key.compare(0, 5, "rule:") == 0) { ruleSend(key, value); g.dirty = true; return; }
     if (key == "collageMonitor") {
@@ -1778,8 +1503,7 @@ void sendSet(const std::string& key, const std::string& value) {
         return;
     }
     if (key == "layoutFor") { g.val[key] = value; loadConfig(); g.dirty = true; return; }
-    if (isHyprKey(key)) { hyprSend(key, value); g.dirty = true; return; }
-    if (isNiriKey(key)) { niriSend(key, value); g.dirty = true; return; }
+
     if (isMangoKey(key)) { mangoSend(key, value); g.dirty = true; return; }
     g.val[key] = value;
     ipc("set " + key + " " + (value.empty() ? "-" : value));
@@ -2443,135 +2167,193 @@ void createWebapp(const std::string& raw) {
     else g.createPid = 0;
 }
 
-// ---- Hyprland > Rules: window rules made with the mouse ----
-// The rules are a plain table, ~/.config/hypr/windowrules.tsv (one rule per line, fields separated by a tab), loaded by hyprland/rules.lua like the
-// keybinds are; `hyprctl reload` applies a change. The class of an app is exact and case blind when it is a plain word; with regex characters
-// it is a regular expression (Hyprland matches the whole text). A plain title is a part of the title.
+// ---- MangoWC > Rules: window rules (window_rule / window_rule_once) ----
+// Stored in ~/.config/mango/config.toml as [[rule.window_rule]] / [[rule.window_rule_once]] tables.
+// Only Mango-supported matchers/properties are exposed.
 struct RuleItem {
-    std::string id, cls, title, monitor, size;
-    int workspace = 0, mode = 0, opacity = 100, blur = 0;  // mode: 0 as it comes, 1 floating, 2 tiled; blur: 0 as it comes, 1 off, 2 on
-    bool silent = false, center = false, pin = false;
+    std::string id, appid, title;   // matchers (regex, as Mango takes them)
+    bool once = false;
+    int floating = -1;   // -1 unset, 0 no, 1 yes
+    int fullscreen = -1; // -1 unset, 0 no, 1 yes
+    int width = 0, height = 0; // 0 unset
+    std::vector<std::string> extra; // unknown Mango rule keys, preserved as-is
 };
 std::vector<RuleItem> g_rules;
-std::string g_ruleOpen;  // the rule that shows its options
+std::string g_ruleOpen;
 bool g_rulesRebuild = false;
-std::vector<std::pair<std::string, std::string>> g_openWindows;  // class, title of what is open now
+std::vector<std::pair<std::string, std::string>> g_openWindows;  // appid, title
 int g_ruleCounter = 0;
 
-std::string rulesPath() {
-    const char* h = std::getenv("HOME");
-    return std::string(h ? h : "") + "/.config/hypr/windowrules.tsv";
+static std::string mangoMainConfigPath() {
+    const char* x = std::getenv("XDG_CONFIG_HOME");
+    const std::string dir = std::string(x && *x ? x : std::string(getenv("HOME") ? getenv("HOME") : "") + "/.config") + "/mango";
+    const std::string conf = dir + "/config.conf";
+    if (access(conf.c_str(), R_OK) == 0) return conf;
+    return dir + "/config.toml";
 }
-std::string ruleEsc(const std::string& s) {
-    std::string o;
-    for (char c : s) { if (c == '\\') o += "\\\\"; else if (c == '\t') o += "\\t"; else if (c == '\n') o += "\\n"; else o += c; }
-    return o;
+static std::string ruleTrim(const std::string& s) {
+    size_t a=0,b=s.size(); while(a<b && (s[a]==' '||s[a]=='\t'||s[a]=='\r')) a++; while(b>a && (s[b-1]==' '||s[b-1]=='\t'||s[b-1]=='\r')) b--; return s.substr(a,b-a);
 }
-std::string ruleUnesc(const std::string& s) {
-    std::string o;
-    for (size_t i = 0; i < s.size(); i++) {
-        if (s[i] == '\\' && i + 1 < s.size()) { const char c = s[++i]; o += c == 't' ? '\t' : c == 'n' ? '\n' : c; }
-        else o += s[i];
+static std::string ruleUnquote(const std::string& s) {
+    std::string t=ruleTrim(s);
+    if (t.size()>=2 && ((t.front()=='"'&&t.back()=='"')||(t.front()=='\''&&t.back()=='\''))) {
+        std::string o; for (size_t i=1;i+1<t.size();i++){ char c=t[i]; if(c=='\\' && i+1<t.size()-1){ char n=t[++i]; o+= (n=='n'?'\n':n=='t'?'\t':n); } else o+=c; }
+        return o;
     }
-    return o;
+    return t;
 }
-std::string ruleLower(std::string s) { for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; }
-bool ruleIsPlain(const std::string& p) { return p.find_first_of("^$.*+?[]()|\\") == std::string::npos; }
-// The same match Hyprland does (the whole text), so the counter of "open now" tells the truth.
-bool ruleMatch(const std::string& pat, const std::string& text, bool part) {
+static std::string ruleQuote(const std::string& s) {
+    std::string o="\""; for(char c: s){ if(c=='\\'||c=='"') o+='\\'; if(c=='\n'){o+="n"; continue;} o+=c; } o+='"'; return o;
+}
+static std::string ruleLower(std::string s) { for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; }
+static bool ruleRegexMatch(const std::string& pat, const std::string& text) {
     if (pat.empty()) return true;
-    if (ruleIsPlain(pat)) return part ? ruleLower(text).find(ruleLower(pat)) != std::string::npos : ruleLower(text) == ruleLower(pat);
-    std::string p = pat;
-    if (p.rfind("(?i)", 0) == 0) p = p.substr(4);
-    try { return std::regex_match(text, std::regex(p, std::regex::ECMAScript | std::regex::icase)); } catch (...) { return false; }
+    try { std::regex re(pat, std::regex::ECMAScript | std::regex::icase); return std::regex_search(text, re); }
+    catch (...) { return ruleLower(text).find(ruleLower(pat)) != std::string::npos; }
 }
 int ruleCountOpen(const RuleItem& r) {
     int n = 0;
-    for (const auto& w : g_openWindows) if (ruleMatch(r.cls, w.first, false) && ruleMatch(r.title, w.second, true)) n++;
+    for (const auto& w : g_openWindows) if (ruleRegexMatch(r.appid, w.first) && ruleRegexMatch(r.title, w.second)) n++;
     return n;
 }
 void loadOpenWindows() {
     g_openWindows.clear();
-    for (const std::string& l : linesOf(captureCmd("hyprctl clients -j 2>/dev/null | jq -r '.[]|select(.mapped)|[.class,.title]|@tsv' 2>/dev/null"))) {
+    for (const std::string& l : linesOf(captureCmd("mmsg get all-clients 2>/dev/null | jq -r '.clients[] | [(.appid // \"\"), (.title // \"\")] | @tsv' 2>/dev/null"))) {
         const size_t t = l.find('\t');
-        if (t == std::string::npos || t == 0) continue;
+        if (t == std::string::npos) continue;
         g_openWindows.push_back({l.substr(0, t), l.substr(t + 1)});
     }
 }
 
+static std::vector<RuleItem> parseMangoRules(const std::string& text) {
+    std::vector<RuleItem> out; RuleItem cur; std::string section; bool inRule=false; int n=0;
+    auto flush=[&](){ if(inRule && (!cur.appid.empty() || !cur.title.empty() || cur.floating!=-1 || cur.fullscreen!=-1 || cur.width||cur.height)) { if(cur.id.empty()) cur.id = "r"+std::to_string(++n); out.push_back(cur); } cur=RuleItem{}; inRule=false; };
+    std::istringstream in(text); std::string line;
+    while (std::getline(in, line)) {
+        std::string t = ruleTrim(line);
+        if (t.size()>2 && t[0]=='[' && t[1]=='[' && t.back()==']' && t[t.size()-2]==']') {
+            flush();
+            section = t.substr(2, t.size()-4);
+            inRule = (section == "rule.window_rule" || section == "rule.window_rule_once");
+            cur = RuleItem{}; cur.once = (section == "rule.window_rule_once"); cur.id = "r"+std::to_string(++n);
+            continue;
+        }
+        if (!inRule || t.empty() || t[0]=='#') continue;
+        const size_t eq = t.find('='); if (eq==std::string::npos) continue;
+        std::string k = ruleTrim(t.substr(0,eq)); std::string v = ruleTrim(t.substr(eq+1));
+        if (k=="appid" || k=="app_id") cur.appid = ruleUnquote(v);
+        else if (k=="title") cur.title = ruleUnquote(v);
+        else if (k=="is_floating") cur.floating = (v=="1"||v=="true") ? 1 : 0;
+        else if (k=="is_fullscreen") cur.fullscreen = (v=="1"||v=="true") ? 1 : 0;
+        else if (k=="width") cur.width = std::atoi(v.c_str());
+        else if (k=="height") cur.height = std::atoi(v.c_str());
+        else cur.extra.push_back(t);
+    }
+    flush();
+    return out;
+}
+
+static std::string serializeMangoRules(const std::string& original, const std::vector<RuleItem>& rules) {
+    std::vector<std::string> lines; { std::istringstream in(original); std::string line; while (std::getline(in,line)) lines.push_back(line); }
+    std::vector<std::string> out; out.reserve(lines.size()+rules.size()*6+4);
+    bool skipping=false; int first=-1;
+    for (size_t i=0;i<lines.size();i++) {
+        std::string t = ruleTrim(lines[i]);
+        if (t.size()>2 && t[0]=='[' && t[1]=='[' && t.back()==']' && t[t.size()-2]==']') {
+            std::string section = t.substr(2,t.size()-4);
+            bool isRule = (section=="rule.window_rule" || section=="rule.window_rule_once");
+            if (isRule) { if (first<0) first = (int)out.size(); skipping=true; continue; }
+            skipping=false;
+        }
+        if (!skipping) out.push_back(lines[i]);
+    }
+    std::vector<std::string> block;
+    for (const auto& r : rules) {
+        block.push_back(r.once ? "[[rule.window_rule_once]]" : "[[rule.window_rule]]");
+        if (!r.appid.empty()) block.push_back(std::string("app_id = ") + ruleQuote(r.appid));
+        if (!r.title.empty()) block.push_back(std::string("title = ") + ruleQuote(r.title));
+        if (r.floating == 1) block.push_back("is_floating = 1");
+        else if (r.floating == 0) block.push_back("is_floating = 0");
+        if (r.fullscreen == 1) block.push_back("is_fullscreen = 1");
+        else if (r.fullscreen == 0) block.push_back("is_fullscreen = 0");
+        if (r.width > 0) block.push_back("width = " + std::to_string(r.width));
+        if (r.height > 0) block.push_back("height = " + std::to_string(r.height));
+        for (const auto& e : r.extra) block.push_back(e);
+        block.push_back("");
+    }
+    if (first < 0) { if(!out.empty() && !out.back().empty()) out.push_back(""); out.insert(out.end(), block.begin(), block.end()); }
+    else out.insert(out.begin()+first, block.begin(), block.end());
+    std::string res; for (size_t i=0;i<out.size();i++){ res+=out[i]; res+="\n"; } return res;
+}
+
 void saveRules() {
-    std::ofstream f(rulesPath(), std::ios::trunc);
-    for (const RuleItem& r : g_rules)
-        f << ruleEsc(r.id) << '\t' << ruleEsc(r.cls) << '\t' << ruleEsc(r.title) << '\t' << r.workspace << '\t' << (r.silent ? 1 : 0) << '\t' << ruleEsc(r.monitor) << '\t' << r.mode << '\t'
-          << (r.center ? 1 : 0) << '\t' << ruleEsc(r.size) << '\t' << r.opacity << '\t' << (r.pin ? 1 : 0) << '\t' << r.blur << '\n';
-    f.close();
-    spawn({"hyprctl", "reload"});
+    const std::string path = mangoMainConfigPath();
+    const std::string orig = readFile(path);
+    if (orig.empty()) return;
+    const char* xdg = std::getenv("XDG_STATE_HOME");
+    const std::string state = std::string(xdg && *xdg ? xdg : std::string(getenv("HOME")?getenv("HOME"):"") + "/.local/state") + "/rei";
+    mkdir(state.c_str(), 0755);
+    const std::string baseline = state + "/mango-baseline";
+    if (access(baseline.c_str(), R_OK) != 0) { std::ofstream f(baseline, std::ios::trunc); f << orig; }
+    const std::string text = serializeMangoRules(orig, g_rules);
+    const std::string cand = path + ".rei-rules-check";
+    { std::ofstream f(cand, std::ios::trunc); f << text; if (!f.good()) { std::remove(cand.c_str()); return; } }
+    std::string out = captureCmd(("mango -c '" + cand + "' -d -p 2>&1; echo __RC__$?").c_str());
+    const bool ok = out.find("__RC__0") != std::string::npos && out.find("[ERROR]") == std::string::npos;
+    if (!ok) { std::remove(cand.c_str()); return; }
+    const std::string tmp = path + ".rei-rules-tmp";
+    { std::ofstream f(tmp, std::ios::trunc); f << text; if (!f.good()) { std::remove(tmp.c_str()); std::remove(cand.c_str()); return; } }
+    std::remove(cand.c_str());
+    if (rename(tmp.c_str(), path.c_str()) != 0) { std::remove(tmp.c_str()); return; }
+    spawn({"mmsg", "dispatch", "reload_config"});
 }
 
 std::string ruleSummary(const RuleItem& r) {
     std::vector<std::string> p;
-    if (r.workspace > 0) p.push_back(std::string(("Workspace")) + " " + std::to_string(r.workspace));
-    if (!r.monitor.empty()) p.push_back(r.monitor);
-    if (r.mode == 1) p.push_back(("Floating"));
-    if (r.mode == 2) p.push_back(("Tiled"));
-    if (r.center) p.push_back(("Centered"));
-    if (!r.size.empty()) p.push_back(r.size);
-    if (r.opacity < 100) p.push_back(std::string(("Opacity")) + " " + std::to_string(r.opacity) + "%");
-    if (r.pin) p.push_back(("Pinned"));
-    if (r.blur == 1) p.push_back(("No blur"));
-    if (r.blur == 2) p.push_back(("Blur"));
+    if (r.once) p.push_back(("Once"));
+    if (r.floating == 1) p.push_back(("Floating"));
+    if (r.floating == 0) p.push_back(("Tiled"));
+    if (r.fullscreen == 1) p.push_back(("Fullscreen"));
+    if (r.fullscreen == 0) p.push_back(("Not fullscreen"));
+    if (r.width > 0 || r.height > 0) p.push_back(std::to_string(r.width) + "x" + std::to_string(r.height));
     if (p.empty()) return ("No action yet: open the rule to choose what it does.");
-    std::string o;
-    for (const auto& s : p) o += (o.empty() ? "" : "  ·  ") + s;
-    return o;
+    std::string o; for (const auto& s : p) o += (o.empty() ? "" : "  ·  ") + s; return o;
 }
 
-// The rows of every rule go at the end of the Hyprland page: its summary and, for the one that is open, its options.
 void rebuildRuleRows() {
     loadOpenWindows();
     for (auto& pg : g.pages) {
-        if (pg.name != "Hyprland") continue;
+        if (pg.name != "Mango") continue;
         while (!pg.rows.empty() && pg.rows.back().key.compare(0, 5, "rule:") == 0 && pg.rows.back().key != "rule:add" && pg.rows.back().key != "rule:pick") pg.rows.pop_back();
         for (auto& r : pg.rows) {
             if (r.key != "rule:pick") continue;
             r.opts.clear();
             std::set<std::string> seen;
             for (const auto& w : g_openWindows) if (seen.insert(w.first).second) r.opts.push_back({w.first, w.first});
-            {  // the programs of the shell that are installed, open or not (their windows have the class rei-<name>)
-                char exe[4096];
-                const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-                const std::string dir = n > 0 ? std::string(exe, static_cast<size_t>(n)).substr(0, std::string(exe, static_cast<size_t>(n)).rfind('/') + 1) : "";
-                for (const char* name : {"settings", "tools", "player", "files", "text", "images", "calculator", "viewer", "disks", "videos", "software"}) {
-                    const std::string cls = std::string("rei-") + name;
-                    if (!dir.empty() && access((dir + cls).c_str(), X_OK) == 0 && seen.insert(cls).second) r.opts.push_back({cls, cls});
-                }
+            char exe[4096]; const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+            const std::string dir = n > 0 ? std::string(exe, static_cast<size_t>(n)).substr(0, std::string(exe, static_cast<size_t>(n)).rfind('/') + 1) : "";
+            for (const char* name : {"settings", "tools", "player", "files", "text", "images", "calculator", "viewer", "disks", "videos", "software"}) {
+                const std::string cls = std::string("rei-") + name;
+                if (!dir.empty() && access((dir + cls).c_str(), X_OK) == 0 && seen.insert(cls).second) r.opts.push_back({cls, cls});
             }
             std::sort(r.opts.begin(), r.opts.end());
         }
-        Opts wsOpts = {{"0", "Any"}}, monOpts = {{"-", "Any"}};
-        for (int i = 1; i <= 10; i++) wsOpts.push_back({std::to_string(i), std::to_string(i)});
-        for (const auto& m : g_mons) monOpts.push_back({m.name, m.name});
         for (const RuleItem& it : g_rules) {
             const std::string k = "rule:" + it.id + ":";
-            Row head{Rule, k + "head", it.cls.empty() ? it.title : it.title.empty() ? it.cls : it.cls + "  ·  " + it.title, ruleSummary(it)};
-            head.section = "Rules";
-            pg.rows.push_back(head);
+            const std::string label = it.appid.empty() ? (it.title.empty() ? std::string("(any)") : it.title) : (it.title.empty() ? it.appid : it.appid + "  ·  " + it.title);
+            Row head{Rule, k + "head", label, ruleSummary(it)}; head.section = "Rules"; pg.rows.push_back(head);
             if (g_ruleOpen != it.id) continue;
-            g.val[k + "class"] = it.cls; g.val[k + "title"] = it.title; g.val[k + "workspace"] = std::to_string(it.workspace); g.val[k + "silent"] = it.silent ? "1" : "0";
-            g.val[k + "monitor"] = it.monitor.empty() ? "-" : it.monitor; g.val[k + "mode"] = std::to_string(it.mode); g.val[k + "center"] = it.center ? "1" : "0";
-            g.val[k + "size"] = it.size; g.val[k + "opacity"] = std::to_string(it.opacity); g.val[k + "pin"] = it.pin ? "1" : "0"; g.val[k + "blur"] = std::to_string(it.blur);
+            g.val[k + "appid"] = it.appid; g.val[k + "title"] = it.title; g.val[k + "once"] = it.once ? "1" : "0";
+            g.val[k + "floating"] = std::to_string(it.floating); g.val[k + "fullscreen"] = std::to_string(it.fullscreen);
+            g.val[k + "width"] = it.width > 0 ? std::to_string(it.width) : ""; g.val[k + "height"] = it.height > 0 ? std::to_string(it.height) : "";
             std::vector<Row> opts = {
-                {Text, k + "class", "App class", "A plain word is the exact class, whatever the capitals (firefox). With regex characters it is a regular expression."},
-                {Text, k + "title", "Title contains", "Optional: only the windows whose title has this text."},
-                {Choice, k + "workspace", "Open on workspace", "The workspace the app opens on.", wsOpts},
-                {Toggle, k + "silent", "Do not switch to it", "The app opens on that workspace without taking you there."},
-                {Split, k + "monitor", "Open on screen", "The screen the app opens on.", monOpts},
-                {Choice, k + "mode", "Window mode", "Floating windows can be moved freely; tiled ones share the screen.", {{"0", "As it comes"}, {"1", "Floating"}, {"2", "Tiled"}}},
-                {Toggle, k + "center", "Center it", "A floating window opens in the middle of the screen."},
-                {Text, k + "size", "Size", "For a floating window, as WIDTHxHEIGHT in pixels, like 900x600. Empty for the size it asks for."},
-                {Slider, k + "opacity", "Opacity", "How see-through the window is (100 is solid).", {}, 30, 100, 5, "%"},
-                {Toggle, k + "pin", "Show on every workspace", "A floating window that follows you across workspaces."},
-                {Choice, k + "blur", "Blur", "Blur what is behind this app when it is see-through. Windows that draw their own rounded corners (Settings, Tools) look best without it.", {{"0", "As it comes"}, {"1", "Off"}, {"2", "On"}}},
+                {Text, k + "appid", "App ID (regex)", "Matches app_id (regex). Leave empty to match any app."},
+                {Text, k + "title", "Title (regex)", "Matches window title (regex). Leave empty to match any title."},
+                {Toggle, k + "once", "Apply once", "Use window_rule_once (applies only the first time)."},
+                {Choice, k + "floating", "Floating", "Force floating/tiled, or leave unset.", {{"-1","As it comes"},{"1","Floating"},{"0","Tiled"}}},
+                {Choice, k + "fullscreen", "Fullscreen", "Force fullscreen state, or leave unset.", {{"-1","As it comes"},{"1","Fullscreen"},{"0","Not fullscreen"}}},
+                {Text, k + "width", "Width", "Window width in pixels (empty = unset)."},
+                {Text, k + "height", "Height", "Window height in pixels (empty = unset)."},
                 {Info, k + "matches", "Open now", ""},
             };
             const int n = ruleCountOpen(it);
@@ -2582,72 +2364,33 @@ void rebuildRuleRows() {
     g.dirty = true;
 }
 
-void loadRules() {
-    g_rules.clear();
-    std::istringstream in(readFile(rulesPath()));
-    for (std::string line; std::getline(in, line);) {
-        const auto f = splitOn(line, '\t');
-        if (f.size() < 11) continue;
-        RuleItem r;
-        r.id = ruleUnesc(f[0]); r.cls = ruleUnesc(f[1]); r.title = ruleUnesc(f[2]);
-        r.workspace = std::atoi(f[3].c_str()); r.silent = f[4] == "1"; r.monitor = ruleUnesc(f[5]); r.mode = std::atoi(f[6].c_str());
-        r.center = f[7] == "1"; r.size = ruleUnesc(f[8]); r.opacity = std::clamp(std::atoi(f[9].c_str()), 10, 100); r.pin = f[10] == "1";
-        r.blur = f.size() > 11 ? std::clamp(std::atoi(f[11].c_str()), 0, 2) : 0;
-        if (!r.id.empty()) g_rules.push_back(r);
-    }
-    rebuildRuleRows();
-}
 
 void ruleAdd(const std::string& raw) {
-    std::string cls = raw;
-    while (!cls.empty() && std::isspace(static_cast<unsigned char>(cls.back()))) cls.pop_back();
-    while (!cls.empty() && std::isspace(static_cast<unsigned char>(cls.front()))) cls.erase(cls.begin());
-    if (cls.empty()) return;
-    RuleItem r;
-    r.id = std::to_string(static_cast<long long>(std::time(nullptr))) + std::to_string(g_ruleCounter++);
-    r.cls = cls;
-    g_rules.push_back(r);
-    g_ruleOpen = r.id;
-    saveRules();
-    g_rulesRebuild = true;
+    std::string v = raw; while(!v.empty() && std::isspace((unsigned char)v.back())) v.pop_back(); while(!v.empty() && std::isspace((unsigned char)v.front())) v.erase(v.begin());
+    if (v.empty()) return;
+    RuleItem r; r.id = std::to_string((long long)std::time(nullptr)) + std::to_string(g_ruleCounter++); r.appid = v;
+    g_rules.push_back(r); g_ruleOpen = r.id; saveRules(); g_rulesRebuild = true;
 }
 void ruleRemove(const std::string& id) {
-    g_rules.erase(std::remove_if(g_rules.begin(), g_rules.end(), [&](const RuleItem& r) { return r.id == id; }), g_rules.end());
-    if (g_ruleOpen == id) g_ruleOpen.clear();
-    saveRules();
-    g_rulesRebuild = true;
+    g_rules.erase(std::remove_if(g_rules.begin(), g_rules.end(), [&](const RuleItem& r){ return r.id==id; }), g_rules.end());
+    if (g_ruleOpen == id) g_ruleOpen.clear(); saveRules(); g_rulesRebuild = true;
 }
-
-// A setting of a rule changed. (The rows are built again from the loop, not here: the row that asked is one of those that go.)
 void ruleSend(const std::string& keyIn, const std::string& valueIn) {
     const std::string key = keyIn, value = valueIn;
     if (key == "rule:add" || key == "rule:pick") { ruleAdd(value); return; }
-    const size_t a = key.find(':', 5);
-    if (a == std::string::npos) return;
+    const size_t a = key.find(':', 5); if (a == std::string::npos) return;
     const std::string id = key.substr(5, a - 5), field = key.substr(a + 1);
     for (RuleItem& r : g_rules) {
         if (r.id != id) continue;
-        if (field == "class") r.cls = value;
+        if (field == "appid" || field == "class") r.appid = value; // accept old key
         else if (field == "title") r.title = value;
-        else if (field == "workspace") r.workspace = std::clamp(std::atoi(value.c_str()), 0, 10);
-        else if (field == "silent") r.silent = value == "1";
-        else if (field == "monitor") r.monitor = value == "-" ? "" : value;
-        else if (field == "mode") r.mode = std::clamp(std::atoi(value.c_str()), 0, 2);
-        else if (field == "center") r.center = value == "1";
-        else if (field == "size") {
-            int w = 0, h = 0;
-            char x = 0;
-            std::istringstream ss(value);
-            if (value.empty()) r.size.clear();
-            else if ((ss >> w >> x >> h) && (x == 'x' || x == 'X') && w > 50 && h > 50) r.size = std::to_string(w) + "x" + std::to_string(h);
-        }
-        else if (field == "opacity") r.opacity = std::clamp(std::atoi(value.c_str()), 10, 100);
-        else if (field == "pin") r.pin = value == "1";
-        else if (field == "blur") r.blur = std::clamp(std::atoi(value.c_str()), 0, 2);
+        else if (field == "once") r.once = (value == "1");
+        else if (field == "floating" || field == "mode") { int m = std::atoi(value.c_str()); r.floating = (m==1||m==2) ? (m==2?0:1) : (m==0?-1:m); if (field=="mode") r.floating = (m==1?1:(m==2?0:-1)); }
+        else if (field == "fullscreen") r.fullscreen = std::clamp(std::atoi(value.c_str()), -1, 1);
+        else if (field == "width") r.width = std::max(0, std::atoi(value.c_str()));
+        else if (field == "height") r.height = std::max(0, std::atoi(value.c_str()));
         else return;
-        saveRules();
-        g_rulesRebuild = true;
-        return;
+        saveRules(); g_rulesRebuild = true; return;
     }
 }
 
@@ -2679,7 +2422,7 @@ double cardW();
 
 struct SysInfo {
     bool loaded = false;
-    std::string distro = "Linux", distroId = "arch", host, user, kernel, cpu, gpu, shell, packages, hyprland, session;
+    std::string distro = "Linux", distroId = "arch", host, user, kernel, cpu, gpu, shell, packages, wm, session;
     std::string memText, diskText;
     double memFrac = 0, diskFrac = 0;
     Clock::time_point stamp;
@@ -2759,11 +2502,9 @@ void loadSysInfo() {
     s.shell = sh ? std::string(sh).substr(std::string(sh).rfind('/') + 1) : "sh";
     std::string pk = runLine("xbps-query -l 2>/dev/null | wc -l");
     s.packages = (!pk.empty() ? pk : "0") + " xbps";
-    const std::string hv = runLine("hyprctl version 2>/dev/null | head -1");
-    char ver[64] = "";
-    s.hyprland = std::sscanf(hv.c_str(), "Hyprland %63s", ver) == 1 ? std::string("Hyprland ") + ver : "";
-    if (compositorName() == "Niri") s.hyprland = runLine("niri --version 2>/dev/null | head -1");
-    if (compositorName() == "Sway") s.hyprland = runLine("swaymsg -r -t get_version 2>/dev/null | jq -r '\"SwayFX/sway \" + .human_readable' 2>/dev/null | head -1");
+    const std::string mv = captureCmd("mmsg get version 2>/dev/null");
+    std::string ver = jsonString(mv, "version", "");
+    s.wm = ver.empty() ? "MangoWC" : ("MangoWC " + ver);
     s.session = std::getenv("WAYLAND_DISPLAY") ? "Wayland" : "X11";
     refreshSysLive();
 }
@@ -2838,16 +2579,12 @@ double aboutLayout(std::vector<AboutTile>& t, double& heroY) {
 double cardH();
 std::string compositorVersionLine(std::string& second) {
     const std::string name = compositorName();
-    if (name == "Sway") {
-        const std::string fx = runLine("swaymsg -r -t get_version 2>/dev/null | jq -r .human_readable 2>/dev/null | head -1");
-        const std::string base = runLine("sway --version 2>/dev/null | head -1");  // "swayfx version 0.6 (based on sway 1.12.0)"
-        const size_t at = base.find("based on sway ");
-        std::string sv = at == std::string::npos ? "" : base.substr(at + 14);
-        if (!sv.empty() && sv.back() == ')') sv.pop_back();
-        second = (sv.empty() ? "" : "sway " + sv + " · ") + (std::getenv("WAYLAND_DISPLAY") ? "Wayland" : "X11");
-        return "SwayFX" + (fx.empty() ? "" : " " + fx);
-    }
     second = std::getenv("WAYLAND_DISPLAY") ? "Wayland" : "X11";
+    if (name == "MangoWC") {
+        const std::string mv = captureCmd("mmsg get version 2>/dev/null");
+        const std::string ver = jsonString(mv, "version", "");
+        return ver.empty() ? "MangoWC" : ("MangoWC " + ver);
+    }
     return name;
 }
 void drawCompositorPlaceholder(cairo_t* cr) {
@@ -2981,14 +2718,11 @@ bool moduleUsed(const std::string& id) {
     return g.otherLayout.find("\"" + id + "\"") != std::string::npos;
 }
 bool rowAvailable(const Row& r) {
-    if (r.key == "niri:status") return g.val["niri:status"].compare(0, 5, "error") == 0;
-    if (r.key == "niri:borderWidth") return g.val["niri:border"] == "1";
-    if (r.key == "niri:ringWidth") return g.val["niri:ring"] == "1";
-    if (r.key == "niri:shadowSoftness") return g.val["niri:shadow"] == "1";
+
     if (r.key == "mango:status") return g.val["mango:status"].compare(0, 5, "error") == 0;
     if (r.key == "mango:shadowBlur") return g.val["mango:shadows"] == "1";
     if (r.key == "mon:enabled") return g_mons.size() > 1;
-    if (r.key == "magnifier" || r.key == "screenshotWindows") return compositorName() == "Hyprland";
+    if (r.key == "magnifier") return false;
     if (r.key == "dockAutoHide" || r.key == "dockPin" || r.key == "dockMedia" || r.key == "dockLauncher" || r.key == "dockMagnify" || r.key == "dockIconSize" || r.key == "dockPinned") return g.val["dock"] == "1";
     if (r.key == "groupLooksReset") return g.val["groupStyle"] == "separated" && (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom");
     if (r.key == "groupSpacing") return g.val["layoutFor"] != "v" && (g.val["groupStyle"] == "pills" || g.val["groupStyle"] == "separated");
@@ -3031,7 +2765,7 @@ bool rowAvailable(const Row& r) {
     if (r.key == "dynamicIsland") return g.val["barStyle"] == "island" || g.val["barStyle"] == "split";
     if (r.key == "islandRounding") return g.val["barStyle"] == "island";
     if (r.key == "iconStyle") return g.val["materialIcons"] != "1";
-    if (r.key == "workspaces") return moduleUsed("workspaces") && compositorName() != "Niri";  // niri's workspaces are dynamic: the bar shows the ones that exist
+    if (r.key == "workspaces") return moduleUsed("workspaces");
     if (r.key == "workspaceStyle") {  // the full list, or Dots / M3 only in the group styles
         const bool grp = (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom") && g.val["groupStyle"] != "free";
         return moduleUsed("workspaces") && (r.opts.size() == 2) == grp;
@@ -3039,10 +2773,10 @@ bool rowAvailable(const Row& r) {
     if (r.key == "workspaceNumbers") return moduleUsed("workspaces") && (g.val["workspaceStyle"] == "default" || g.val["workspaceStyle"] == "pill" || g.val["workspaceStyle"] == "ring" || g.val["workspaceStyle"] == "m3");
     if (r.key == "batteryPercent") return moduleUsed("battery");
     if (r.key == "specialWorkspaceIndicator" || r.key == "specialWorkspacePlacement")
-        return compositorName() == "Hyprland" && moduleUsed("workspaces") &&
+        return compositorName() == "MangoWC" && moduleUsed("workspaces") &&
                (r.key != "specialWorkspacePlacement" || g.val["specialWorkspaceIndicator"] == "focus" || g.val["specialWorkspaceIndicator"] == "compact");
     if (r.key == "workspaceApps") return g.val["workspaceStyle"] != "gnome" && g.val["workspaceStyle"] != "bar";
-    if (r.key == "overviewLive" || r.key == "overviewBackground" || r.key == "overviewLauncher" || r.key == "overviewIcon" || r.key == "overviewPosition" || r.key == "overviewPlacement") return compositorName() == "Hyprland";
+    if (r.key == "overviewLive" || r.key == "overviewBackground" || r.key == "overviewLauncher" || r.key == "overviewIcon" || r.key == "overviewPosition" || r.key == "overviewPlacement") return false;
     if (r.key == "resStyle") {  // the full list, or without Bars in the group styles
         const bool grp = (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom") && g.val["groupStyle"] != "free";
         return moduleUsed("resources") && (r.opts.size() == 5) == grp;
@@ -5196,8 +4930,6 @@ void switchPage(int to) {
         g.pillTarget = 1;
     }
     g.secAnim.snap(chipIndex(to));
-    if (g.pages[to].name == "Hyprland") loadHypr();
-    if (g.pages[to].name == "Niri") loadNiri();
     if (g.pages[to].name == "Mango") loadMango();
     if (g.pages[to].name == "System" || g.pages[to].name == "General" || g.pages[to].name == "Interface") loadSystem();
     if (g.pages[to].name == "Appearance") { loadThemes(); loadPresets(); }
@@ -5306,7 +5038,7 @@ double mapPointerY() { return g.py - kMargin + g.scroll; }
 std::string monitorPosCmd(const Mon& m) {
     if (m.name.empty()) return "";
     for (char c : m.name) if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_' && c != '.') return "";
-    return "python3 '" + scriptPath("hyprconf.py") + "' --monitor " + m.name + " --set position " + std::to_string(m.x) + "x" + std::to_string(m.y);
+    return "true";
 }
 void monitorsApply(size_t first) {
     std::string cmd;
@@ -5631,22 +5363,6 @@ void click() {
         else if (r.key == "collageReset") resetCollage();
         else if (r.key == "collageInherit") {
             if (ipc("collage monitor " + g.val["collageTarget"] + " inherit") == "ok") loadConfig();
-        }
-        else if (r.key == "hyprReset" && g_armed != r.key) { g_armed = r.key; g.dirty = true; }
-        else if (r.key == "hyprReset") {
-            g_armed.clear();
-            ipc("set borderColor 0");
-            g.val["borderColor"] = "0";
-            std::system(("python3 " + shq(scriptPath("hyprconf.py")) + " --restore >/dev/null 2>&1").c_str());
-            g_hyprLoaded = false;
-            loadHypr();
-        }
-        else if (r.key == "niriReset" && g_armed != r.key) { g_armed = r.key; g.dirty = true; }
-        else if (r.key == "niriReset") {
-            g_armed.clear();
-            std::system((niriCmd("--restore") + " >/dev/null").c_str());
-            g_niriLoaded = false;
-            loadNiri();
         }
         else if (r.key == "mangoReset" && g_armed != r.key) { g_armed = r.key; g.dirty = true; }
         else if (r.key == "mangoReset") {
@@ -6034,9 +5750,7 @@ int main() {
     loadWebapps();
     loadScreens();
     g_screensChanged = false;
-    preloadHypr();
-    if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Hyprland") loadHypr();
-    if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Niri") loadNiri();
+    /* legacy preload removed */
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Mango") loadMango();
     if (g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General" || g.pages[g.page].name == "Interface")) loadSystem();
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Appearance") { loadThemes(); loadPresets(); }
@@ -6133,7 +5847,6 @@ int main() {
         if (refreshHostname()) g.dirty = true;
         if (g.pages[g.page].about && g_sys.loaded && now - g_sys.stamp > std::chrono::seconds(3)) { refreshSysLive(); g.dirty = true; }
         if (mtimeOf(updatesPath()) != g.updStamp) { loadUpdates(); g.dirty = true; }
-        if (g.pages[g.page].name == "Niri" && niriPoll()) g.dirty = true;
         if (g.pages[g.page].name == "Mango" && mangoPoll()) g.dirty = true;
         {
             std::string accent = g.val.count("accent") ? g.val["accent"] : "";

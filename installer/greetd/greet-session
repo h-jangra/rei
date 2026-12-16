@@ -1,6 +1,6 @@
 #!/bin/sh
 # rei login screen: greetd starts this as the greeter user (/etc/greetd/config.toml).
-# Spawns a private host compositor (mango, niri, Hyprland or sway) running rei-greet.
+# Spawns the private MangoWC host running rei-greet.
 # A start that never shows a frame is retried twice, then the text greeter (agreety)
 # takes this boot's login. Log: /var/lib/rei-greet/log/greet.log.
 umask 077
@@ -35,10 +35,7 @@ text() {
     exec 1>&3 2>&4 0<&5 3>&- 4>&- 5<&-
     if command -v agreety >/dev/null 2>&1; then
         printf '\n  rei: %s, the text login this time (%s)\n\n' "$1" "$LOG"
-        if command -v niri-session >/dev/null 2>&1; then exec agreety --cmd niri-session; fi
         if command -v mango >/dev/null 2>&1; then exec agreety --cmd mango; fi
-        if command -v Hyprland >/dev/null 2>&1; then exec agreety --cmd Hyprland; fi
-        if command -v sway >/dev/null 2>&1; then exec agreety --cmd sway; fi
         exec agreety --cmd /bin/sh
     fi
     # no text greeter either: greetd starts us again; a pause keeps its restarts from running out
@@ -62,26 +59,18 @@ bye() {
     exit "$1"
 }
 
-# Host: first found of mango, niri, Hyprland, sway (or $REI_GREET_HOST_COMPOSITOR).
-# The config extension matters: mango and Hyprland pick their parser by it.
+# Host: MangoWC alone (the greeter's private host). $REI_GREET_HOST_COMPOSITOR must be
+# mango when set; any other name matches nothing and falls back to the text login.
 HOST=""; HOSTBIN=""
-for h in ${REI_GREET_HOST_COMPOSITOR:-mango niri hyprland sway}; do
+for h in ${REI_GREET_HOST_COMPOSITOR:-mango}; do
     case $h in
-    mango)    b=$(command -v mango 2>/dev/null) ;;
-    niri)     b=$(command -v niri 2>/dev/null) ;;
-    hyprland) b=$(command -v Hyprland 2>/dev/null) ;;
-    sway)     b=$(command -v sway 2>/dev/null) ;;
-    *)        b="" ;;
+    mango) b=$(command -v mango 2>/dev/null) ;;
+    *)     b="" ;;
     esac
     if [ -n "$b" ]; then HOST=$h; HOSTBIN=$b; break; fi
 done
-[ -n "$HOST" ] || text "no mango, niri, Hyprland or sway"
-case $HOST in
-mango)    cfg="$run/host.toml" ;;
-niri)     cfg="$run/host.kdl" ;;
-hyprland) cfg="$run/host.lua" ;;
-sway)     cfg="$run/host.conf" ;;
-esac
+[ -n "$HOST" ] || text "no mango"
+cfg="$run/host.toml"
 export REI_GREET_HOST=$HOST
 say "host $HOST ($HOSTBIN), greeter ${G:-missing}"
 
@@ -93,12 +82,7 @@ case $fails in '' | *[!0-9]*) fails=0 ;; esac
 # Generated from the published look; a rejecting host gets the plain config.
 validate() {
     local out rc
-    case $HOST in
-    mango)    out=$("$HOSTBIN" -p -c "$cfg" 2>&1) ;;
-    niri)     out=$("$HOSTBIN" validate -c "$cfg" 2>&1) ;;
-    hyprland) out=$("$HOSTBIN" --verify-config -c "$cfg" 2>&1) ;;
-    *)        out=$("$HOSTBIN" -C -c "$cfg" 2>&1) ;;  # sway
-    esac
+    out=$("$HOSTBIN" -p -c "$cfg" 2>&1)
     rc=$?
     [ $rc -ne 0 ] && say "$HOST config check failed: $(printf '%s' "$out" | head -n1)"
     return $rc
@@ -122,14 +106,10 @@ trap 'stop=1; [ -n "$hp" ] && kill "$hp" 2>/dev/null' TERM INT HUP
 try=1
 while :; do
     rm -f "$status"
-    if [ "$HOST" = mango ]; then hv=$("$HOSTBIN" -v 2>/dev/null | head -n1); else hv=$("$HOSTBIN" --version 2>/dev/null | head -n1); fi
+    hv=$("$HOSTBIN" -v 2>/dev/null | head -n1)
     say "try $try: $hv, $("$G" --version 2>/dev/null)"
     t0=$(uptime_s)
-    if [ "$HOST" = mango ]; then
-        "$HOSTBIN" -c "$cfg" -s "$G" <&5 3>&- 4>&- 5<&- &
-    else
-        "$HOSTBIN" -c "$cfg" <&5 3>&- 4>&- 5<&- &
-    fi
+    "$HOSTBIN" -c "$cfg" -s "$G" <&5 3>&- 4>&- 5<&- &
     hp=$!
     # Exit on the greeter's "session" status, not the host's voluntary quit: greetd
     # starts the user session only once this script exits, and force-kills a greeter

@@ -41,11 +41,8 @@ wifi_power() {
 }
 bt_present() { compgen -G '/sys/class/bluetooth/hci*' >/dev/null; }
 night_tool() {
-    # hyprsunset only works on Hyprland (its own colour-management protocol); everywhere else (niri...) wlsunset does the job.
-    if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && command -v wlsunset >/dev/null 2>&1; then echo wlsunset
-    elif command -v hyprsunset >/dev/null 2>&1; then echo hyprsunset
-    elif command -v wlsunset >/dev/null 2>&1; then echo wlsunset
-    fi
+    # wlsunset works on every wlroots compositor (MangoWC included): it is the only night-light tool here.
+    command -v wlsunset >/dev/null 2>&1 && echo wlsunset
 }
 
 # Night light: off | on.
@@ -60,8 +57,7 @@ night_apply() {
     temp="$(cfg_int nightTemp)"; temp="${temp:-4000}"
     if [ "$(night_want)" = on ]; then
         pgrep -x "$tool" >/dev/null 2>&1 && return 0
-        if [ "$tool" = hyprsunset ]; then setsid hyprsunset -t "$temp" >/dev/null 2>&1 &
-        else setsid wlsunset -t "$temp" -T "$((temp + 1))" >/dev/null 2>&1 & fi
+        setsid wlsunset -t "$temp" -T "$((temp + 1))" >/dev/null 2>&1 &
     else
         pkill -x "$tool" 2>/dev/null
         pkill -9 -x "$tool" 2>/dev/null

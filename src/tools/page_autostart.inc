@@ -221,7 +221,7 @@ struct AutostartPage final : ToolPage {
         const Rect add{W - addW, 0, addW, h};
         pill(cr, add, addL, "add-circle", g.color("primary"), g.color("on_primary"), hot(add, Add));
         double left = W - addW;
-        if (std::getenv("HYPRLAND_INSTANCE_SIGNATURE") || std::getenv("MANGO_INSTANCE_SIGNATURE")) {  // "Save open apps": the windows open now, with their workspaces
+        if (std::getenv("MANGO_INSTANCE_SIGNATURE")) {  // "Save open apps": the windows open now, with their tags
             const std::string l = asT("Save open apps");
             const double w = pillW(l, true) + 8;
             const Rect so{left - 8 - w, 0, w, h};

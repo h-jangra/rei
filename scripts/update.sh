@@ -71,7 +71,7 @@ git log --max-count=20 --format='  %h %s' "HEAD..$TARGET"  # (not piped into hea
 [ "$BEHIND" -le 20 ] || echo "  ... and $((BEHIND - 20)) more"
 [ "$CHECK" = 0 ] || exit 0
 
-# Files of the shell edited here (for example binds uncommented in hyprland/rei.lua) would be overwritten: they are set aside with
+# Files of the shell edited here would be overwritten: they are set aside with
 # `git stash` once the update is confirmed, and can be brought back afterwards.
 CHANGED="$(git status --porcelain --untracked-files=no)"
 if [ -n "$CHANGED" ]; then

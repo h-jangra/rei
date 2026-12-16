@@ -3,7 +3,8 @@
 
 No KDE tools needed. A change is written everywhere an app might look:
   - GTK 3 / 4: ~/.config/gtk-3.0|gtk-4.0/settings.ini, and gsettings when it exists
-  - the cursor for the compositor (hyprctl setcursor; on sway `seat xcursor_theme` and ~/.config/sway/appearance) and for old / X11 apps (~/.icons/default/index.theme)
+  - the cursor for the compositor (MangoWC takes it from cursor_theme / cursor_size of ~/.config/mango/config.conf|config.toml, applied
+    with `mmsg dispatch reload_config`) and for old / X11 apps (~/.icons/default/index.theme)
   - Qt: qt5ct / qt6ct, only when their config file is there
 It does not touch the GTK theme (colors) on purpose.
 
@@ -15,6 +16,7 @@ Usage:
   system_appearance.py --set font ui|mono FAMILY SIZE
 """
 import configparser
+import json
 import os
 import re
 import shutil
@@ -34,34 +36,47 @@ def run(*cmd):
         return ""
 
 
-NIRICONF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "niriconf.py")
-
-
-def on_niri():
-    return bool(os.environ.get("NIRI_SOCKET")) and bool(shutil.which("niri"))
-
-
-def on_sway():
-    return bool(os.environ.get("SWAYSOCK")) and bool(shutil.which("swaymsg"))
-
-
-def sway_cursor(theme, size):
-    """Sway draws its own pointer and takes the theme from `seat seat0 xcursor_theme`: set now (no reload), and written to the
-    `set $cursor_theme` / `set $cursor_size` lines of ~/.config/sway/appearance, which the config (and the gsettings it runs at login)
-    reads, so the choice is still there the next time sway starts."""
-    run("swaymsg", "seat", "seat0", "xcursor_theme", theme, str(size))
-    path = os.path.join(CONF, "sway", "appearance")
+def mangoconf_mod():
+    """scripts/mangoconf.py (the house editor of the MangoWC config), or None when it is not importable."""
     try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except OSError:
+        import mangoconf
+        return mangoconf
+    except ImportError:
+        return None
+
+
+def mango_cursor_values():
+    """cursor_theme / cursor_size as MangoWC reads them: what the pointer really is, so it wins over gsettings."""
+    mc = mangoconf_mod()
+    path = mc.main_config() if mc else None
+    if not path:
+        return {}
+    lines = (mc.read(path) or "").splitlines()
+    if path.endswith(".toml"):  # only [global]: the same names elsewhere in a .toml are not the cursor
+        start, end = mc.find_global_span(lines, True)
+        if start is None:
+            return {}
+        lines = lines[start:end]
+    out = {}
+    for line in lines:
+        m = re.match(r"\s*(cursor_theme|cursor_size)\s*=\s*(.*?)\s*(?:#.*)?$", line)
+        if m:
+            out[m.group(1)] = m.group(2).strip().strip('"')
+    return out
+
+
+def mango_cursor_set(theme, size):
+    """MangoWC draws its pointer from cursor_theme / cursor_size of its config: written the way Settings -> Mango writes one (a
+    candidate copy first, kept only when `mango -d -p` accepts it), then applied with `mmsg dispatch reload_config`."""
+    mc = mangoconf_mod()
+    if mc is None:
         return
-    name = f'"{theme}"' if re.search(r"\s", theme) else theme
-    new = re.sub(r"^set \$cursor_theme .*$", lambda m: f"set $cursor_theme {name}", text, flags=re.M)
-    new = re.sub(r"^set \$cursor_size .*$", lambda m: f"set $cursor_size {size}", new, flags=re.M)
-    if new != text:
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(new)
+
+    def apply(lines, is_toml):
+        lines = mc.set_key(lines, "cursor_theme", json.dumps(theme) if is_toml else theme, is_toml)
+        return mc.set_key(lines, "cursor_size", str(size), is_toml)
+
+    mc.commit(apply)
 
 
 def themes(kind):
@@ -132,10 +147,9 @@ def split_font(spec, default_size=11):
 def get():
     cursor = gsettings_get("cursor-theme") or ini_get("gtk-cursor-theme-name")
     size = gsettings_get("cursor-size") or ini_get("gtk-cursor-theme-size") or "24"
-    if on_niri():  # what niri itself uses wins: it is what the pointer really is
-        got = dict(l.split("=", 1) for l in run(NIRICONF, "--dump", "cursorTheme", "cursorSize").splitlines() if "=" in l)
-        cursor = got.get("cursorTheme") or cursor
-        size = got.get("cursorSize") or size
+    got = mango_cursor_values()  # what MangoWC itself uses wins: it is what the pointer really is
+    cursor = got.get("cursor_theme") or cursor
+    size = got.get("cursor_size") or size
     icons = gsettings_get("icon-theme") or ini_get("gtk-icon-theme-name")
     ui = gsettings_get("font-name") or ini_get("gtk-font-name")
     mono = gsettings_get("monospace-font-name")
@@ -207,13 +221,7 @@ def set_cursor(theme, size):
     if shutil.which("kwriteconfig6"):
         run("kwriteconfig6", "--file", "kcminputrc", "--group", "Mouse", "--key", "cursorTheme", theme)
         run("kwriteconfig6", "--file", "kcminputrc", "--group", "Mouse", "--key", "cursorSize", str(size))
-    if os.environ.get("HYPRLAND_INSTANCE_SIGNATURE") and shutil.which("hyprctl"):
-        run("hyprctl", "setcursor", theme, str(size))
-    if on_niri():
-        # niri takes its cursor (and the XCURSOR_* of the programs it starts) from its own config: the rei file of Settings -> Niri
-        run(NIRICONF, "--set", "cursorTheme", theme, "cursorSize", str(size))
-    if on_sway():
-        sway_cursor(theme, size)
+    mango_cursor_set(theme, size)
 
 
 def set_icons(theme):

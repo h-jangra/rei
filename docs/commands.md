@@ -111,7 +111,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | Command | Does |
 |---|---|
 | `osk [toggle\|open\|close]` | On-screen keyboard; it opens on the focused monitor |
-| `magnifier [get\|in\|out\|reset\|set N]` | Screen magnifier (Hyprland cursor zoom) |
+
 
 ### Timers, stopwatch, reminders
 

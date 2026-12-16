@@ -7,7 +7,7 @@ A software store for Arch and Void Linux, a program of its own (`rei-software`, 
 ## Launching it
 
 - **Application menu / launcher:** look for **Software**; `rei update` and the installer add its entry. From a terminal or a key bind: `rei software`; in Tools > Keybinds it is a Shell action.
-- It opens floating and centred (there is a Hyprland rule for it, like Discover's).
+- It opens floating and centred when the MangoWC window rule for it is enabled (repo template).
 - It needs `flatpak` and/or `pacman` and/or `xbps-query` + `xbps-install` (Void); for the AUR, `yay` or `paru`. A source that is not on your system is shown as off in its Settings. Software can use icons from `archlinux-appstream-data` for packages you have yet to install. Reading its JPEG XL icons requires an optional `libjxl` build dependency.
 
 ## The window

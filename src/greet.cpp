@@ -7,7 +7,7 @@
 //   rei-greet --demo          same face over your session; password "rei", Esc leaves
 //   rei-greet --shot DIR      paint the states as PNGs, no Wayland
 //   rei-greet --sync          publish the look for the greeter user
-//   rei-greet host-config mango|niri|hyprland|sway [--plain]
+//   rei-greet host-config mango [--plain]
 
 #include <cairo.h>
 #include "greetdata.h"
@@ -91,14 +91,6 @@ std::string userConfigFile() {
     for (const std::string& old : {home + "/rei-user/config.json", home + "/rei/config.json"})
         if (access(old.c_str(), F_OK) == 0) return old;
     return now;
-}
-std::string exeDir() {
-    char buf[PATH_MAX];
-    const ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
-    if (n <= 0) return ".";
-    buf[n] = 0;
-    const std::string p(buf);
-    return p.substr(0, p.rfind('/'));
 }
 // A file the greeter user may be handed: regular, size-capped, never a link (look/ is user-writable).
 std::string readCappedNoFollow(const std::string& path, size_t cap) {
@@ -817,15 +809,12 @@ void runDetached(const char* file, std::initializer_list<const char*> args) {
 }
 void hostQuit() {
     // Only quit a host greet-session spawned for us (REI_GREET_HOST): quitting a host we
-    // are merely a guest on would close the owner's session.
+    // are merely a guest on would close the owner's session. MangoWC is the only host;
+    // any other name is an explicit no-op, never another compositor's quit command.
     if (g.demo) return;
     const char* host = std::getenv("REI_GREET_HOST");
     if (!host || !*host) return;
-    if (std::strcmp(host, "sway") == 0) runDetached("swaymsg", {"exit"});
-    else if (std::strcmp(host, "mango") == 0) runDetached("mmsg", {"dispatch quit"});
-    else if (std::strcmp(host, "niri") == 0) runDetached("niri", {"msg", "action", "quit"});
-    // (the generated Hyprland config is always Lua mode, so the dispatch form is hl.dsp.exit())
-    else if (std::strcmp(host, "hyprland") == 0) runDetached("hyprctl", {"dispatch", "hl.dsp.exit()"});
+    if (std::strcmp(host, "mango") == 0) runDetached("mmsg", {"dispatch quit"});
 }
 
 void cycleUser(int dir) {
@@ -851,16 +840,8 @@ void switchLayout() {
     if (g.layouts.size() < 2) return;
     const char* host = std::getenv("REI_GREET_HOST");
     if (!host || !*host) return;
-    if (std::strcmp(host, "sway") == 0) {
-        runDetached("swaymsg", {"input type:keyboard xkb_switch_layout next"});
-        g.layoutIdx = (g.layoutIdx + 1) % g.layouts.size();  // (sway sends no group event we can rely on here)
-    } else if (std::strcmp(host, "mango") == 0) {
-        runDetached("mmsg", {"dispatch switch_layout"});
-    } else if (std::strcmp(host, "niri") == 0) {
-        runDetached("niri", {"msg", "action", "switch-layout"});
-    } else if (std::strcmp(host, "hyprland") == 0) {
-        runDetached("hyprctl", {"switchxkblayout", "all", "next"});
-    }
+    // MangoWC only: mmsg switches through its dispatcher (the group event updates g.layoutIdx).
+    if (std::strcmp(host, "mango") == 0) runDetached("mmsg", {"dispatch switch_layout"});
 }
 
 void submit() {
@@ -884,7 +865,7 @@ void submit() {
         if (!g.sessions.empty()) {
             a.cmd = g.sessions[g.selSession % g.sessions.size()].cmd;
             a.env = g.sessions[g.selSession % g.sessions.size()].env();
-        } else { a.cmd = {"niri-session"}; a.env = {"XDG_SESSION_TYPE=wayland"}; }
+        } else { a.cmd = {"mango"}; a.env = {"XDG_SESSION_TYPE=wayland"}; }
         g.phase = Phase::Busy;
         pushAsk(std::move(a));
     } else if (g.phase == Phase::Pass) {
@@ -897,7 +878,7 @@ void submit() {
         if (!g.sessions.empty()) {
             a.cmd = g.sessions[g.selSession % g.sessions.size()].cmd;
             a.env = g.sessions[g.selSession % g.sessions.size()].env();
-        } else { a.cmd = {"niri-session"}; a.env = {"XDG_SESSION_TYPE=wayland"}; }
+        } else { a.cmd = {"mango"}; a.env = {"XDG_SESSION_TYPE=wayland"}; }
         g.phase = Phase::Busy;
         pushAsk(std::move(a));
     } else if (g.phase == Phase::Prompt) {
@@ -1356,7 +1337,7 @@ void loadData() {
         if (g.sessions[i].id == lastSession) { g.selSession = i; found = true; }
     if (!found)
         for (size_t i = 0; i < g.sessions.size(); i++)
-            if (g.sessions[i].id.find("niri") != std::string::npos) { g.selSession = i; break; }
+            if (g.sessions[i].id.find("mango") != std::string::npos) { g.selSession = i; break; }
     {
         std::stringstream ss(g_look.kbLayout);
         std::string cell;
@@ -1409,20 +1390,11 @@ bool copyIntoLook(const std::string& src, const std::string& dstDir, const std::
     return true;
 }
 std::pair<std::string, std::string> findKbLayout() {
+    // MangoWC only; anything else (or nothing) falls back to the plain default.
     std::string layout, options;
     const std::string mango = readFile(homeDir() + "/.config/mango/config.toml");
     if (copyQuotedField(mango, "xkb_rules_layout", layout)) {
         copyQuotedField(mango, "xkb_rules_options", options);
-        return {layout, options};
-    }
-    const std::string niri = readFile(homeDir() + "/.config/niri/config.kdl");
-    if (copyQuotedField(niri, "layout", layout)) {
-        copyQuotedField(niri, "options", options);
-        return {layout, options};
-    }
-    const std::string sway = readFile(homeDir() + "/.config/sway/config");
-    if (copyQuotedField(sway, "xkb_layout", layout)) {
-        copyQuotedField(sway, "xkb_options", options);
         return {layout, options};
     }
     return {"us", "grp:alt_shift_toggle"};
@@ -1484,9 +1456,9 @@ int shot(const std::string& outDir) {
     g_look = loadLook();
     applyShellFont(g_look.fontFamily, g_look.fontWeightText, g_look.fontWeightTitle);
     g.users = {{"hj", "H J"}, {"guest", ""}};
-    g.sessions = {{"niri", "Niri", {"niri-session"}, "niri"}, {"mango", "Mango", {"mango"}, "mango"}};
+    g.sessions = {{"mango", "Mango", {"mango"}, "mango"}};
     g.selUser = 0;
-    g.selSession = 1;
+    g.selSession = 0;
     g.layouts = {"us", "ru"};
     g.powerOk = true;
     g.bornAt = Clock::now() - std::chrono::seconds(5);
@@ -1636,7 +1608,7 @@ int main(int argc, char** argv) {
     const std::string arg1 = argc > 1 ? argv[1] : "";
     if (arg1 == "--version") { std::printf("rei-greet %s\n", REI_VERSION); return 0; }
     if (arg1 == "-h" || arg1 == "--help") {
-        std::printf("rei-greet [--demo] | --shot DIR | --sync | host-config mango|niri|hyprland|sway [--plain]\n");
+        std::printf("rei-greet [--demo] | --shot DIR | --sync | host-config mango [--plain]\n");
         return 0;
     }
     if (arg1 == "--sync") return syncLook();
@@ -1645,20 +1617,11 @@ int main(int argc, char** argv) {
         const bool plain = argc > 3 && std::strcmp(argv[3], "--plain") == 0;
         Look look = loadLook();
         std::string layout = look.kbLayout.empty() ? "us" : look.kbLayout;
-        if (host == "mango") {
-            std::fputs(greetdata::buildMangoConfig(layout, look.kbSwitch, look.numlock, plain).c_str(), stdout);
-        } else if (host == "niri" || host == "hyprland" || host == "sway") {
-            std::string bin = exeDir() + "/rei-greet";
-            char self[PATH_MAX];
-            const ssize_t n = readlink("/proc/self/exe", self, sizeof self - 1);
-            if (n > 0) { self[n] = 0; bin = self; }
-            if (host == "sway") std::fputs(greetdata::buildSwayConfig(layout, look.kbSwitch, look.numlock, plain, bin).c_str(), stdout);
-            else if (host == "niri") std::fputs(greetdata::buildNiriConfig(layout, look.kbSwitch, look.numlock, plain, bin).c_str(), stdout);
-            else std::fputs(greetdata::buildHyprlandConfig(layout, look.kbSwitch, look.numlock, plain, bin).c_str(), stdout);
-        } else {
-            std::fprintf(stderr, "rei-greet host-config: mango, niri, hyprland or sway\n");
+        if (host != "mango") {  // MangoWC is the only host; anything else fails, no config
+            std::fprintf(stderr, "rei-greet host-config: mango\n");
             return 2;
         }
+        std::fputs(greetdata::buildMangoConfig(layout, look.kbSwitch, look.numlock, plain).c_str(), stdout);
         return 0;
     }
     if (arg1 == "--shot") {

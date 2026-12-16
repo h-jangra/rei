@@ -27,10 +27,10 @@ case "$mode" in
     [ -n "$geometry" ] || exit 0
     grim -g "$geometry" "$file" ;;
   screen)
-    monitor="$(hyprctl activeworkspace -j | jq -r '.monitor')"
+    monitor="$(mmsg get all-monitors | jq -r '.monitors[] | select(.active) | .name')"
     grim -o "$monitor" "$file" ;;
   window)
-    geometry="$(hyprctl activewindow -j | jq -r 'select(.address != null) | "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"')"
+    geometry="$(mmsg get focusing-client | jq -r 'select(.id != null) | "\(.x),\(.y) \(.width)x\(.height)"')"
     [ -n "$geometry" ] || { echo "no active window" >&2; exit 1; }
     grim -g "$geometry" "$file" ;;
   *)

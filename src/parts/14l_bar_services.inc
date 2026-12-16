@@ -191,7 +191,7 @@ bool kbdRead(App& app, const std::string& layoutName = "") {  // layoutName: Man
             list.push_back(l);
         }
         active = std::clamp(active, 0, std::max(0, static_cast<int>(list.size()) - 1));
-        if (!list.empty() && !f[4].empty()) list[active].name = f[4];  // Hyprland's own name for the one in use.
+        if (!list.empty() && !f[4].empty()) list[active].name = f[4];  // the compositor's own name for the one in use.
     }
     int width = 0, codeW = 0, m3W = 0;
     if (!list.empty()) {
@@ -282,8 +282,8 @@ void kbdSetLayouts(App& app, const std::vector<std::string>& codes, const std::v
     const auto join = [](const std::vector<std::string>& v) { std::string s; for (size_t i = 0; i < v.size(); i++) s += (i ? "," : "") + v[i]; return s; };
     std::string variantText = join(variants);
     if (variantText.find_first_not_of(',') == std::string::npos) variantText.clear();
-    const std::string script = assetsDir() + "/../scripts/hyprconf.py";
-    captureArgv({"python3", script, "--set", "input:kb_layout", join(codes), "--set", "input:kb_variant", variantText});
+    const std::string script = assetsDir() + "/../scripts/mangoconf.py";
+    captureArgv({"python3", script, "--set", "kbLayout", join(codes), "--set", "kbVariant", variantText});
     kbdRead(app);
 }
 

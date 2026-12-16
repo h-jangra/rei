@@ -729,7 +729,7 @@ struct App {
     std::chrono::steady_clock::time_point lockedAt;
     LockAnim animMode = LockAnim::None;
     enum { AnimIdle, AnimEntering, AnimExiting } animPhase = AnimIdle;
-    bool animStarted = false, unlocking = false, liveLockEntry = false;
+    bool animStarted = false, unlocking = false;
     bool classicAnimation = false;
     bool entryShown = false, firstFrame = false;  // entryShown: the first frame of coming in was painted (its clock starts there)
     std::chrono::steady_clock::time_point animStart;
@@ -1485,8 +1485,7 @@ void draw(Output& o) {
         // The animation of coming in begins with the first frame that is shown, and not when the screen was ready: what it took to paint that frame
         // (the wallpaper, the type) is not taken from it.
         if (g.animPhase == App::AnimEntering && !g.entryShown) { g.entryShown = true; g.animStart = std::chrono::steady_clock::now(); }
-        const bool liveDesktop = g.animPhase == App::AnimEntering && g.liveLockEntry;
-        compose(cr, W, H, o.cache, animOpen(), o.connector, liveDesktop);
+        compose(cr, W, H, o.cache, animOpen(), o.connector);
         o.framePending = true;
         o.frameAt = std::chrono::steady_clock::now();
         o.frameCb = wl_surface_frame(o.surface);
@@ -1986,17 +1985,8 @@ void animTick(bool& redraw) {
 }
 }
 
-bool canRevealDesktopOnLock() {
-    const char* signature = std::getenv("HYPRLAND_INSTANCE_SIGNATURE");
-    if (!signature || !*signature) return false;
-    FILE* command = popen("timeout 0.2s hyprctl -j getoption misc:session_lock_xray 2>/dev/null", "r");
-    if (!command) return false;
-    char buffer[256]{};
-    const bool read = std::fgets(buffer, sizeof buffer, command) != nullptr;
-    if (pclose(command) != 0 || !read) return false;
-    std::string value;
-    return jsonValue(buffer, "bool", value) && value.find_last_not_of(" \t\r\n") == 3 && value.compare(0, 4, "true") == 0;
-}
+// The animation of coming in never shows the live desktop: that needs the compositor to keep drawing the other surfaces under the
+// session lock (some compositors support xray), and MangoWC does not. The frame's own backdrop is painted instead.
 
 // The animation of coming in and going out, from the config (off when the shell's animations are off).
 void readAnimConfig() {
@@ -2149,8 +2139,6 @@ int main(int argc, char** argv) {
     if (argc >= 2 && std::strcmp(argv[1], "--warm") == 0) { warmBackgrounds(); joinPixWriters(); return 0; }
     if (argc >= 3 && std::strcmp(argv[1], "--dump-frames") == 0) { dumpFrames(argv[2]); joinPixWriters(); return 0; }
     if (argc >= 3 && std::strcmp(argv[1], "--dump-player") == 0) { dumpPlayer(argv[2]); joinPixWriters(); return 0; }
-
-    g.liveLockEntry = g.animMode != LockAnim::None && canRevealDesktopOnLock();
 
     g.xkbCtx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     g.display = wl_display_connect(nullptr);

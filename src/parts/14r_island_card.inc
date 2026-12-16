@@ -1170,7 +1170,7 @@ void islandLiveTrack(App& app) {
 // ---- Running a notification's action ----
 // The action is sent to the app (ActionInvoked). For the default one ("Show", a click on the card) the app is also brought forward from here:
 // an app that asks the compositor for focus by itself (Discord, Telegram...) is refused when the compositor does not focus on activation
-// (Hyprland's misc:focus_on_activate off) and nothing would seem to happen. The window is found by the desktop entry or the app name.
+// The window is found by the desktop entry or the app name.
 void focusNotifApp(App& app, uint32_t id) {
     const Notif* n = nullptr;
     for (const Notif& x : app.notifs) if (x.id == id) { n = &x; break; }

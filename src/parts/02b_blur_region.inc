@@ -1,7 +1,7 @@
 // Compositor blur behind the shell's translucent surfaces (ext-background-effect-v1). The blur covers what a surface paints as its
 // background and nothing else: the surface paints that shape into a coverage mask, with the same code that paints it on screen, and
 // the opaque runs of the mask become the rectangles of the wl_region. So the rounded corners, the island pills, the hug curves and the
-// notch flares are blurred exactly, while the transparent margins, the shadows and the surface's empty room are not (niri's layer rule
+// notch flares are blurred exactly, while the transparent margins, the shadows and the surface's empty room are not (the layer rule
 // blurred the whole surface rectangle).
 // Included by main.cpp after 02_layout_data.inc (wmKind) and before 04_theme_config.inc (setSource honours the shape-only flag below).
 
@@ -29,7 +29,7 @@ constexpr unsigned char kBlurCoverage = 128;
 constexpr size_t kBlurMaxRects = 256;
 
 bool blurAvailable(const App& app) {
-    return app.bgEffectManager != nullptr && app.blurCapable && wmKind() != Wm::Hyprland;
+    return app.bgEffectManager != nullptr && app.blurCapable;
 }
 
 std::vector<std::pair<int, int>> blurRowRuns(const unsigned char* row, int width) {

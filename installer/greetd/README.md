@@ -7,7 +7,7 @@ login card (SYSTEM UI header, centred password pill with ACCESS DENIED on failur
 chip that cycles users, UNLOCK button). Colours come from the synced Material palette, so
 it follows the desktop theme; last user/session are remembered and login dissolves to
 black. The password goes to greetd only ([protocol](../../src/greetproto.h)); the greeter
-runs inside a private host compositor (mango, niri, Hyprland or sway) spawned per boot by `greet-session`.
+runs inside a private MangoWC host spawned per boot by `greet-session`.
 
 ## Try it without logging out
 
@@ -51,14 +51,12 @@ Ctrl+Alt+F3, log in on the text console, then
 
 ## Notes / v1 limits
 
-- Host compositor: the first found of mango, niri, Hyprland, sway; set
-  `REI_GREET_HOST_COMPOSITOR=niri` (etc.) to pick one when several are installed.
-  Mango and sway are the proven paths; niri and Hyprland are new and not yet
-  smoke-tested on a real login boot (their configs validate offline, and a host
-  that will not come up falls back to the text login).
+- Host compositor: MangoWC (`mango`) is the only one; any other
+  `REI_GREET_HOST_COMPOSITOR` value matches nothing and the boot falls back to the
+  text login.
   The keyboard layout/switch and
   numlock come from the published look (`kbLayout`, `kbSwitch`), extracted at sync time
-  from `~/.config/mango/config.toml`, else niri's, else sway's.
+  from `~/.config/mango/config.toml`.
 - No weather, player, video wallpaper, fingerprint or per-monitor wallpapers (the lock
   screen keeps those; greetd's PAM stack handles the session side). English strings.
 - Rollback from yami-greet: `--uninit` restores the exact greetd config that was there

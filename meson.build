@@ -145,8 +145,6 @@ python3 = find_program('python3', required: false)
 if python3.found()
   test('audio_devices', python3, args: files('tests/audio/test_audio_devices.py'), timeout: 60)
   test('mangoconf', python3, args: files('tests/mangoconf/test_mangoconf.py'), timeout: 60)
-  test('niriconf', python3, args: files('tests/niriconf/test_niriconf.py'), timeout: 60)
-  test('hyprconf', python3, args: files('tests/hyprconf/test_hyprconf.py'), timeout: 60)
 endif
 
 # Headless media integration: real shell code with a temporary fake playerctl.

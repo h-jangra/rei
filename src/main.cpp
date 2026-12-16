@@ -128,7 +128,6 @@ namespace {
 #include "parts/10_power_control.inc"
 #include "parts/10d_cc_radios.inc"
 #include "parts/10e_cc_radios_draw.inc"
-#include "parts/10b_switcher.inc"
 #include "parts/10c_polkit.inc"
 #include "parts/11_osd_notifications.inc"
 #include "parts/12_notif_panel.inc"
@@ -158,14 +157,12 @@ namespace {
 #include "parts/14q_bt_menu.inc"
 #include "parts/14r_island_card.inc"
 #include "parts/14r_identify.inc"
-#include "parts/14t_accessibility.inc"
 #include "parts/14u_timers.inc"
 #include "parts/14v_osk.inc"
 #include "parts/14w_qr_card.inc"
 #include "parts/14wc_confirm_card.inc"
 #include "parts/14wf_forcequit.inc"
 #include "parts/14wg_conflicts.inc"
-#include "parts/14wh_overview.inc"
 #include "parts/14x_drives.inc"
 #include "parts/14xa_privacy.inc"
 #include "parts/14y_game_overlay.inc"
@@ -213,9 +210,9 @@ int runShellDetached() {
 
 void printUsage() {
     std::puts(
-        "rei - a light Wayland shell for Hyprland, niri and sway\n"
+        "rei - a light Wayland shell for MangoWC\n"
         "\n"
-        "usage: rei                      start the shell (foreground; the session does this, see hyprland/rei.lua, niri/rei.kdl, sway/)\n"
+        "usage: rei                      start the shell (foreground; the session does this, see mango/README.md)\n"
         "       rei run                  start it detached (does nothing if it is already running)\n"
         "       rei <command> [args]     talk to the running shell\n"
         "       rei --version            the installed version\n"
@@ -233,7 +230,7 @@ void printUsage() {
         "  selector [toggle|open|close|--all|--monitor CONNECTOR]   the wallpaper selector\n"
         "  control [toggle|open|close|wifi|bt]   the control center\n"
         "  media [toggle|open|close]        the media player           panel [toggle|open|close]            the notification panel\n"
-        "  power [toggle|open|close]        the power menu             switcher [open|next|prev|commit|close]  the window switcher\n"
+        "  power [toggle|open|close]        the power menu             switcher [open|next|prev]  MangoWC's window switcher\n"
         "  clockpanel|weatherpanel|aipanel|respanel|batterypanel [toggle|open|close|tab N]   the popups of the bar's widgets\n"
         "  audiomenu [open|close|tab output|input|apps]                the volume popup\n"
         "  desktopmenu [open [x y]|close]   the desktop's right-click menu\n"
@@ -411,7 +408,6 @@ int main(int argc, char** argv) {
     }
     wl_display_roundtrip(app.display);
     app.ready = true;
-    if (wmKind() == Wm::Hyprland) ovRecoverGaps();  // (the shell may have ended with the overview open: its gaps go back)
     app.conflictCheckAt = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     notifsLoad(app);
     startNotifications(app);
@@ -457,10 +453,10 @@ int main(int argc, char** argv) {
     const std::string sockPath = runtimeDir() + "/rei.sock";
     int ipcFd = listenSocket(sockPath);
     if (ipcFd < 0) std::fprintf(stderr, "warning: could not open %s\n", sockPath.c_str());
-    int wmFd = wmEventSocket();  // -1 when the compositor has no event socket (Hyprland's socket2, niri's event stream)
+    int wmFd = wmEventSocket();  // -1 when MangoWC's watch pipe could not be opened
     kbdRead(app);
     awinRead(app);
-    std::string wmPending, hyprActiveWindow;
+    std::string wmPending;
 
     int audioFd = startAudioWatcher();
     readVolume(app);
@@ -486,7 +482,6 @@ int main(int argc, char** argv) {
     std::string musicPending;
     refreshActiveWorkspace(app);
     refreshOccupied(app);
-    refreshMonitorWorkspaces(app);
     syncWallpaperPalette(app);
     refreshWsApps(app);
     timersLoad();
@@ -747,8 +742,6 @@ int main(int argc, char** argv) {
             timeoutMs = timeoutMs < 0 ? 400 : std::min(timeoutMs, 400);
             if (C.ticking) { drawControlCenter(app); timeoutMs = 33; }
         }
-        if (app.sw.open() && swPoll(app)) timeoutMs = timeoutMs < 0 ? 30 : std::min(timeoutMs, 30);
-        if (app.sw.open() && !app.swLive.wins.empty()) timeoutMs = timeoutMs < 0 ? 16 : std::min(timeoutMs, 16);
         if (app.sel.open() && app.sel.configured && app.sel.bubbleMoving) { drawSelector(app); timeoutMs = 16; }
         if (app.sel.open() && app.sel.configured && !app.sel.msgShown.empty()) {
             const double age = std::chrono::duration<double>(before - app.sel.msgAt).count();
@@ -793,14 +786,11 @@ int main(int argc, char** argv) {
         if (const auto npw = notifPanelWake(app); npw != std::chrono::steady_clock::time_point::max()) wakeIn(npw);
         if (const auto lw = launcherWake(app); lw != std::chrono::steady_clock::time_point::max()) wakeIn(lw);
         if (const auto pkw = polkitWake(app); pkw != std::chrono::steady_clock::time_point::max()) wakeIn(pkw);
-        if (const auto sww = switcherWake(app); sww != std::chrono::steady_clock::time_point::max()) wakeIn(sww);
         if (const auto pw = powerWake(app); pw != std::chrono::steady_clock::time_point::max()) wakeIn(pw);
         timersCheck(app);
         if (const auto tw = timersWake(app); tw != std::chrono::steady_clock::time_point::max()) wakeIn(tw);
         if (const auto iw = islandCardWake(app); iw != std::chrono::steady_clock::time_point::max()) wakeIn(iw);
         if (const auto gw = gameWake(app); gw != std::chrono::steady_clock::time_point::max()) wakeIn(gw);
-        if (const auto fw = fpsWake(app); fw != std::chrono::steady_clock::time_point::max()) wakeIn(fw);
-        if (const auto ow = ovWake(app); ow != std::chrono::steady_clock::time_point::max()) wakeIn(ow);
         if (const auto pw = privacyWake(app); pw != std::chrono::steady_clock::time_point::max()) wakeIn(pw);
         if (const auto vw = drivesWake(app); vw != std::chrono::steady_clock::time_point::max()) wakeIn(vw);
         if (const auto bw = btWake(app); bw != std::chrono::steady_clock::time_point::max()) wakeIn(bw);
@@ -1012,7 +1002,6 @@ int main(int argc, char** argv) {
             tickControlCenter(app, now);
             tickSelector(app, now);
             tickPowerMenu(app, now);
-            tickSwitcher(app, now);
             tickPolkit(app, now);
             tickLauncher(app, now);
             tickOsd(app, now);
@@ -1027,10 +1016,7 @@ int main(int argc, char** argv) {
             drivesTick(app, now);
             if (fds[27].revents & (POLLIN | POLLHUP | POLLERR)) privacyRead(app);
             if (fds[28].revents || fds[29].revents) driveEvents.read(app, fds[28], fds[29], now);
-            ovTick(app, now);
-            popupKeysSync(app);
             tickGame(app, now);
-            tickFps(app, now);
             if (app.repeatKey && now >= app.repeatAt) {
                 DeskWidget* typer = nullptr;
                 for (DeskWidget* w : deskList(app)) if (w->open() && w->kbFocus && w->typing && w->typing(*w)) typer = w;
@@ -1136,7 +1122,7 @@ int main(int argc, char** argv) {
             if (cfgTouched && loadConfig(app)) applyConfig(app);
         }
         if (fds[3].revents & POLLIN) handleClient(app, ipcFd);
-        if (fds[4].revents & (POLLIN | POLLHUP) && !readWmEvents(app, wmFd, wmPending, hyprActiveWindow)) {
+        if (fds[4].revents & (POLLIN | POLLHUP) && !readWmEvents(app, wmFd, wmPending)) {
             close(wmFd);
             wmFd = -1;
             fds[4].fd = -1;

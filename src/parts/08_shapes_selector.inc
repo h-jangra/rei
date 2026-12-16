@@ -1788,7 +1788,7 @@ void openSelectorDestination(App& app, const std::string& connector) {
 
 void selectorClick(App& app) {
     Selector& sel = app.sel;
-    // While it holds the keyboard, Hyprland sends every pointer event to this surface, even outside the panel
+    // While it holds the keyboard, the compositor sends every pointer event to this surface, even outside the panel
     // (coordinates just fall outside it). A click out there is a click "away": close, like any popup.
     if (popIsOut(sel.anim)) return;
     if (app.pointerX < 0 || app.pointerY < 0 || app.pointerX >= kSelW || app.pointerY >= kSelH) {

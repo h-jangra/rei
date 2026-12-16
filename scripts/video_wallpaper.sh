@@ -36,13 +36,13 @@ play() {
     setsid -f mpvpaper -f -o "$opts" ALL "$1" >/dev/null 2>&1
 }
 
-# 1 when every screen has a fullscreen window (Hyprland), else 0.
+# 1 when every screen has a fullscreen window (MangoWC), else 0.
 covered() {
-    command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { echo 0; return; }
+    command -v mmsg >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { echo 0; return; }
     local m c
-    m="$(hyprctl -j monitors 2>/dev/null)"; c="$(hyprctl -j clients 2>/dev/null)"
+    m="$(mmsg get all-monitors 2>/dev/null)"; c="$(mmsg get all-clients 2>/dev/null)"
     [ -n "$m" ] && [ -n "$c" ] || { echo 0; return; }
-    jq -n --argjson m "$m" --argjson c "$c" '($m | map(.activeWorkspace.id)) as $ws | if ($ws | length) > 0 and all($ws[]; . as $w | any($c[]; .mapped and .fullscreen > 0 and .workspace.id == $w)) then 1 else 0 end'
+    jq -n --argjson m "$m" --argjson c "$c" '($m.monitors // [] | map(.name)) as $ms | if ($ms | length) > 0 and all($ms[]; . as $n | any(($c.clients // [])[]; .monitor == $n and .is_fullscreen and .is_visible)) then 1 else 0 end' 2>/dev/null || echo 0
 }
 
 case "${1:-}" in

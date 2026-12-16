@@ -1,6 +1,6 @@
 // Disk Manager: the disk manager of the shell. A window of its own (a separate program, like Calculator, Viewer, Files and Player): it shows the disks of the
 // machine, their partitions and how full each one is. `lsblk` reads them in a thread of its own; what may be written to is decided in diskmodel.h (tested).
-// No toolkit. Always floating (a rule of the Hyprland config). It writes to a disk only to make a bootable USB drive: a separate program (bootwrite.cpp) does it as root and checks the drive again.
+// No toolkit. Always floating (a MangoWC window rule). It writes to a disk only to make a bootable USB drive: a separate program (bootwrite.cpp) does it as root and checks the drive again.
 //   rei-disks     opens on the first disk that is not the system one
 #include <cairo.h>
 #include <fcntl.h>

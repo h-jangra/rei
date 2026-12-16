@@ -122,7 +122,7 @@ struct MonitorWorkspaces {
     bool operator==(const MonitorWorkspaces&) const = default;
 };
 
-// Read both workspace kinds from the same Hyprland monitor snapshot.
+// Read both workspace kinds from the same monitor snapshot.
 inline MonitorWorkspaces monitorWorkspaces(std::string_view json) {
     MonitorWorkspaces out;
     detail::forObjects(json, [&](std::string_view obj) {

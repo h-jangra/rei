@@ -99,14 +99,13 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
         for (auto& b : app->bars) for (auto& c : b->corners) if (c.surface == surface) app->hotCornerOut = b->connector;
     if (app->hotCorner < 0) {
         if (!anyPopupOpen(*app)) app->cornerLatch = -1;  // (the pointer is somewhere else and nothing is open: the corners are ready again)
-    } else if (app->cfg.hotCorners && app->cfg.hotCornerHover && !app->ov.surface && !anyPopupOpen(*app) && app->cornerLatch != app->hotCorner) {
+    } else if (app->cfg.hotCorners && app->cfg.hotCornerHover && !anyPopupOpen(*app) && app->cornerLatch != app->hotCorner) {
         // Opens on entering, with no click, and only opens: what it opens covers the corner and the compositor sends the pointer in again, which
         // used to close it, and open it again.
         app->cornerLatch = app->hotCorner;
         hotCornerAct(*app, app->hotCorner, app->hotCornerOut);
     }
     app->onCap = app->cap.surface && surface == app->cap.surface;
-    app->onSw = app->sw.surface && surface == app->sw.surface;
     app->onPk = app->pk.surface && surface == app->pk.surface;
     app->onSelector = app->sel.surface && surface == app->sel.surface;
     app->onLauncher = app->launcher.surface && surface == app->launcher.surface;
@@ -125,8 +124,6 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     app->onQr = app->qr.surface && surface == app->qr.surface;
     app->onConfirm = app->confirm.surface && surface == app->confirm.surface;
     app->onFq = app->fq.surface && surface == app->fq.surface;
-    app->onOv = app->ov.surface && surface == app->ov.surface;
-    if (app->onOv) ovPointerEntered(*app);
     app->onCf = app->cf.surface && surface == app->cf.surface;
     app->onGame = app->game.surface && surface == app->game.surface;
     app->onViz = app->dv.surface && surface == app->dv.surface;
@@ -141,7 +138,6 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     if (app->hoverBar) toBarCoords(*app->hoverBar, app->pointerX, app->pointerY);
     if (app->hoverBar) draw(*app->hoverBar);
     if (app->onCap) captureMotion(*app);
-    if (app->onSw) switcherMotion(*app);
     if (app->onPk) polkitMotion(*app);
     if (app->onSelector) selectorMotion(*app);
     if (app->onLauncher) launcherMotion(*app);
@@ -174,7 +170,6 @@ void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
     app->dtp.pressIdx = -1;
     app->dtp.dragging = false;
     if (bar) draw(*bar);
-    if (app->onSw) { app->onSw = false; app->sw.hover = -1; drawSwitcher(*app); }
     if (app->onPk) { app->onPk = false; app->pk.hover = -1; drawPolkit(*app); }
     if (app->onCap) { app->onCap = false; app->cap.hoverBtn = -1; if (app->cap.mode == 0) captureRedraw(*app); }
     if (app->onSelector) {
@@ -224,7 +219,6 @@ void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
     if (app->onQr) { app->onQr = false; app->qr.hover = -1; drawQrCard(*app); }
     if (app->onCf) { app->onCf = false; app->cf.hover = -1; drawConflicts(*app); }
     if (app->onFq) { app->onFq = false; app->fq.hover = -1; drawForceQuit(*app); }
-    if (app->onOv) { app->onOv = false; app->ov.hoverWs = 0; app->ov.hoverPlus = false; app->ov.dirty = true; }
     if (app->onConfirm) { app->onConfirm = false; app->confirm.hover = -1; drawConfirmCard(*app); }
     if (app->onGame && app->game.dragW < 0 && !app->game.volDrag) { app->onGame = false; app->game.hover = 0; drawGame(*app); }
     if (app->onOsk && !app->osk.dragging) { app->onOsk = false; app->osk.hover = -1; drawOsk(*app); }
@@ -266,12 +260,6 @@ void onPointerMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y)
         app->pointerX = wl_fixed_to_double(x);
         app->pointerY = wl_fixed_to_double(y);
         captureMotion(*app);
-        return;
-    }
-    if (app->onSw) {
-        app->pointerX = wl_fixed_to_double(x);
-        app->pointerY = wl_fixed_to_double(y);
-        switcherMotion(*app);
         return;
     }
     if (app->onPk) {
@@ -362,12 +350,6 @@ void onPointerMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y)
         app->pointerX = wl_fixed_to_double(x);
         app->pointerY = wl_fixed_to_double(y);
         cfMotion(*app);
-        return;
-    }
-    if (app->onOv) {
-        app->pointerX = wl_fixed_to_double(x);
-        app->pointerY = wl_fixed_to_double(y);
-        ovMotion(*app);
         return;
     }
     if (app->onFq) {
@@ -472,31 +454,12 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
     constexpr uint32_t kBtnLeft = 0x110, kBtnRight = 0x111;
     if (app->osk.dragging && button == kBtnLeft && state == WL_POINTER_BUTTON_STATE_RELEASED) { oskButton(*app, button, false); return; }  // (wherever the pointer is now)
     if (app->onPk) { polkitButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
-    if (app->onSw) { switcherButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onCap) { captureButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onAmenu) { audioMenuButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onIsland) { islandCardButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onViz) { deskVizButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onGame) { gameButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onCf) { cfButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
-    if (app->onOv) {
-        auto& overview = app->ov;
-        const bool pressed = state == WL_POINTER_BUTTON_STATE_PRESSED;
-        if (button == kBtnLeft && !overview.closing) {
-            if (pressed)
-                overview.pressedCorner = ovCornerAt(*app, app->pointerX, app->pointerY);
-            if (overview.pressedCorner >= 0) {
-                if (!pressed) {
-                    const int corner = std::exchange(overview.pressedCorner, -1);
-                    if (corner == ovCornerAt(*app, app->pointerX, app->pointerY))
-                        hotCornerAct(*app, corner, overview.monName);
-                }
-                return;
-            }
-        }
-        ovButton(*app, button, pressed);
-        return;
-    }
     if (app->onFq) { fqButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onConfirm) { confirmButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onQr) { qrButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
@@ -640,7 +603,6 @@ void pointerAxisStep(App* app, bool down) {
         return;
     }
     if (app->onCap) { capWindowScroll(*app, value); return; }
-    if (app->onOv) { ovScroll(*app, down ? 1 : -1); return; }
     if (app->onFq) { fqScroll(*app, down ? 1 : -1); return; }
     if (app->onGame) { if (app->game.open[GwNotes] && g_gn.panel.contains(app->pointerX, app->pointerY)) gameNotesScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onAmenu) { audioMenuScroll(*app, value > 0 ? 1 : -1); return; }
@@ -765,7 +727,6 @@ void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t s
         }
         return;
     }
-    if (app->sw.open()) { switcherKey(*app, key); return; }
     if (app->cap.open()) { captureKey(*app, key); return; }
     if (app->dock.gridOpen && !app->dock.gridClosing) {
         if (dockGridKey(*app, key) && launcherRepeatable(key) && app->kbRate > 0) {
@@ -798,7 +759,6 @@ void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t s
     }
     if (key == kKeyEsc && app->sel.open() && !app->sel.confirmPath.empty()) { app->sel.confirmPath.clear(); selectorMotion(*app); drawSelector(*app); return; }
     if (app->ic.open() && g_icPowerMode) { islandPowerKey(*app, key); return; }
-    if (app->ov.surface && !app->launcher.open()) { ovKey(*app, key); return; }  // (an open launcher gets the keys)
     if (app->cf.surface) {
         if (key == kKeyEsc) { closeConflicts(*app); return; }
         if (key == kKeyEnter || key == kKeyKpEnter) { cfCloseThem(*app); return; }
@@ -836,7 +796,6 @@ void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t s
 void onKbModifiers(void* d, wl_keyboard*, uint32_t, uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group) {
     auto* app = static_cast<App*>(d);
     if (app->xkbState) xkb_state_update_mask(app->xkbState, depressed, latched, locked, 0, 0, group);
-    if (app->sw.open()) switcherModifiers(*app);
 }
 void onKbRepeat(void* d, wl_keyboard*, int32_t rate, int32_t delay) {
     auto* app = static_cast<App*>(d);

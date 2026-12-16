@@ -145,7 +145,7 @@ struct KeyEvent {
     std::string text;  // what the key types (UTF-8), empty for keys that type nothing
     bool ctrl = false, shift = false, alt = false, logo = false;
     uint32_t code = 0;         // the evdev keycode
-    std::string baseName;      // the key with no modifier (Shift+1 is "1"), as xkb names it: what a Hyprland bind calls the key
+    std::string baseName;      // the key with no modifier (Shift+1 is "1"), as xkb names it: the key name used in Mango bind config
 };
 
 struct ImeContext {

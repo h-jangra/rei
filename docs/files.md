@@ -44,7 +44,7 @@ When you press Ctrl+O in Geany, save a download in Firefox or attach a file in a
 
 While the script runs it restarts `xdg-desktop-portal` once; programs that are already open pick the new dialog the next time they ask. Programs that bypass the portal (some Wine and old GTK 2 programs) keep their own dialog.
 
-**What the dialog does** depends on what the program asks for. It can filter by file type, accept multiple files, select a folder, or ask for a filename when saving. Use *New folder* to create and enter a folder. If the filename already exists, press *Save* again to replace the file. Esc or closing the window cancels. The `rei-files-picker` rule in `hyprland/rei.lua` centres the floating window at 60% of the screen width and 70% of its height.
+**What the dialog does** depends on what the program asks for. It can filter by file type, accept multiple files, select a folder, or ask for a filename when saving. Use *New folder* to create and enter a folder. If the filename already exists, press *Save* again to replace the file. Esc or closing the window cancels. The repo Mango template includes a `rei-files-picker` window rule to center the floating picker.
 
 Use the sidebar icon at the left of the toolbar or press **Ctrl+B** to toggle Places in the main window or file picker. When it’s collapsed, the file list spans the window directly below the toolbar.
 

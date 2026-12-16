@@ -86,6 +86,9 @@ apps = "rei"
 
 [bind.default]
 
+"CTRL+Tab" = "spawn,$apps popuptab next"
+"CTRL+Shift+Tab" = "spawn,$apps popuptab prev"
+
 "SUPER+Return" = "spawn,foot"
 "SUPER+e" = "spawn,$apps-files"
 "SUPER+w" = "spawn,firefox"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install (or update) the rei login screen: greetd starts rei-greet inside a private
-# host compositor (mango, niri, Hyprland or sway). Run from the repo as yourself; it asks for sudo once.
+# MangoWC host. Run from the repo as yourself; it asks for sudo once.
 #   install-system.sh [--no-enable] [--yes] [--dry-run]
 #     --no-enable: install everything, leave the current login manager and greetd config alone
 #     --dry-run:   print what would happen, change nothing
@@ -182,7 +182,8 @@ system() {
     for f in /usr/share/wayland-sessions/*.desktop; do
       [[ -e $f ]] || continue
       ses="$(basename "$f" .desktop)"
-      [[ $ses == niri ]] && break
+      [[ $ses == mango ]] && break
+      ses=""  # only mango is seeded; greet.cpp falls back to mango either way
     done
     printf '%s\n%s\n' "$user" "$ses" >"$tmp" && chown "$g:$gg" "$tmp" && chmod 600 "$tmp" && mv -fT "$tmp" "$STATE/last" || rm -f -- "$tmp"
   fi

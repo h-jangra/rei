@@ -18,46 +18,34 @@ std::vector<CapWindow> capParseWindows(const std::string& rows, int monX, int mo
     return windows;
 }
 
+// The monitor the frozen image came from, as it was when the image was taken (mmsg's own JSON): capLoadWindows compares it with the
+// monitor now, so a workspace that changed in between is not trusted for geometry.
 std::string capWindowMonitor(const std::string& name) {
     return captureArgv({"sh", "-c", R"sh(
-        hyprctl -j monitors | jq -c --arg name "$1" 'first(.[] | select(.name == $name))'
+        mmsg get all-monitors | jq -c --arg name "$1" 'first(.monitors[] | select(.name == $name))'
     )sh", "sh", name});
 }
 
 void capLoadWindows(Capture& c, const std::string& before) {
     if (before.empty()) return;
     const std::string rows = captureArgv({"sh", "-c", R"sh(
-        clients=$(hyprctl -j clients) || exit 0
-        mon=$(hyprctl -j monitors | jq -c --arg name "$1" 'first(.[] | select(.name == $name))')
+        clients=$(mmsg get all-clients) || exit 0
+        mon=$(mmsg get all-monitors | jq -c --arg name "$1" 'first(.monitors[] | select(.name == $name))')
         [ -n "$mon" ] || exit 0
         printf '%s\n' "$clients" | jq -r --argjson before "$2" --argjson m "$mon" '
             def clean: tostring | gsub("[[:cntrl:]]"; " ");
-            def special:
-                .type == "special" or ((.name // "") | . == "special" or startswith("special:"));
-            # Newer Hyprland reports special workspaces by address, with no numeric ID.
-            def same_workspace($a; $b):
-                if ($a.address // "") != "" and ($b.address // "") != "" then
-                    $a.address == $b.address
-                else
-                    ($a.id | type) == "number" and $a.id != 0 and $a.id == $b.id
-                end;
-            ($before.id == $m.id and ($m.id | type) == "number") as $same_monitor
-            | same_workspace($before.specialWorkspace; $m.specialWorkspace) as $same_special
-            | same_workspace($before.activeWorkspace; $m.activeWorkspace) as $same_regular
-            | map(select(.mapped and (.size[0] > 0) and (.size[1] > 0))
-                | .special = ((.workspace | special) or same_workspace(.workspace; $m.specialWorkspace))
-                # A workspace can change while grim freezes the screen. Only
-                # use geometry if that workspace was active on both sides.
-                | .visible = ($same_monitor and .monitor == $m.id and (.hidden | not) and
-                    (if .special then $same_special and same_workspace(.workspace; $m.specialWorkspace)
-                     else .pinned or ($same_regular and same_workspace(.workspace; $m.activeWorkspace))
-                     end)))
+            # The image was frozen a moment ago: only geometry from a screen and a tag set that did not change since is used.
+            ($before.name == $m.name) as $same_monitor
+            | (($before.active_tags // []) == ($m.active_tags // [])) as $same_tags
+            | .clients
+            | map(select((.width // 0) > 0 and (.height // 0) > 0)
+                | .special = ((.is_scratchpad // false) or (.is_namedscratchpad // false))
+                | .visible = ($same_monitor and $same_tags and (.is_visible // false) and .monitor == $m.name)
+                | .ws = (if .special then "Scratchpad" else ((.tags[0] // 0) | tostring) end))
             | sort_by(if .visible then 0 else 1 end, if .special then 0 else 1 end,
-                      -(.fullscreen // 0), if .floating then 0 else 1 end,
-                      (if (.focusHistoryID // -1) < 0 then 999999 else .focusHistoryID end))
-            | .[] | [(.stableId // ""), ((if .title == "" then .class else .title end) // "Window" | clean),
-                     (.workspace.name // "" | clean),
-                     .at[0], .at[1], .size[0], .size[1], .special, .visible] | @tsv'
+                      if .is_fullscreen then 0 else 1 end, if .is_floating then 1 else 0 end)
+            | .[] | [(.foreign_toplevel_id // ""), ((.title // .appid // "Window") | clean),
+                     .ws, .x, .y, .width, .height, .special, .visible] | @tsv'
     )sh", "sh", c.monName, before});
     c.windows = capParseWindows(rows, c.monX, c.monY);
     for (int i = 0; i < static_cast<int>(c.windows.size()); ++i)

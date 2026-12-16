@@ -1,5 +1,5 @@
 // Dock: a floating pill of app icons on one edge of the screen (bottom by default; left, right or top), centred, with a macOS-like magnification.
-// Holds the geometry, the items (pinned apps and running windows from hyprctl) and the surface's life. Drawing: 14n_dock_draw.inc; pointer and timers: 14n_dock_input.inc.
+// Holds the geometry, the items (pinned apps and running windows) and the surface's life. Drawing: 14n_dock_draw.inc; pointer and timers: 14n_dock_input.inc.
 // Included by main.cpp inside its anonymous namespace, in order; parts that come first are visible here.
 
 void dockRedraw(App& app);
@@ -169,7 +169,7 @@ const zwlr_layer_surface_v1_listener kDockListener = {onDockConfigure, onDockClo
 
 void openDock(App& app, Bar& bar) {
     DockState& D = app.dock;
-    D.gapOut = hyprOptionInt("general:gaps_out", 5);
+    D.gapOut = mangoOptionInt("gap_outer_horizontal", 5);
     D.barHere = bar.surface != nullptr;
     D.layerGen = app.layerGen;
     D.surface = wl_compositor_create_surface(app.compositor);
@@ -202,7 +202,7 @@ void dockApply(App& app) {
     DockState& D = app.dock;
     if (!D.open() || !D.configured) return;
     if (Bar* b = dockScreenBar(app)) D.barHere = b->surface != nullptr;
-    D.gapOut = hyprOptionInt("general:gaps_out", 5);
+    D.gapOut = mangoOptionInt("gap_outer_horizontal", 5);
     if (!app.cfg.dockAutoHide) { D.slide = D.slideTarget = 0; D.hideArmed = false; }
     else if (app.cfg.dockAutoHide == 2) { D.slide = D.slideTarget = dockWantsHidden(app) ? 1 : 0; D.hideArmed = false; }
     const int h = dockSurfH(app);
@@ -216,7 +216,7 @@ void dockApply(App& app) {
     dockRedraw(app);
 }
 
-// One window of a running app, as hyprctl lists it.
+// One window of a running app.
 struct DockWindow {
     std::string address, cls;
     bool focused = false;

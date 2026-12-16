@@ -2,7 +2,7 @@
 
 # Calculator: the calculator
 
-A calculator that is a program of its own (`rei-calculator`, or `rei calculator [expression]`). It looks like the rest of the shell, and its window is always floating and in the middle of the screen (a window rule in `hyprland/rei.lua`). No toolkit.
+A calculator that is a program of its own (`rei-calculator`, or `rei calculator [expression]`). It looks like the rest of the shell. A MangoWC window rule can float/center it (see the repo Mango template). No toolkit.
 
 ## Launching it
 

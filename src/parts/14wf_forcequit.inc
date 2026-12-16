@@ -18,12 +18,9 @@ FqGeom fqGeom(size_t count) {
 
 void fqLoad(FqState& S) {
     S.wins.clear();
-    const std::string tsv = wmKind() == Wm::Mango
-        ? captureArgv({"bash", "-c",
-            "mmsg get all-clients 2>/dev/null | jq -r '(.clients | sort_by([if .is_focused then 0 else 1 end, if .is_visible then 0 else 1 end, .id])"
-            " | .[] | [(.id|tostring), (.appid // \"\"), (.title // \"\"), (.pid|tostring), ((.tags[0] // 0)|tostring)] | @tsv)'"})
-        : captureArgv({"bash", "-c",
-            "hyprctl clients -j | jq -r '[.[]|select(.mapped and (.hidden|not))]|sort_by(.focusHistoryID)|.[]|[.address,.class,.title,(.pid|tostring),(.workspace.id|tostring)]|@tsv'"});
+    const std::string tsv = captureArgv({"bash", "-c",
+        "mmsg get all-clients 2>/dev/null | jq -r '(.clients | sort_by([if .is_focused then 0 else 1 end, if .is_visible then 0 else 1 end, .id])"
+        " | .[] | [(.id|tostring), (.appid // \"\"), (.title // \"\"), (.pid|tostring), ((.tags[0] // 0)|tostring)] | @tsv)'"});
     std::istringstream in(tsv);
     for (std::string line; std::getline(in, line);) {
         std::vector<std::string> f;
@@ -141,7 +138,7 @@ const zwlr_layer_surface_v1_listener kFqListener = {onFqConfigure, onFqClosed};
 void openForceQuit(App& app) {
     FqState& S = app.fq;
     if (S.surface) { closeForceQuit(app); return; }
-    if ((wmKind() != Wm::Hyprland && wmKind() != Wm::Mango) || !app.compositor || !app.layerShell || !app.shm) return;
+    if (wmKind() != Wm::Mango || !app.compositor || !app.layerShell || !app.shm) return;
     fqLoad(S);
     S.sel = -1;
     S.scroll = 0;

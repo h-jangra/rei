@@ -1,6 +1,6 @@
-// Tools page: Keybinds. Every Hyprland key bind of the setup (the shell's, apps, windows, workspaces, media...) is one line of a table
+// Tools page: Keybinds. MangoWC binds from the user's config (~/.config/mango/config.toml), one line per bind
 // (see keybinds_store.inc). Here they are listed by category with a search, switched on and off, edited, deleted and added; a new
-// shortcut is captured from the keyboard itself. Each change rewrites the table and reloads Hyprland.
+// shortcut is captured from the keyboard itself. Each change rewrites the bind tables and reloads MangoWC.
 // Included by src/tools.cpp (inside its anonymous namespace), after keybinds_store.inc.
 
 std::string kbT(const char* s) { return std::string((s)); }
@@ -92,14 +92,14 @@ struct KeybindsPage final : ToolPage {
         if (rows[static_cast<size_t>(i)].has('d')) return -1;
         const std::string n = kbNorm(rows[static_cast<size_t>(i)].keys);
         for (size_t j = 0; j < rows.size(); j++)
-            if (static_cast<int>(j) != i && !rows[j].has('d') && rows[j].rng == rows[static_cast<size_t>(i)].rng && kbNorm(rows[j].keys) == n) return static_cast<int>(j);
+            if (static_cast<int>(j) != i && !rows[j].has('d') && kbLower(rows[j].cat) == kbLower(rows[static_cast<size_t>(i)].cat) && kbNorm(rows[j].keys) == n) return static_cast<int>(j);
         return -1;
     }
     int clashOfDraft() const {
         if (d.keys.empty()) return -1;
         const std::string n = kbNorm(d.keys);
         for (size_t j = 0; j < rows.size(); j++)
-            if (static_cast<int>(j) != dlgIdx && !rows[j].has('d') && rows[j].rng == d.rng && kbNorm(rows[j].keys) == n) return static_cast<int>(j);
+            if (static_cast<int>(j) != dlgIdx && !rows[j].has('d') && kbLower(rows[j].cat) == kbLower(d.cat) && kbNorm(rows[j].keys) == n) return static_cast<int>(j);
         return -1;
     }
     void say(const std::string& s) { toast = s; toastUntil = Clock::now() + std::chrono::milliseconds(4500); }
@@ -447,7 +447,7 @@ struct KeybindsPage final : ToolPage {
             const auto caps = capsOf(d.keys, d.rng);
             const double cw = capsWidth(caps, 17);
             drawCaps(cr, caps, r.x + (r.w - cw) / 2, r.y + 14, 40, 17, g.color("primary_container"), g.color("on_primary_container"), false);
-            const std::string hint = kbT(d.rng.empty() ? "Click to change" : "Click to change the modifiers");
+            const std::string hint = kbT("Click to change");
             double tw = 0, th = 0;
             measure(hint, 12.5, false, 0, tw, th);
             text(cr, hint, r.x + (r.w - tw) / 2, r.y + r.h - 28, 12.5, false, g.color("on_surface_variant"), 0, 0.8);
@@ -456,7 +456,7 @@ struct KeybindsPage final : ToolPage {
         }
     }
 
-    bool canChooseApp() const { return d.kind == "exec" && d.rng.empty(); }
+    bool canChooseApp() const { return d.kind == "spawn" || d.kind == "spawn_shell"; }
 
     void drawDialog(cairo_t* cr, Rect r) {
         hits.push_back({r, DlgScrim, 0});
@@ -505,7 +505,7 @@ struct KeybindsPage final : ToolPage {
         const int clash = clashOfDraft();
         if (clash >= 0) {
             const Kb& o = rows[static_cast<size_t>(clash)];
-            text(cr, kbT("Already used by") + ": " + (o.desc.empty() ? kindLabel(o) : kbT(o.desc.c_str())) + "  (" + kbT("both would run") + ")", x + 4, y + 2, 13, true, g.color("error"));
+            text(cr, kbT("Already used by") + ": " + (o.desc.empty() ? kindLabel(o) : kbT(o.desc.c_str())) + "  (" + kbT("same key and mode") + ")", x + 4, y + 2, 13, true, g.color("error"));
             y += 24;
         }
         y += 14;
@@ -525,7 +525,7 @@ struct KeybindsPage final : ToolPage {
         const KbKind* kind = kbKind(d.kind);
         if (kind && kind->argLabel) {
             y += label(cr, x, y, kbT(kind->argLabel));
-            if (d.rng.empty()) {
+            if (true) {
                 if (kind->textArg) {
                     double commandWidth = w;
                     if (canChooseApp()) {
@@ -556,10 +556,10 @@ struct KeybindsPage final : ToolPage {
         field(cr, {x, y, w, 46}, d.desc, kbT("What it does"), focus == 2, DlgField, 2, curDesc);
         y += 62;
         y += label(cr, x, y, kbT("Options"));
-        const char* fl[] = {"Works with the screen locked", "Repeat while held", "Run when the key is released", "Alternate (hidden from the list)"};
-        const char fc[] = {'l', 'r', 'e', 'h'};
+        const char* fl[] = {"Works when locked", "On release", "Pass to client", "Allow conflict", "No repeat", "Use keysym"};
+        const char fc[] = {'l', 'r', 'p', 'c', 'n', 's'};
         double cx = x, cy = y;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 6; i++) {
             const std::string l = kbT(fl[i]);
             const double cwid = pillW(l, true) - 2;
             if (cx + cwid > x + w && cx > x) { cx = x; cy += 42; }
@@ -567,12 +567,13 @@ struct KeybindsPage final : ToolPage {
             cx += cwid + 8;
         }
         y = cy + 34 + 18;
-        y += label(cr, x, y, kbT("Category"));
+        y += label(cr, x, y, kbT("Key mode"));
         std::vector<std::string> cl = categories();
-        if (std::find(cl.begin(), cl.end(), "Custom") == cl.end()) cl.push_back("Custom");
+        for (const char* m : {"default", "common"}) if (std::find(cl.begin(), cl.end(), m) == cl.end()) cl.insert(cl.begin(), m);
+        if (std::find(cl.begin(), cl.end(), d.cat) == cl.end() && !d.cat.empty()) cl.push_back(d.cat);
         std::vector<std::string> cll;
         int cs = -1;
-        for (size_t i = 0; i < cl.size(); i++) { cll.push_back(kbT(cl[i].c_str())); if (cl[i] == d.cat) cs = static_cast<int>(i); }
+        for (size_t i = 0; i < cl.size(); i++) { cll.push_back(cl[i]); if (cl[i] == d.cat) cs = static_cast<int>(i); }
         y += chipFlow(cr, x, y, w, cll, cs, DlgCat) + 20;
         cairo_restore(cr);
         dlgContentH = y + dlgScroll.off() - dlgInner.y;
@@ -670,7 +671,7 @@ struct KeybindsPage final : ToolPage {
     void openEditor(int idx) {
         dlg = true;
         dlgIdx = idx;
-        d = idx < 0 ? Kb{"Custom", "", "exec", "", "", "", ""} : rows[static_cast<size_t>(idx)];
+        d = idx < 0 ? Kb{"default", "", "spawn", "", "", "", ""} : rows[static_cast<size_t>(idx)];
         dlgScroll.reset();
         focus = 0;
         curArg = d.arg.size();
@@ -708,7 +709,16 @@ struct KeybindsPage final : ToolPage {
     void restoreDefaults() {
         if (Clock::now() >= restoreArmed) { restoreArmed = Clock::now() + std::chrono::milliseconds(4000); return; }
         restoreArmed = {};
-        unlink(kbUserPath().c_str());
+        const char* xdg = std::getenv("XDG_STATE_HOME");
+        const std::string baseline = std::string(xdg && *xdg ? xdg : homeDir() + "/.local/state") + "/rei/mango-baseline";
+        if (access(baseline.c_str(), R_OK) == 0) {
+            const std::string b = readFile(baseline);
+            if (!b.empty()) {
+                const char* xc = std::getenv("XDG_CONFIG_HOME");
+                const std::string path = std::string(xc && *xc ? xc : homeDir() + "/.config") + "/mango/config.toml";
+                std::ofstream f(path, std::ios::trunc); f << b;
+            }
+        }
         rows = kbLoad();
         kbApply();
         canUndo = false;
@@ -766,7 +776,7 @@ struct KeybindsPage final : ToolPage {
             case DlgKind: {
                 std::vector<const KbKind*> listed;
                 for (const KbKind& k : kbKinds()) if (k.listed || d.kind == k.id) listed.push_back(&k);
-                if (h.arg >= 0 && h.arg < static_cast<int>(listed.size()) && d.rng.empty()) {
+                if (h.arg >= 0 && h.arg < static_cast<int>(listed.size())) {
                     const std::string old = d.kind;
                     d.kind = listed[static_cast<size_t>(h.arg)]->id;
                     if (d.kind != old) {
@@ -788,7 +798,7 @@ struct KeybindsPage final : ToolPage {
                 }
                 break;
             }
-            case DlgFlag: { const char fc[] = {'l', 'r', 'e', 'h'}; d.set(fc[h.arg], !d.has(fc[h.arg])); break; }
+            case DlgFlag: { const char fc[] = {'l', 'r', 'p', 'c', 'n', 's'}; if (h.arg >= 0 && h.arg < 6) d.set(fc[h.arg], !d.has(fc[h.arg])); break; }
             case DlgCat: {
                 std::vector<std::string> cl = categories();
                 if (std::find(cl.begin(), cl.end(), "Custom") == cl.end()) cl.push_back("Custom");
@@ -897,7 +907,7 @@ struct KeybindsPage final : ToolPage {
         if (bare && k.sym == XKB_KEY_Escape) { stopCapture(); return true; }
         if (bare && k.sym == XKB_KEY_BackSpace) { d.keys.clear(); stopCapture(); return true; }
         const std::string mods = kbModsText(k.logo, k.ctrl, k.shift, k.alt);
-        d.keys = d.rng.empty() ? mods + kbKeyName(k.baseName, k.code) : mods + "#";
+        d.keys = mods + kbKeyName(k.baseName, k.code);
         stopCapture();
         return true;
     }

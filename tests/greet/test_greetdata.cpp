@@ -31,40 +31,26 @@ int main() {
 
     // .desktop parsing, Exec splitting, field codes
     assert((splitExec("env A=1 \"/opt/my app/run\" %U") == std::vector<std::string>{"env", "A=1", "/opt/my app/run"}));
-    assert((splitExec("niri-session") == std::vector<std::string>{"niri-session"}));
+    assert((splitExec("mango") == std::vector<std::string>{"mango"}));
     const auto runnable = [](const std::string& p) { return p != "missing"; };
-    const auto ses = parseDesktop("niri",
-                                  "[Desktop Entry]\nName=Niri\nExec=/usr/bin/niri --session\nDesktopNames=niri\n",
+    const auto ses = parseDesktop("mango",
+                                  "[Desktop Entry]\nName=Mango\nExec=/usr/bin/mango --session\nDesktopNames=mango\n",
                                   runnable);
-    assert(ses && ses->id == "niri" && ses->name == "Niri" && ses->cmd.size() == 2);
-    assert((ses->env() == std::vector<std::string>{"XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=niri", "XDG_CURRENT_DESKTOP=niri"}));
+    assert(ses && ses->id == "mango" && ses->name == "Mango" && ses->cmd.size() == 2);
+    assert((ses->env() == std::vector<std::string>{"XDG_SESSION_TYPE=wayland", "XDG_SESSION_DESKTOP=mango", "XDG_CURRENT_DESKTOP=mango"}));
     assert(!parseDesktop("x", "[Desktop Entry]\nExec=missing\nTryExec=missing\n", runnable));
     assert(!parseDesktop("x", "[Desktop Entry]\nName=X\nExec=foo\nHidden=true\n", runnable));
     assert(!parseDesktop("x", "[Other]\nExec=foo\n", runnable));
     const auto mango = parseDesktop("mango", "[Desktop Entry]\nExec=mango\nDesktopNames=mango;wlroots;\n", runnable);
     assert(mango && mango->name == "mango" && mango->desktops == "mango:wlroots");
 
-    // host configs: whitelist enforcement
+    // host configs: whitelist enforcement (MangoWC is the only host)
     const std::string mg = buildMangoConfig("us,ru", "grp:alt_shift_toggle", true, false);
     assert(mg.find("xkb_rules_layout = \"us,ru\"") != std::string::npos);
+    assert(mg.find("xkb_rules_options = \"grp:alt_shift_toggle\"") != std::string::npos);
     assert(mg.find("numlock_on = 1") != std::string::npos);
     assert(buildMangoConfig("us\";evil", "", false, false).find("evil") == std::string::npos);
     assert(buildMangoConfig("us", "", false, true).find("xkb") == std::string::npos);
-    const std::string sw = buildSwayConfig("us,de", "grp:alt_shift_toggle", true, false, "/usr/local/bin/rei-greet");
-    assert(sw.find("xkb_layout \"us,de\"") != std::string::npos);
-    assert(sw.find("exec \"/usr/local/bin/rei-greet\"") != std::string::npos);
-    const std::string ni = buildNiriConfig("us,ru", "grp:alt_shift_toggle", true, false, "/usr/local/bin/rei-greet");
-    assert(ni.find("layout \"us,ru\"") != std::string::npos);
-    assert(ni.find("numlock") != std::string::npos);
-    assert(ni.find("spawn-at-startup \"/usr/local/bin/rei-greet\"") != std::string::npos);
-    assert(buildNiriConfig("us\";evil", "", false, false, "/g").find("evil") == std::string::npos);
-    assert(buildNiriConfig("us", "", false, true, "/g").find("xkb") == std::string::npos);
-    const std::string hy = buildHyprlandConfig("us,ru", "grp:alt_shift_toggle", true, false, "/usr/local/bin/rei-greet");
-    assert(hy.find("kb_layout = \"us,ru\"") != std::string::npos);
-    assert(hy.find("numlock_by_default = true") != std::string::npos);
-    assert(hy.find("hl.exec_cmd(\"/usr/local/bin/rei-greet\")") != std::string::npos);
-    assert(buildHyprlandConfig("us\";evil", "", false, false, "/g").find("evil") == std::string::npos);
-    assert(buildHyprlandConfig("us", "", false, true, "/g").find("kb_layout") == std::string::npos);
 
     // greetd protocol shapes
     assert(greetproto::buildCreateSession("hj \"x\"") ==
@@ -73,8 +59,8 @@ int main() {
            "{\"type\":\"post_auth_message_response\",\"response\":null}");
     assert(greetproto::buildAnswer(std::string("a\tb")) ==
            "{\"type\":\"post_auth_message_response\",\"response\":\"a\\tb\"}");
-    assert(greetproto::buildStartSession({"niri-session"}, {"XDG_SESSION_TYPE=wayland"}) ==
-           "{\"type\":\"start_session\",\"cmd\":[\"niri-session\"],\"env\":[\"XDG_SESSION_TYPE=wayland\"]}");
+    assert(greetproto::buildStartSession({"mango"}, {"XDG_SESSION_TYPE=wayland"}) ==
+           "{\"type\":\"start_session\",\"cmd\":[\"mango\"],\"env\":[\"XDG_SESSION_TYPE=wayland\"]}");
     assert(greetproto::buildCancelSession() == "{\"type\":\"cancel_session\"}");
     const auto r = greetproto::parseReply("{\"type\":\"auth_message\",\"auth_message_type\":\"secret\",\"auth_message\":\"Password: \"}");
     assert(r.type == "auth_message" && r.authMessageType == "secret" && r.authMessage == "Password: ");

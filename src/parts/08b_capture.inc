@@ -857,7 +857,7 @@ void openCapture(App& app, bool record, int autoAct) {
     std::filesystem::create_directories(capCacheDir());
     const std::string shot = capCacheDir() + "/capture-shot.png";
     unlink(shot.c_str());
-    const std::string windowMonitor = app.cfg.screenshotWindows && !record && !autoAct && wmKind() == Wm::Hyprland
+    const std::string windowMonitor = app.cfg.screenshotWindows && !record && !autoAct && wmKind() == Wm::Mango
         ? capWindowMonitor(mon) : "";
     captureArgv({"grim", "-o", mon, shot});
     GdkPixbuf* pb = gdk_pixbuf_new_from_file(shot.c_str(), nullptr);

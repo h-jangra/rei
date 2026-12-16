@@ -482,7 +482,7 @@ if [ "$DO_CONFIG" = 1 ]; then
   # Polkit agent: REI has its own; disable an autostart we would have created before.
   polkit_autostart="$CONFIG/autostart/polkit-gnome-authentication-agent-1.desktop"
   if [ -f "$polkit_autostart" ] && grep -q 'polkit-gnome-authentication-agent-1' "$polkit_autostart"; then
-    if grep -qE 'OnlyShowIn=.*(mango|sway|niri|Hyprland)' "$polkit_autostart" || grep -q 'rei' "$polkit_autostart"; then
+    if grep -qE 'OnlyShowIn=.*mango' "$polkit_autostart" || grep -q 'rei' "$polkit_autostart"; then
       if [ "$DRY" = 1 ]; then
         note "would disable the conflicting polkit agent autostart: $polkit_autostart"
       else

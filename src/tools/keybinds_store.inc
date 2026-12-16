@@ -1,9 +1,8 @@
-// Tools > Keybinds, the data: the table of binds (hyprland/binds.default.tsv, or the user's own copy ~/.config/hypr/keybinds.tsv) that
-// hyprland/binds.lua registers, how its keys are named and shown, and the submap that lets a new shortcut be captured.
+// Tools > Keybinds, the data: the binds read from and written to MangoWC's own config (~/.config/mango/config.toml).
 // Included by src/tools.cpp (inside its anonymous namespace), before the page.
 
 struct Kb {
-    std::string cat, keys, kind, arg, desc, flags, rng;
+    std::string cat, keys, kind, arg, desc, flags, rng;  // cat = key mode; flags = Mango bind flags (s,l,r,p,c,n); rng kept for page compat (unused)
     bool has(char c) const { return flags.find(c) != std::string::npos; }
     void set(char c, bool on) {
         const size_t p = flags.find(c);
@@ -24,37 +23,39 @@ struct KbKind {
 
 const std::vector<KbKind>& kbKinds() {
     static const std::vector<KbKind> k = {
-        {"exec", "Run a command", "code", "Command", true, true, {}},
-        {"shell", "Shell action", "settings", "Action", true, true,
-         {{"settings", "Settings"}, {"tools", "Tools"}, {"tasks", "Task Manager"}, {"player", "Player"}, {"files", "Files"}, {"text", "Text"}, {"images", "Images"}, {"calculator", "Calculator"}, {"viewer", "Viewer"}, {"disks", "Disk Manager"}, {"videos", "Videos"}, {"software", "Software"}, {"overview", "Overview"}, {"launcher toggle", "Launcher"},
-          {"launcher clipboard", "Clipboard history"}, {"launcher emoji", "Emoji picker"}, {"selector toggle", "Wallpaper"}, {"media toggle", "Media"},
-          {"panel toggle", "Notifications"}, {"control toggle", "Control center"}, {"control wifi", "Wi-Fi"}, {"control bt", "Bluetooth"},
-          {"clockpanel toggle", "Calendar"}, {"weatherpanel toggle", "Weather"}, {"aipanel toggle", "AI chat"}, {"respanel toggle", "Resources"},
-          {"batterypanel toggle", "Battery"}, {"power toggle", "Power menu"}, {"game toggle", "Game overlay"}, {"osk toggle", "Keyboard"},
-          {"switcher open", "Window switcher"}, {"forcequit", "Force quit"}, {"lock", "Lock screen"}, {"dnd toggle", "Do not disturb"},
-          {"dock toggle", "Dock"}, {"widgets toggle", "Lock widgets"}, {"visualizer toggle", "Audio visualizer"}, {"drives", "Drives"},
-          {"magnifier in", "Zoom in"}, {"magnifier out", "Zoom out"},
-          {"screenshot region", "Screenshot"}, {"screenshot screen", "Screenshot (screen)"}, {"screenshot window", "Screenshot (window)"},
-          {"screenshot edit", "Screenshot (edit)"}, {"screenshot lens", "Lens"}, {"screenshot ocr", "Copy text (OCR)"}, {"screenshot qr", "Read QR code"},
-          {"quick 0", "Color picker"}, {"quick 1", "Record"}, {"quick 4", "Mute microphone"}, {"quick 5", "Light / dark mode"}, {"quick 6", "Power profile"},
-          {"volume up", "Volume +"}, {"volume down", "Volume -"}, {"volume toggle", "Mute"},
-          {"brightness up", "Brightness +"}, {"brightness down", "Brightness -"}}},
-        {"close", "Close window", "close-circle", nullptr, false, true, {}},
-        {"float", "Float / tile", "layers", nullptr, false, true, {}},
-        {"fullscreen", "Fullscreen", "full-screen", "Mode", false, true, {{"fullscreen", "Fullscreen"}, {"maximized", "Maximize"}}},
-        {"fullscreen_state", "Fullscreen spoof", "full-screen", "Internal and client state", true, false, {}},
-        {"focus_dir", "Focus a window", "cursor", "Direction", false, true, {{"l", "Left"}, {"r", "Right"}, {"u", "Up"}, {"d", "Down"}}},
-        {"move_dir", "Move the window", "cursor", "Direction", false, true, {{"l", "Left"}, {"r", "Right"}, {"u", "Up"}, {"d", "Down"}}},
-        {"workspace", "Go to workspace", "home", "Workspace (3, r+1, r-1, m+1...)", true, true, {}},
-        {"movews", "Send window to workspace", "arrow-right-up", "Workspace", true, true, {}},
-        {"movews_silent", "Send window, stay here", "arrow-right-up", "Workspace", true, true, {}},
-        {"movews_plain", "Send window to workspace", "arrow-right-up", "Workspace", true, false, {}},
-        {"special", "Toggle scratchpad", "layers-minimalistic", "Name", true, true, {}},
-        {"movespecial", "Send to scratchpad", "layers-minimalistic", "Name", true, true, {}},
-        {"drag", "Drag the window", "mouse", nullptr, false, true, {}},
-        {"resize", "Resize the window", "maximize-square-2", nullptr, false, true, {}},
-        {"layout", "Layout command", "widget-2", "Command (splitratio +0.1)", true, true, {}},
-        {"lua", "Lua", "code", "Lua expression", true, false, {}},
+        {"spawn", "Run a command", "code", "Command", true, true, {}},
+        {"spawn_shell", "Run in a shell", "code", "Shell command", true, true, {}},
+        {"spawn_on_empty", "Run on empty tag", "code", "Command,tag", true, false, {}},
+        {"quit", "Quit MangoWC", "logout-2", nullptr, false, true, {}},
+        {"reload_config", "Reload config", "refresh-circle", nullptr, false, true, {}},
+        {"killclient", "Close window", "close-circle", "force (optional)", true, true, {{"", "Normal"}, {"force", "Force"}}},
+        {"smartkillclient", "Close or untag window", "close-circle", nullptr, false, true, {}},
+        {"togglefloating", "Float / tile", "layers", nullptr, false, true, {}},
+        {"togglefullscreen", "Fullscreen", "full-screen", nullptr, false, true, {}},
+        {"togglemaximizescreen", "Maximize", "maximize-square-2", nullptr, false, true, {}},
+        {"toggleoverview", "Overview", "widget-2", "1 = current tag only (optional)", true, true, {{"", "All tags"}, {"1", "Current tag only"}}},
+        {"toggle_scratchpad", "Toggle scratchpad", "layers-minimalistic", nullptr, false, true, {}},
+        {"toggle_named_scratchpad", "Toggle named scratchpad", "layers-minimalistic", "appid,title,cmd", true, true, {}},
+        {"minimized", "Minimize", "minus-circle", nullptr, false, true, {}},
+        {"restore_minimized", "Restore minimized", "restart-circle", nullptr, false, true, {}},
+        {"focusdir", "Focus a window", "cursor", "Direction", false, true, {{"left", "Left"}, {"right", "Right"}, {"up", "Up"}, {"down", "Down"}}},
+        {"focusstack", "Focus in stack", "cursor", "Which", false, true, {{"next", "Next"}, {"prev", "Previous"}}},
+        {"exchange_client", "Swap with neighbour", "cursor", "Direction", false, true, {{"left", "Left"}, {"right", "Right"}, {"up", "Up"}, {"down", "Down"}}},
+        {"move_client", "Move the window", "cursor", "Direction", false, true, {{"left", "Left"}, {"right", "Right"}, {"up", "Up"}, {"down", "Down"}}},
+        {"view", "Go to tag", "home", "Tag mask (1-9, 1|3, 00, -1)", true, true, {}},
+        {"tag", "Send window to tag", "arrow-right-up", "Tag mask (1-9)", true, true, {}},
+        {"viewtoleft", "Previous tag", "alt-arrow-left", nullptr, false, true, {}},
+        {"viewtoright", "Next tag", "alt-arrow-right", nullptr, false, true, {}},
+        {"tagtoleft", "Send to previous tag", "arrow-left-up", nullptr, false, true, {}},
+        {"tagtoright", "Send to next tag", "arrow-right-up", nullptr, false, true, {}},
+        {"focusmon", "Focus monitor", "monitor", "left/right/up/down/next/prev", true, true, {{"left","Left"},{"right","Right"},{"next","Next"},{"prev","Previous"}}},
+        {"tagmon", "Send to monitor", "monitor", "Direction[,keeptag]", true, true, {{"left","Left"},{"right","Right"},{"next","Next"},{"prev","Previous"}}},
+        {"setlayout", "Set layout", "widget-2", "Layout name", true, true, {{"tile","Tile"},{"scroller","Scroller"},{"monocle","Monocle"},{"grid","Grid"},{"deck","Deck"},{"center_tile","Center tile"}, {"vertical_tile","Vertical tile"},{"vertical_scroller","Vertical scroller"},{"vertical_grid","Vertical grid"},{"vertical_deck","Vertical deck"}}},
+        {"switch_layout", "Cycle layout", "widget-2", nullptr, false, true, {}},
+        {"set_proportion", "Set proportion", "ruler", "0.1 - 1.0", true, false, {}},
+        {"switch_proportion_preset", "Cycle proportion", "ruler", nullptr, false, true, {}},
+        {"setkeymode", "Switch key mode", "keyboard", "Mode name", true, false, {{"default","default"}}},
+        {"switch_keyboard_layout", "Switch keyboard layout", "keyboard", "Index (optional)", true, true, {}},
     };
     return k;
 }
@@ -63,164 +64,373 @@ const KbKind* kbKind(const std::string& id) {
     return nullptr;
 }
 
-// ---- the table on disk ----------------------------------------------------------------------------------------------------------------
-std::string kbUserPath() { return envDir("XDG_CONFIG_HOME", homeDir() + "/.config") + "/hypr/keybinds.tsv"; }
-std::string kbDefaultPath() { return projectDir() + "/hyprland/binds.default.tsv"; }
-
-std::string kbEscape(const std::string& s) {
-    std::string o;
-    for (char c : s) {
-        if (c == '\\') o += "\\\\";
-        else if (c == '\t') o += "\\t";
-        else if (c == '\n') o += "\\n";
-        else o += c;
-    }
-    return o;
-}
-std::string kbUnescape(const std::string& s) {
-    std::string o;
-    for (size_t i = 0; i < s.size(); i++) {
-        if (s[i] == '\\' && i + 1 < s.size()) { i++; o += s[i] == 't' ? '\t' : s[i] == 'n' ? '\n' : s[i]; }
-        else o += s[i];
-    }
-    return o;
+// ---- the config on disk (MangoWC's own TOML) -------------------------------------------------------------------------------------------
+static std::string kbMangoPath() {
+    const char* x = std::getenv("XDG_CONFIG_HOME");
+    return std::string(x && *x ? x : homeDir() + "/.config") + "/mango/config.toml";
 }
 
-std::vector<Kb> kbParse(const std::string& text) {
-    std::vector<Kb> out;
-    std::istringstream in(text);
-    for (std::string line; std::getline(in, line);) {
-        if (line.empty() || line[0] == '#') continue;
-        std::vector<std::string> f;
-        size_t i = 0;
-        while (true) {
-            const size_t t = line.find('\t', i);
-            f.push_back(kbUnescape(line.substr(i, t == std::string::npos ? std::string::npos : t - i)));
-            if (t == std::string::npos) break;
-            i = t + 1;
+static std::string kbTrim(const std::string& s) {
+    size_t a = 0, b = s.size();
+    while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r')) a++;
+    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r')) b--;
+    return s.substr(a, b - a);
+}
+
+static std::string kbUnquote(const std::string& s) {
+    std::string t = kbTrim(s);
+    if (t.size() >= 2 && ((t.front() == '"' && t.back() == '"') || (t.front() == '\'' && t.back() == '\''))) t = t.substr(1, t.size() - 2);
+    return t;
+}
+
+static std::string kbQuote(const std::string& s) {
+    std::string o = "\"";
+    for (char c : s) { if (c == '\\' || c == '"') o += '\\'; o += c; }
+    o += '"';
+    return o;
+}
+
+// "SUPER+Return" / "ctrl+shift+tab" -> "SUPER + Return" (display) / normalised for compare
+std::string kbKeyDisplay(const std::string& raw) {
+    std::string out, tok;
+    auto flush = [&]() {
+        if (tok.empty()) return;
+        if (!out.empty()) out += " + ";
+        std::string t = tok;
+        for (char& c : t) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        if (t == "SUPER" || t == "CTRL" || t == "ALT" || t == "SHIFT" || t == "NONE") out += t;
+        else if (t.size() == 1) out += t;
+        else { // Title-case a key name like Return/Tab
+            std::string nice = tok;
+            if (!nice.empty()) nice[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(nice[0])));
+            for (size_t i = 1; i < nice.size(); i++) nice[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(nice[i])));
+            out += nice;
         }
-        if (f.size() < 3 || f[1].empty()) continue;
-        f.resize(7);
-        out.push_back({f[0], f[1], f[2], f[3], f[4], f[5], f[6]});
+        tok.clear();
+    };
+    for (char c : raw) { if (c == '+') flush(); else tok += c; }
+    flush();
+    return out.empty() ? raw : out;
+}
+static std::string kbKeyRaw(const std::string& display) { // "SUPER + Return" -> "SUPER+Return"
+    std::string out; std::string tok;
+    auto flush = [&]() {
+        if (tok.empty()) return;
+        if (!out.empty()) out += "+";
+        out += tok;
+        tok.clear();
+    };
+    for (size_t i = 0; i < display.size(); i++) {
+        char c = display[i];
+        if (c == '+') { flush(); continue; }
+        if (c == ' ' || c == '\t') continue;
+        tok += c;
+    }
+    flush();
+    return out;
+}
+std::string kbNorm(std::string s) {
+    std::string out; bool lastSpace = true;
+    for (char c : s) {
+        if (c == ' ' || c == '\t' || c == '+') { if (!lastSpace && !out.empty()) out += '+'; lastSpace = true; }
+        else { out += static_cast<char>(std::toupper(static_cast<unsigned char>(c))); lastSpace = false; }
+    }
+    while (!out.empty() && out.back() == '+') out.pop_back();
+    return out;
+}
+
+// "dispatcher,arg1,arg2" -> kind/arg
+static void kbSplitDispatch(const std::string& v, std::string& kind, std::string& arg) {
+    const size_t c = v.find(',');
+    if (c == std::string::npos) { kind = kbTrim(v); arg.clear(); }
+    else { kind = kbTrim(v.substr(0, c)); arg = kbTrim(v.substr(c + 1)); }
+}
+
+static std::string kbJoinDispatch(const std::string& kind, const std::string& arg) {
+    return arg.empty() ? kind : kind + "," + arg;
+}
+
+static bool kbIsBindHeader(const std::string& header, std::string& mode, std::string& flags) {
+    // header like "bind.default" or "bind.default.release.conflict" or "bind.resize"
+    if (header.rfind("bind.", 0) != 0 && header != "bind") return false;
+    mode = "default"; flags.clear();
+    std::string rest = header.size() > 5 ? header.substr(5) : "";
+    if (rest.empty()) return true;
+    // first segment is mode, rest are flag words
+    size_t dot = rest.find('.');
+    mode = rest.substr(0, dot == std::string::npos ? rest.size() : dot);
+    std::string tail = dot == std::string::npos ? std::string() : rest.substr(dot + 1);
+    auto has = [&](const char* w) { return (tail == w) || tail.find(std::string(w) + ".") == 0 || tail.find(std::string(".") + w + ".") != std::string::npos || (tail.size() >= strlen(w) && tail.rfind(std::string(".") + w) == tail.size() - (strlen(w) + 1)); };
+    if (has("sym")) flags += 's';
+    if (has("lock")) flags += 'l';
+    if (has("release")) flags += 'r';
+    if (has("pass")) flags += 'p';
+    if (has("conflict")) flags += 'c';
+    if (has("norepeat")) flags += 'n';
+    return true;
+}
+
+static std::string kbBindHeader(const std::string& mode, const std::string& flags) {
+    std::string h = "bind." + (mode.empty() ? std::string("default") : mode);
+    // canonical order
+    if (flags.find('s') != std::string::npos) h += ".sym";
+    if (flags.find('l') != std::string::npos) h += ".lock";
+    if (flags.find('r') != std::string::npos) h += ".release";
+    if (flags.find('p') != std::string::npos) h += ".pass";
+    if (flags.find('c') != std::string::npos) h += ".conflict";
+    if (flags.find('n') != std::string::npos) h += ".norepeat";
+    return h;
+}
+
+static std::vector<std::string> kbSplitTomlArray(const std::string& v) {
+    std::vector<std::string> out;
+    std::string t = kbTrim(v);
+    if (t.size() < 2 || t.front() != '[' || t.back() != ']') { out.push_back(kbUnquote(t)); return out; }
+    std::string inner = t.substr(1, t.size() - 2);
+    size_t i = 0;
+    while (i < inner.size()) {
+        while (i < inner.size() && (inner[i] == ' ' || inner[i] == '\t' || inner[i] == ',' || inner[i] == '\n' || inner[i] == '\r')) i++;
+        if (i >= inner.size()) break;
+        if (inner[i] == '"' || inner[i] == '\'') {
+            char q = inner[i++]; std::string item; bool esc = false;
+            while (i < inner.size()) {
+                char c = inner[i++];
+                if (esc) { item += c; esc = false; continue; }
+                if (c == '\\') { esc = true; continue; }
+                if (c == q) break;
+                item += c;
+            }
+            out.push_back(item);
+        } else {
+            size_t j = i; while (j < inner.size() && inner[j] != ',') j++; out.push_back(kbTrim(inner.substr(i, j - i))); i = j;
+        }
     }
     return out;
 }
-bool kbHasUserFile() { return access(kbUserPath().c_str(), R_OK) == 0; }
-std::vector<Kb> kbLoad() {
-    std::string t = kbHasUserFile() ? readFile(kbUserPath()) : std::string();
-    if (t.empty()) t = readFile(kbDefaultPath());
-    return kbParse(t);
+
+std::vector<Kb> kbParseConfig(const std::string& text) {
+    std::vector<Kb> out;
+    std::istringstream in(text);
+    std::string line, mode, flags;
+    bool inBind = false;
+    while (std::getline(in, line)) {
+        std::string t = kbTrim(line);
+        if (t.empty()) continue;
+        if (t.front() == '[' && t.back() == ']') {
+            std::string header = t.substr(1, t.size() - 2);
+            inBind = kbIsBindHeader(header, mode, flags);
+            continue;
+        }
+        if (!inBind || t[0] == '#') continue;
+        // "KEY" = "value"  or "KEY" = ["a","b"]
+        const size_t q1 = t.find('"');
+        if (q1 == std::string::npos) continue;
+        const size_t q2 = t.find('"', q1 + 1);
+        if (q2 == std::string::npos) continue;
+        const std::string key = t.substr(q1 + 1, q2 - q1 - 1);
+        const size_t eq = t.find('=', q2 + 1);
+        if (eq == std::string::npos) continue;
+        std::string rhs = kbTrim(t.substr(eq + 1));
+        std::string comment;
+        // trailing comment: look for # outside quotes (simple case: value is quoted string)
+        if (!rhs.empty() && rhs.front() == '[') {
+            // array: find matching ] then comment
+            size_t end = rhs.find(']');
+            if (end != std::string::npos) { comment = kbTrim(rhs.substr(end + 1)); rhs = rhs.substr(0, end + 1); }
+        } else if (!rhs.empty() && (rhs.front() == '"' || rhs.front() == '\'')) {
+            char q = rhs.front(); size_t i = 1; bool esc = false; for (; i < rhs.size(); i++) { if (esc) { esc = false; continue; } if (rhs[i] == '\\') { esc = true; continue; } if (rhs[i] == q) { i++; break; } }
+            comment = kbTrim(rhs.substr(i)); rhs = rhs.substr(0, i);
+        }
+        if (!comment.empty() && comment[0] == '#') comment = kbTrim(comment.substr(1));
+        std::vector<std::string> vals = kbSplitTomlArray(rhs);
+        for (const std::string& v : vals) {
+            Kb b; b.cat = mode; b.keys = kbKeyDisplay(key); b.flags = flags;
+            kbSplitDispatch(v, b.kind, b.arg);
+            b.desc = comment;
+            out.push_back(b);
+        }
+    }
+    return out;
+}
+
+std::string kbSerializeConfig(const std::string& original, const std::vector<Kb>& rows) {
+    // drop old [bind.*] sections, keep everything else; insert new bind sections at first bind position (or end)
+    std::vector<std::string> lines;
+    { std::istringstream in(original); std::string line; while (std::getline(in, line)) lines.push_back(line); }
+    std::vector<std::string> out;
+    out.reserve(lines.size() + rows.size() + 8);
+    bool skipping = false; bool inserted = false; int firstBindAt = -1;
+    for (size_t i = 0; i < lines.size(); i++) {
+        std::string t = kbTrim(lines[i]);
+        if (!t.empty() && t.front() == '[' && t.back() == ']') {
+            std::string header = t.substr(1, t.size() - 2);
+            std::string m, f; const bool isBind = kbIsBindHeader(header, m, f);
+            if (isBind) { if (firstBindAt < 0) firstBindAt = static_cast<int>(out.size()); skipping = true; continue; }
+            skipping = false;
+        }
+        if (!skipping) out.push_back(lines[i]);
+    }
+    // build bind block
+    std::vector<std::string> block;
+    // group by (mode, flags)
+    std::vector<std::pair<std::string, std::vector<const Kb*>>> groups;
+    for (const Kb& b : rows) {
+        if (b.has('d')) continue; // disabled: not written
+        const std::string h = kbBindHeader(b.cat, b.flags);
+        auto it = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return g.first == h; });
+        if (it == groups.end()) { groups.push_back({h, {&b}}); }
+        else it->second.push_back(&b);
+    }
+    // stable order: keep first-seen order of groups (already is)
+    for (auto& g : groups) {
+        if (!block.empty()) block.push_back("");
+        block.push_back("[" + g.first + "]");
+        for (const Kb* b : g.second) {
+            std::string line = kbQuote(kbKeyRaw(b->keys)) + " = " + kbQuote(kbJoinDispatch(b->kind, b->arg));
+            if (!b->desc.empty()) line += " # " + b->desc;
+            block.push_back(line);
+        }
+    }
+    if (block.empty()) {
+        // keep an empty default table so the editor has a home and capture mode can reference default
+        block.push_back("[bind.default]");
+    }
+    // insert
+    if (firstBindAt < 0) {
+        if (!out.empty() && !out.back().empty()) out.push_back("");
+        out.insert(out.end(), block.begin(), block.end());
+    } else {
+        out.insert(out.begin() + firstBindAt, block.begin(), block.end());
+    }
+    std::string s;
+    for (size_t i = 0; i < out.size(); i++) { s += out[i]; s += "\n"; }
+    return s;
+}
+
+bool kbHasUserFile() { return access(kbMangoPath().c_str(), R_OK) == 0; }
+std::vector<Kb> kbLoad() { return kbParseConfig(readFile(kbMangoPath())); }
+
+static std::string kbRunCapture(const char* cmd) {
+    std::string out; FILE* f = popen(cmd, "r"); if (!f) return out;
+    char buf[256]; while (fgets(buf, sizeof buf, f)) out += buf; pclose(f); return out;
+}
+static void kbRunDetached(const std::vector<const char*>& argv) {
+    pid_t pid = fork(); if (pid != 0) { if (pid > 0) waitpid(pid, nullptr, WNOHANG); return; }
+    setsid();
+    pid_t p2 = fork(); if (p2 != 0) _exit(0);
+    int fd = open("/dev/null", O_RDWR); if (fd >= 0) { dup2(fd, 0); dup2(fd, 1); dup2(fd, 2); if (fd > 2) close(fd); }
+    std::vector<char*> a; a.reserve(argv.size() + 1); for (auto* s : argv) a.push_back(const_cast<char*>(s)); a.push_back(nullptr);
+    execvp(a[0], a.data()); _exit(127);
+}
+static bool kbWriteAtomicFile(const std::string& path, const std::string& text) {
+    const std::string tmp = path + ".tmp";
+    { std::ofstream f(tmp, std::ios::trunc); f << text; if (!f.good()) return false; }
+    return rename(tmp.c_str(), path.c_str()) == 0;
 }
 
 bool kbSave(const std::vector<Kb>& rows) {
-    std::string s =
-        "# rei keybinds (edited in Tools > Keybinds). One bind per line, fields separated by a tab:\n"
-        "#   category  keys  action  argument  name  flags  repeat\n"
-        "# flags: l works when locked, r repeats when held, e on key release, m mouse bind, n keeps the key for the app, h alternate, d disabled\n"
-        "# Delete this file to go back to the binds that ship with rei.\n";
-    for (const Kb& b : rows)
-        s += kbEscape(b.cat) + "\t" + kbEscape(b.keys) + "\t" + kbEscape(b.kind) + "\t" + kbEscape(b.arg) + "\t" + kbEscape(b.desc) + "\t" + b.flags + "\t" + b.rng + "\n";
-    const std::string path = kbUserPath(), tmp = path + ".tmp";
-    mkdir((path.substr(0, path.rfind('/'))).c_str(), 0755);
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        f << s;
-        if (!f.good()) return false;
-    }
-    return rename(tmp.c_str(), path.c_str()) == 0;
+    const std::string path = kbMangoPath();
+    const std::string original = readFile(path);
+    if (original.empty()) return false;
+    // back up once before first rei edit (same baseline mangoconf.py uses)
+    const char* xdg = std::getenv("XDG_STATE_HOME");
+    const std::string state = std::string(xdg && *xdg ? xdg : homeDir() + "/.local/state") + "/rei";
+    mkdir(state.c_str(), 0755);
+    const std::string baseline = state + "/mango-baseline";
+    if (access(baseline.c_str(), R_OK) != 0) { std::ofstream f(baseline, std::ios::trunc); f << original; }
+    const std::string text = kbSerializeConfig(original, rows);
+    // validate on a candidate
+    const std::string cand = path + ".rei-check";
+    if (!kbWriteAtomicFile(cand, text)) return false;
+    std::string cmd = "mango -c '" + cand + "' -d -p 2>&1; echo __RC__$?";
+    std::string out = kbRunCapture(cmd.c_str());
+    const bool ok = out.find("__RC__0") != std::string::npos && out.find("[ERROR]") == std::string::npos;
+    std::remove(cand.c_str());
+    if (!ok) return false;
+    return kbWriteAtomicFile(path, text);
 }
-void kbApply() { (void)!std::system("hyprctl reload >/dev/null 2>&1 &"); }
 
-// ---- the names of the keys ------------------------------------------------------------------------------------------------------------
+void kbApply() { kbRunDetached({"mmsg", "dispatch", "reload_config"}); }
+
+// ---- the names of the keys (for the editor UI) ----------------------------------------------------------------------------------------
 std::string kbUpper(std::string s) { for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c))); return s; }
 std::string kbLower(std::string s) { for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; }
 
 std::vector<std::string> kbSplitKeys(const std::string& keys) {
-    std::vector<std::string> out;
-    size_t i = 0;
-    while (i <= keys.size()) {
-        size_t e = keys.find(" + ", i);
-        if (e == std::string::npos) e = keys.size();
-        std::string t = keys.substr(i, e - i);
-        if (!t.empty()) out.push_back(t);
-        i = e + 3;
+    std::vector<std::string> out; std::string cur;
+    for (size_t i = 0; i < keys.size(); i++) {
+        if (keys[i] == '+') { std::string t = kbTrim(cur); if (!t.empty()) out.push_back(t); cur.clear(); }
+        else cur += keys[i];
     }
+    std::string t = kbTrim(cur); if (!t.empty()) out.push_back(t);
     return out;
 }
-std::string kbModName(const std::string& tok) {
-    const std::string u = kbUpper(tok);
-    if (u == "SUPER" || u == "WIN" || u == "LOGO" || u == "MOD4") return "SUPER";
-    if (u == "CTRL" || u == "CONTROL") return "CTRL";
-    if (u == "SHIFT") return "SHIFT";
-    if (u == "ALT" || u == "MOD1") return "ALT";
-    return "";
-}
-// The same keys in a fixed order and case, to find two binds on one shortcut.
-std::string kbNorm(const std::string& keys) {
-    std::string mods, key;
-    for (const std::string& t : kbSplitKeys(keys)) {
-        const std::string m = kbModName(t);
-        if (m.empty()) key = kbLower(t);
-        else mods += m + "+";
-    }
-    std::string o;
-    for (const char* m : {"SUPER", "CTRL", "SHIFT", "ALT"}) if (mods.find(std::string(m) + "+") != std::string::npos) o += std::string(m) + "+";
-    return o + key;
-}
 
-// What a key says on its cap.
-std::string kbCap(const std::string& tok, const std::string& rng) {
-    static const std::map<std::string, std::string> names = {
-        {"super", "Super"}, {"ctrl", "Ctrl"}, {"control", "Ctrl"}, {"shift", "Shift"}, {"alt", "Alt"}, {"super_l", "Super"}, {"super_r", "Super"},
-        {"slash", "/"}, {"return", "Enter"}, {"escape", "Esc"}, {"left", "\xE2\x86\x90"}, {"right", "\xE2\x86\x92"}, {"up", "\xE2\x86\x91"},
-        {"down", "\xE2\x86\x93"}, {"equal", "="}, {"minus", "-"}, {"plus", "+"}, {"semicolon", ";"}, {"apostrophe", "'"}, {"comma", ","},
-        {"period", "."}, {"bracketleft", "["}, {"bracketright", "]"}, {"backslash", "\\"}, {"grave", "`"}, {"space", "Space"}, {"tab", "Tab"},
-        {"page_down", "PgDn"}, {"page_up", "PgUp"}, {"next", "PgDn"}, {"prior", "PgUp"}, {"print", "PrtSc"}, {"delete", "Del"}, {"insert", "Ins"},
-        {"backspace", "Back"}, {"home", "Home"}, {"end", "End"}, {"mouse:272", "Left click"}, {"mouse:273", "Right click"}, {"mouse:274", "Middle click"},
-        {"mouse:275", "Mouse back"}, {"mouse:276", "Mouse forward"}, {"mouse_up", "Scroll \xE2\x86\x91"}, {"mouse_down", "Scroll \xE2\x86\x93"},
-        {"xf86audioraisevolume", "Vol +"}, {"xf86audiolowervolume", "Vol -"}, {"xf86audiomute", "Mute"}, {"xf86audiomicmute", "Mic mute"},
-        {"xf86audionext", "Next"}, {"xf86audioprev", "Prev"}, {"xf86audioplay", "Play"}, {"xf86audiopause", "Pause"},
-        {"xf86monbrightnessup", "Bright +"}, {"xf86monbrightnessdown", "Bright -"}, {"xf86audiostop", "Stop"},
-    };
-    if (tok == "#") return rng == "pad" ? "Keypad 1-0" : "1-0";
-    const std::string low = kbLower(tok);
-    if (auto it = names.find(low); it != names.end()) return it->second;
-    if (low.rfind("code:", 0) == 0) {
-        const int c = std::atoi(low.c_str() + 5);
-        if (c >= 10 && c <= 19) return std::string(1, "1234567890"[c - 10]);
-        if (c == 87) return "Keypad 1";
-        if (c == 88) return "Keypad 2";
-        if (c == 89) return "Keypad 3";
-        if (c == 83) return "Keypad 4";
-        if (c == 84) return "Keypad 5";
-        if (c == 85) return "Keypad 6";
-        if (c == 79) return "Keypad 7";
-        if (c == 80) return "Keypad 8";
-        if (c == 81) return "Keypad 9";
-        if (c == 90) return "Keypad 0";
-        if (c == 86) return "Keypad +";
-        if (c == 82) return "Keypad -";
-        return tok;
+std::string kbCap(const std::string& token, const std::string& /*rng*/) {
+    const std::string low = kbLower(token);
+    if (low == "super") return "SUPER";
+    if (low == "ctrl" || low == "control") return "CTRL";
+    if (low == "alt" || low == "mod1") return "ALT";
+    if (low == "shift") return "SHIFT";
+    if (low == "none") return "NONE";
+    if (low == "comma") return ",";
+    if (low == "period" || low == "dot") return ".";
+    if (low == "slash") return "/";
+    if (low == "minus") return "-";
+    if (low == "equal") return "=";
+    if (low == "semicolon") return ";";
+    if (low == "apostrophe") return "'";
+    if (low == "grave") return "`";
+    if (low == "bracketleft") return "[";
+    if (low == "bracketright") return "]";
+    if (low == "backslash") return "\\";
+    if (low == "return" || low == "enter") return "Enter";
+    if (low == "escape" || low == "esc") return "Esc";
+    if (low == "space") return "Space";
+    if (low == "tab") return "Tab";
+    if (low == "backspace") return "Backspace";
+    if (low == "delete") return "Delete";
+    if (low == "print") return "Print";
+    if (low == "left") return "Left";
+    if (low == "right") return "Right";
+    if (low == "up") return "Up";
+    if (low == "down") return "Down";
+    if (low == "page_up" || low == "prior") return "PgUp";
+    if (low == "page_down" || low == "next") return "PgDn";
+    if (low == "home") return "Home";
+    if (low == "end") return "End";
+    if (low.rfind("mouse:", 0) == 0) return "Mouse " + token.substr(6);
+    if (low.rfind("code:", 0) == 0) return "Key " + token.substr(5);
+    if (low.rfind("xf86", 0) == 0) {
+        std::string o; for (size_t i = 4; i < token.size(); i++) { if (i > 4 && std::isupper(static_cast<unsigned char>(token[i])) && !std::isupper(static_cast<unsigned char>(token[i - 1]))) o += ' '; o += token[i]; } return o;
     }
-    if (low.rfind("xf86", 0) == 0) {  // XF86AudioRaiseVolume -> "Audio Raise Volume"
-        std::string o;
-        for (size_t i = 4; i < tok.size(); i++) {
-            if (i > 4 && std::isupper(static_cast<unsigned char>(tok[i])) && !std::isupper(static_cast<unsigned char>(tok[i - 1]))) o += ' ';
-            o += tok[i];
-        }
-        return o;
-    }
-    if (tok.size() == 1) return kbUpper(tok);
-    return tok;
+    if (token.size() == 1) return kbUpper(token);
+    if (!token.empty()) { std::string nice = token; nice[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(nice[0]))); for (size_t i = 1; i < nice.size(); i++) nice[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(nice[i]))); return nice; }
+    return token;
 }
 
 // ---- capturing a shortcut -------------------------------------------------------------------------------------------------------------
-bool g_kbGrabbed = false;
-// The `capture` submap has no binds (hyprland/binds.lua), so the compositor lets every key through to this window while it is active.
+static bool g_kbGrabbed = false;
+static std::string g_kbPrevMode = "default";
 void kbGrab(bool on) {
     if (on == g_kbGrabbed) return;
     g_kbGrabbed = on;
-    trRunSync({"hyprctl", "eval", on ? "hl.dispatch(hl.dsp.submap(\"capture\"))" : "hl.dispatch(hl.dsp.submap(\"reset\"))"}, "", nullptr, 1500);
+    if (on) {
+        std::string cur = kbRunCapture("mmsg get keymode 2>/dev/null");
+        // format: {"keymode":"default"}
+        const size_t q = cur.find("\"keymode\"");
+        if (q != std::string::npos) {
+            const size_t a = cur.find('"', cur.find(':', q) + 1);
+            const size_t b = a == std::string::npos ? std::string::npos : cur.find('"', a + 1);
+            if (a != std::string::npos && b != std::string::npos) g_kbPrevMode = cur.substr(a + 1, b - a - 1);
+        }
+        if (g_kbPrevMode.empty()) g_kbPrevMode = "default";
+        kbRunDetached({"mmsg", "dispatch", "setkeymode,capture"});
+    } else {
+        const std::string mode = "setkeymode," + (g_kbPrevMode.empty() ? std::string("default") : g_kbPrevMode);
+        kbRunDetached({"mmsg", "dispatch", mode.c_str()});
+        g_kbPrevMode = "default";
+    }
 }
 
 bool kbIsModifierSym(xkb_keysym_t s) {
@@ -228,7 +438,6 @@ bool kbIsModifierSym(xkb_keysym_t s) {
            s == XKB_KEY_Super_L || s == XKB_KEY_Super_R || s == XKB_KEY_Meta_L || s == XKB_KEY_Meta_R || s == XKB_KEY_Hyper_L || s == XKB_KEY_Hyper_R ||
            s == XKB_KEY_ISO_Level3_Shift || s == XKB_KEY_Caps_Lock || s == XKB_KEY_Num_Lock || s == XKB_KEY_Mode_switch;
 }
-// The modifiers held, as the table writes them.
 std::string kbModsText(bool logo, bool ctrl, bool shift, bool alt) {
     std::string s;
     if (logo) s += "SUPER + ";
@@ -237,7 +446,7 @@ std::string kbModsText(bool logo, bool ctrl, bool shift, bool alt) {
     if (alt) s += "ALT + ";
     return s;
 }
-// The key name Hyprland takes for what was pressed: the symbol with no modifier (Shift+1 is the key "1"); the keypad by keycode.
+// MangoWC key name for the pressed key.
 std::string kbKeyName(const std::string& base, uint32_t code) {
     if (base.empty() || base.rfind("KP_", 0) == 0) return "code:" + std::to_string(code + 8);
     return base.size() == 1 ? kbUpper(base) : base;

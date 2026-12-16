@@ -95,11 +95,7 @@ struct Bar {
     zwlr_layer_surface_v1* wpLayer = nullptr;
     Bar* wpRef = nullptr;
     uint32_t wpW = 0, wpH = 0;
-    wl_surface* bdSurface = nullptr;
-    zwlr_layer_surface_v1* bdLayer = nullptr;
-    uint32_t bdW = 0, bdH = 0;
-    cairo_surface_t* bdPic = nullptr;
-    // The bar's shadow lives on a layer surface of its own, under the bar's: the compositor's blur rule for the bar (SwayFX blurs everything of
+    // The bar's shadow lives on a layer surface of its own, under the bar's: a compositor blur rule for the bar would blur the shadow too, so it is kept separate.
     // the surface that is not fully transparent) would otherwise blur the shadow too, and a dark band would show.
     wl_surface* shSurface = nullptr;
     hidpi::SurfaceScale shScale;
@@ -467,7 +463,7 @@ struct Config {
     int peripheralNotify = 1;
     int peripheralLow = 20;
     int peripheralCritical = 5;
-    int borderColor = 0;                           // 1: the window borders use palette colours (saved to Hyprland's overrides file)
+    int borderColor = 0;                           // 1: the window borders use palette colours (written to the compositor config)
     std::string borderActive = "primary", borderInactive = "outline_variant";
     int borderActiveOpacity = 47, borderInactiveOpacity = 20;
     int trayPinDefault = 0;
@@ -652,30 +648,6 @@ struct PolkitDlg {
     int hover = -1;
     PopAnim anim;
     double cancelR[4] = {0, 0, 0, 0}, okR[4] = {0, 0, 0, 0};
-    bool open() const { return surface != nullptr; }
-};
-
-struct SwitcherWin {
-    std::string address, stable, cls, title;
-    int workspace = 0;
-    cairo_surface_t* thumb = nullptr;
-};
-struct Switcher {
-    wl_surface* surface = nullptr;
-    hidpi::SurfaceScale scale;
-    hidpi::PopupRender rendering;
-    BlurSurface blur;
-    zwlr_layer_surface_v1* layer = nullptr;
-    bool configured = false;
-    int w = 0, h = 0;
-    std::vector<SwitcherWin> wins;
-    int sel = 0, hover = -1;
-    bool rowMode = false;  // the "row" style: one row of cards across the middle
-    bool holdFlavour = false;
-    bool sawHeld = false;
-    std::string cacheDir;
-    std::chrono::steady_clock::time_point openedAt;
-    PopAnim anim;
     bool open() const { return surface != nullptr; }
 };
 
@@ -1318,7 +1290,7 @@ struct DeskWidget {
     int hover = -1;
     bool drag = false, pending = false, moveMode = false, busy = false, wantFrame = false, dirty = false;
     bool full = false, fullReady = false, settling = false;
-    // Where the pointer positions of a drag are counted from. Hyprland sends them in the full surface as soon as it is configured; sway (a button
+    // Where the pointer positions of a drag are counted from (compositor pointer coordinates).
     // is held) goes on sending them from the origin the small surface had at the click. 0: not known yet (the first movement tells), 1: the
     // full surface, 2: the small one, whose origin is (frameOx, frameOy) in the full one.
     int frameMode = 0;
@@ -1585,71 +1557,6 @@ struct FqState {  // the force quit card: the open windows to pick from
     int hover = -1, sel = -1, scroll = 0;  // hover: a row, or 100 cancel / 101 close / 102 force quit
     std::vector<FqWin> wins;
 };
-struct OverviewState;
-struct OvWin {  // a window of the overview and the live capture of it (ext-image-copy-capture)
-    std::string address, cls, title, handleId;
-    int ws = 0;
-    double x = 0, y = 0, w = 1, h = 1;  // where the window really is on its monitor
-    ext_image_copy_capture_session_v1* ses = nullptr;
-    ext_image_copy_capture_frame_v1* frame = nullptr;
-    wl_shm_pool* pool = nullptr;
-    wl_buffer* buf = nullptr;
-    void* map = nullptr;
-    size_t mapSize = 0;
-    int bw = 0, bh = 0, fails = 0, lastReason = -1;
-    long frames = 0;  // frames received
-    uint32_t fmt = 0, bufferFmt = 0;
-    cairo_surface_t* surf = nullptr;
-    bool sized = false, inFlight = false, hasFrame = false, dead = false, realloc = false;
-    bool formatKnown = false, frameDamaged = false;
-    bool fixed = false;  // floating or fullscreen: the gaps do not move it
-    cairo_surface_t* last = nullptr;  // the last frame, small: it shows while the next one is not there (a resized window, or just opened)
-    std::chrono::steady_clock::time_point next{};
-    OverviewState* ov = nullptr;
-    struct App* app = nullptr;
-    OvWin() = default;
-    OvWin(const OvWin&) = delete;
-    ~OvWin() { if (last) cairo_surface_destroy(last); }
-};
-inline cairo_surface_t* ovImage(const OvWin& w) { return w.hasFrame && w.surf ? w.surf : w.last; }
-struct OverviewState {  // the overview (SUPER + O): a strip with every workspace, live, on one edge of the screen; the real windows are pushed away from it
-    wl_surface* surface = nullptr;
-    hidpi::SurfaceScale scale;
-    zwlr_layer_surface_v1* layer = nullptr;
-    bool configured = false, dirty = false, gapsSet = false, hoverPlus = false;
-    int width = 0, height = 0, monId = 0;      // (the strip's surface)
-    int pressedCorner = -1;
-    std::string monName;                       // the monitor it is on: the one in focus, where the pointer is
-    int edge = 0;                              // 0 top, 1 bottom, 2 left, 3 right
-    double monW = 1, monH = 1, thick = 0, edgeReserved = 0;  // the monitor, how thick the strip is, and what the bar already takes on its edge
-    std::vector<std::unique_ptr<OvWin>> wins;
-    int sel = 1, extra = 0, hoverWs = 0;       // the workspace in use; workspaces added with +; the one under the pointer
-    double stripScroll = 0, monX = 0, monY = 0, dragX = 0, dragY = 0;
-    int pressWin = -1;                         // a window of a thumbnail under the pressed button; dragging: it is being carried
-    bool carrying = false;
-    double pressX = 0, pressY = 0;
-    int dragSeen = 0;                          // polls in a row with the cursor over the strip and no events: a window is being dragged over it
-    bool dragArmed = false;
-    std::string dragWin;                       // the window being dragged (the one in focus when it began)
-    double resv[4] = {0, 0, 0, 0};             // what the bar and the like reserve: left, top, right, bottom
-    int gapNow[4] = {5, 5, 5, 5};              // the gaps while the overview is open
-    int gapOrig[4] = {5, 5, 5, 5};             // gaps_out before the overview: top, right, bottom, left
-    std::chrono::steady_clock::time_point nextDraw{}, switchedAt{}, nextPoll{}, reloadAt{}, nextRefresh{}, captureBoostUntil{};
-    wl_surface* resSurface = nullptr;          // invisible 1 px surface that reserves the room for the strip on this screen only
-    zwlr_layer_surface_v1* resLayer = nullptr;
-    wl_buffer* resBuf = nullptr;
-    int resZone = 0;
-    bool gapsPending = false;                  // the gaps wait for the first frames (they resize the windows, and a capture of a window that is resizing fails)
-    std::chrono::steady_clock::time_point gapsAt{}, layoutSettlesAt{};
-    bool closing = false;                      // sliding out; it goes when it is out
-    std::chrono::steady_clock::time_point openT0{}, closeT0{};
-    bool withLauncher = false;                 // opened together with the launcher: each closes the other
-    bool reloadAgain = false;                  // a second look a moment later: the windows resize after they move
-    struct Slot { wl_buffer* buf = nullptr; void* map = nullptr; bool busy = false; } slot[2];  // two buffers that take turns
-    size_t slotSize = 0;
-    int slotW = 0, slotH = 0;
-};
-struct FtHandle { ext_foreign_toplevel_handle_v1* h = nullptr; std::string id; };  // a toplevel the compositor lists (its id is hyprctl's stableId)
 struct ConfirmState {  // the Android-style card that asks before clearing the cache
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
@@ -1668,7 +1575,7 @@ struct QrState {  // the card that shows a QR code made from a link or a text
     cairo_surface_t* image = nullptr;
     int modules = 0;
 };
-enum GameWidget { GwResources, GwVolume, GwRecorder, GwNotes, GwFps, GwCrosshair, kGwCount };
+enum GameWidget { GwResources, GwVolume, GwRecorder, GwNotes, GwCrosshair, kGwCount };
 struct GameHit;
 // The visualizer of the desktop: one background-layer surface under the widgets, with no input, fed by the same cava stream as the bar's.
 struct DeskViz {
@@ -1715,16 +1622,6 @@ struct GameOverlay {  // the game overlay (SUPER + G)
     double nw = 460, nh = 330, rsX = 0, rsY = 0, rsW = 0, rsH = 0;
     int rsMode = 0;
     bool notesPinned = false, ghostConfigured = false;
-    // the FPS card: the frames per second of the window with the focus, counted on a capture of it (14yb_game_fps.inc) while the card is open or pinned;
-    // and the translucent copy that stays when it is pinned
-    double fpsNow = 0;
-    std::vector<float> fpsHist;                      // one value every half second, the last 30 seconds
-    std::deque<std::chrono::steady_clock::time_point> fpsFrames;  // the frames of the last second
-    std::chrono::steady_clock::time_point fpsSampled{};
-    bool fpsPinned = false, fpsGhostConfigured = false;
-    wl_surface* fpsGhostSurface = nullptr;
-    hidpi::SurfaceScale fpsGhostScale;
-    zwlr_layer_surface_v1* fpsGhostLayer = nullptr;
     wl_surface* ghostSurface = nullptr;
     hidpi::SurfaceScale ghostScale;
     zwlr_layer_surface_v1* ghostLayer = nullptr;
@@ -1755,7 +1652,7 @@ struct DockPanelState {  // the "docktopanel" bar module: the dock's apps in the
 enum DockMenuKind { DockMenuPin, DockMenuUnpin, DockMenuNew, DockMenuClose, DockMenuPrev, DockMenuNext, DockMenuPlayer };
 struct DockState {
     uint64_t layerGen = 0;
-    int gapOut = 5;  // Hyprland's gaps_out: the space the dock keeps from the screen edge, the same one windows keep above it
+    int gapOut = 5;  // the gap the dock keeps from the screen edge (matches the window gap)
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
     BlurSurface blur;
@@ -1821,14 +1718,6 @@ struct App {
     int cursorShape = -1;
     zwlr_layer_shell_v1* layerShell = nullptr;
     ext_background_effect_manager_v1* bgEffectManager = nullptr;
-    ext_foreign_toplevel_list_v1* ftList = nullptr;
-    ext_foreign_toplevel_image_capture_source_manager_v1* ftSrcMgr = nullptr;
-    ext_image_copy_capture_manager_v1* copyCapMgr = nullptr;
-    std::vector<FtHandle> ftHandles;
-    OverviewState ov;
-    std::map<std::string, cairo_surface_t*> ovCache;  // a small last picture of each window, from the last time the overview was open
-    bool popupKeysBound = false;  // Ctrl + Tab is bound while a popup with tabs is open
-    OverviewState swLive;  // the live captures of the window switcher (the same machinery as the overview)
     bool blurCapable = false;
     std::vector<std::unique_ptr<Bar>> bars;
     std::vector<std::pair<wl_output*, uint32_t>> pendingOutputs;
@@ -1863,7 +1752,7 @@ struct App {
     struct BarAi { bool seen = false; double pct = 0; int sessions = 0; long long resetsAt = 0; } barAi[2], codexWeekly;
     int weatherBarW = 0, aiBarW = 0, netSpeedW = 64;
     double aiPillSplit = 0;
-    // The bar's "keyboard" module and its popup: the layouts of the main keyboard (Hyprland's input:kb_layout) and the one in use.
+    // The bar's "keyboard" module and its popup: the layouts of the main keyboard and the one in use.
     struct KbdLayout { std::string code, name; };
     struct { std::string cls, title; cairo_surface_t* icon = nullptr; std::string iconFor; int barW = 0, titleW = 0, clsW = 0, m3W = 0;
         std::chrono::steady_clock::time_point titleDue{};
@@ -1873,7 +1762,7 @@ struct App {
     int cavaFps = 0;
     std::vector<double> vizShown;
     std::chrono::steady_clock::time_point vizNext{};
-    int workspace = 1;  // fed by Hyprland socket2
+    int workspace = 1;  // fed by the compositor event watch
     std::set<int> occupied;
     int wsCount = 0;
     int tagNum = 0;  // the compositor's own workspace count (MangoWC's tag_num): the bar shows at most cfg.workspaces of them
@@ -1941,7 +1830,6 @@ struct App {
     bool renderingOptimized = false;
     Selector sel;
     Capture cap;
-    Switcher sw;
     PolkitDlg pk;
     sd_bus* pkBus = nullptr;
     Launcher launcher;
@@ -1990,7 +1878,7 @@ struct App {
     PrivacyBar privacy;
     DrivesMenu drivesMenu;
     bool onBtMenu = false;
-    bool onOsk = false, onQr = false, onConfirm = false, onFq = false, onCf = false, onOv = false, onDrives = false, onGame = false, onViz = false;
+    bool onOsk = false, onQr = false, onConfirm = false, onFq = false, onCf = false, onDrives = false, onGame = false, onViz = false;
     IslandCard ic;
     bool onIsland = false;
     int screenH = 0;
@@ -2053,7 +1941,6 @@ struct App {
     uint32_t repeatKey = 0;
     std::chrono::steady_clock::time_point repeatAt;
     bool onPk = false;
-    bool onSw = false;
     bool onCap = false;
     bool onSelector = false;
     std::map<std::string, Color> colors;
@@ -2146,8 +2033,6 @@ void gameMotion(App& app);
 void gameButton(App& app, uint32_t button, bool pressed);
 void drawGame(App& app);
 void tickGame(App& app, std::chrono::steady_clock::time_point now);
-void tickFps(App& app, std::chrono::steady_clock::time_point now);
-std::chrono::steady_clock::time_point fpsWake(const App& app);
 std::chrono::steady_clock::time_point gameWake(const App& app);
 void oskButton(App& app, uint32_t button, bool pressed);
 void tickDrivesMenu(App& app, std::chrono::steady_clock::time_point now);

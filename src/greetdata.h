@@ -1,5 +1,5 @@
 #pragma once
-// What the login screen knows without Wayland: users, sessions and host configs.
+// What the login screen knows without Wayland: users, sessions and the MangoWC host config.
 // Pure text in, data out, so tests/greet covers it without a compositor or a greetd socket.
 
 #include <algorithm>
@@ -164,54 +164,6 @@ inline std::string buildMangoConfig(const std::string& layout, const std::string
         if (okChars(options, ",_-():", 200)) c += "xkb_rules_options = " + quoteToml(options) + "\n";
     }
     c += "tap_to_click = 1\n";
-    return c;
-}
-
-// The niri counterpart (KDL strings escape like TOML).
-inline std::string buildNiriConfig(const std::string& layout, const std::string& options, bool numlock, bool plain,
-                                   const std::string& greeter) {
-    const bool lay = okChars(layout, ",_-()", 120), opt = okChars(options, ",_-():", 200);
-    std::string c = "input {\n";
-    if (!plain) {
-        c += "    keyboard {\n";
-        if (numlock) c += "        numlock\n";
-        if (lay || opt) {
-            c += "        xkb {\n";
-            if (lay) c += "            layout " + quoteToml(layout) + "\n";
-            if (opt) c += "            options " + quoteToml(options) + "\n";
-            c += "        }\n";
-        }
-        c += "    }\n";
-    }
-    c += "    touchpad {\n        tap\n    }\n}\nspawn-at-startup " + quoteToml(greeter) + "\n";
-    return c;
-}
-
-// Hyprland counterpart: Lua config (the .conf syntax is not read since 0.57).
-inline std::string buildHyprlandConfig(const std::string& layout, const std::string& options, bool numlock, bool plain,
-                                       const std::string& greeter) {
-    std::string c = "hl.monitor({ output = \"\", mode = \"preferred\", position = \"auto\", scale = \"auto\" })\n";
-    c += "hl.config({\n    animations = { enabled = false },\n    misc = { disable_hyprland_logo = true, disable_splash_rendering = true },\n";
-    if (!plain) {
-        c += "    input = {";
-        if (okChars(layout, ",_-()", 120)) c += " kb_layout = " + quoteToml(layout) + ",";
-        if (okChars(options, ",_-():", 200)) c += " kb_options = " + quoteToml(options) + ",";
-        if (numlock) c += " numlock_by_default = true,";
-        c += " touchpad = { tap_to_click = true } },\n";
-    }
-    c += "})\n";
-    c += "hl.on(\"hyprland.start\", function() hl.exec_cmd(" + quoteToml(greeter) + ") end)\n";
-    return c;
-}
-
-// The sway counterpart.
-inline std::string buildSwayConfig(const std::string& layout, const std::string& options, bool numlock, bool plain,
-                                   const std::string& greeter) {
-    std::string c = "input type:keyboard {\n";
-    if (!plain && okChars(layout, ",_-()", 120)) c += "    xkb_layout \"" + layout + "\"\n";
-    if (!plain && okChars(options, ",_-():", 200)) c += "    xkb_options \"" + options + "\"\n";
-    if (!plain && numlock) c += "    numlock enabled\n";  // (sway reads this per keyboard; harmless on plain)
-    c += "}\ninput type:touchpad {\n    tap enabled\n}\noutput * bg #000000 solid_color\nexec \"" + greeter + "\"\n";
     return c;
 }
 

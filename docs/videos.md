@@ -7,7 +7,7 @@ A light video player, a program of its own (`rei-videos`, or `rei videos [video]
 ## Launching it
 
 - **Application menu / launcher:** look for **Videos**; `rei update` and the installer add its entry (it needs `libmpv`, which the `mpv` package brings). From a terminal or a key bind: `rei videos`, `rei videos ~/Videos/film.mkv`; in Tools > Keybinds it is a Shell action. It is offered in Settings > System > Default Apps as the **Video player**, and in Tools > Autostart.
-- It opens floating and centred (there is a Hyprland rule for it, like the one of mpv).
+- It opens floating and centred when the MangoWC window rule for it is enabled (repo template).
 - It plays files that are on disk (not web addresses), without mpv's scripts, config file or youtube-dl.
 
 ## Keys and mouse

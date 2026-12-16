@@ -27,14 +27,15 @@ void onBlurCapabilities(void* d, ext_background_effect_manager_v1*, uint32_t fla
     static_cast<App*>(d)->blurCapable = (flags & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) != 0;
 }
 // Ctrl + Tab / Ctrl + Shift + Tab: the next / previous tab of the popup that is open (the clock, weather, AI usage and resources popups, and the audio
-// menu). The keys are bound in Hyprland only while one of them is open, and they are taken (the app below does not get them): always bound, they
-// would break Ctrl + Tab in every browser and editor.
+// menu). MangoWC's binds are read from the config and cannot be added while the shell runs, so CTRL+Tab / CTRL+SHIFT+Tab are bound there to
+// `rei 'popuptab next|prev'` for good; this ignores the command while no popup with tabs is open, so the bind never takes Ctrl + Tab from an app.
 bool popupHasTabs(const App& app) {
     const ClockPanel& P = app.clockP;
     if (P.open() && P.phase < 2 && !(P.kind == 4 || P.kind == 5 || (P.kind == 2 && aiShown(app).size() < 2))) return true;
     return app.amenu.open() && app.amenu.configured;
 }
 void popupTabStep(App& app, int dir) {
+    if (!popupHasTabs(app)) return;
     ClockPanel& P = app.clockP;
     const bool clockTabs = P.open() && P.phase < 2 && !(P.kind == 4 || P.kind == 5 || (P.kind == 2 && aiShown(app).size() < 2));
     if (clockTabs) {
@@ -47,45 +48,6 @@ void popupTabStep(App& app, int dir) {
         amSetTab(app, (app.amenu.tab + dir + 3) % 3);
     }
 }
-void popupKeysSync(App& app) {
-    const bool want = wmKind() == Wm::Hyprland && popupHasTabs(app);
-    if (want == app.popupKeysBound) return;
-    app.popupKeysBound = want;
-    char exe[512];
-    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    if (n <= 0) return;
-    exe[n] = 0;
-    const std::string e(exe);
-    if (want) {
-        captureArgv({"hyprctl", "eval", "hl.bind(\"CTRL + Tab\", hl.dsp.exec_cmd(\"" + e + " 'popuptab next'\"))"});
-        captureArgv({"hyprctl", "eval", "hl.bind(\"CTRL + SHIFT + Tab\", hl.dsp.exec_cmd(\"" + e + " 'popuptab prev'\"))"});
-    } else {
-        captureArgv({"hyprctl", "eval", "hl.unbind(\"CTRL + Tab\")"});
-        captureArgv({"hyprctl", "eval", "hl.unbind(\"CTRL + SHIFT + Tab\")"});
-    }
-}
-
-// The toplevels the compositor lists, with their ids: the overview needs them to capture a window.
-void onFtHandleClosed(void* d, ext_foreign_toplevel_handle_v1* h) {
-    auto* app = static_cast<App*>(d);
-    app->ftHandles.erase(std::remove_if(app->ftHandles.begin(), app->ftHandles.end(), [&](const FtHandle& f) { return f.h == h; }), app->ftHandles.end());
-    ext_foreign_toplevel_handle_v1_destroy(h);
-}
-void onFtHandleDone(void*, ext_foreign_toplevel_handle_v1*) {}
-void onFtHandleText(void*, ext_foreign_toplevel_handle_v1*, const char*) {}
-void onFtHandleId(void* d, ext_foreign_toplevel_handle_v1* h, const char* id) {
-    for (FtHandle& f : static_cast<App*>(d)->ftHandles)
-        if (f.h == h) f.id = id;
-}
-const ext_foreign_toplevel_handle_v1_listener kFtHandleListener = {onFtHandleClosed, onFtHandleDone, onFtHandleText, onFtHandleText, onFtHandleId};
-void onFtToplevel(void* d, ext_foreign_toplevel_list_v1*, ext_foreign_toplevel_handle_v1* h) {
-    auto* app = static_cast<App*>(d);
-    app->ftHandles.push_back({h, ""});
-    ext_foreign_toplevel_handle_v1_add_listener(h, &kFtHandleListener, app);
-}
-void onFtFinished(void*, ext_foreign_toplevel_list_v1*) {}
-const ext_foreign_toplevel_list_v1_listener kFtListListener = {onFtToplevel, onFtFinished};
-
 const ext_background_effect_manager_v1_listener kBlurManagerListener = {onBlurCapabilities};
 
 void onGlobal(void* d, wl_registry* registry, uint32_t name, const char* interface, uint32_t version) {
@@ -110,13 +72,6 @@ void onGlobal(void* d, wl_registry* registry, uint32_t name, const char* interfa
         app->bgEffectManager = static_cast<ext_background_effect_manager_v1*>(
             wl_registry_bind(registry, name, &ext_background_effect_manager_v1_interface, std::min(version, 1u)));
         ext_background_effect_manager_v1_add_listener(app->bgEffectManager, &kBlurManagerListener, app);
-    } else if (std::strcmp(interface, ext_foreign_toplevel_list_v1_interface.name) == 0) {
-        app->ftList = static_cast<ext_foreign_toplevel_list_v1*>(wl_registry_bind(registry, name, &ext_foreign_toplevel_list_v1_interface, 1));
-        ext_foreign_toplevel_list_v1_add_listener(app->ftList, &kFtListListener, app);
-    } else if (std::strcmp(interface, ext_foreign_toplevel_image_capture_source_manager_v1_interface.name) == 0) {
-        app->ftSrcMgr = static_cast<ext_foreign_toplevel_image_capture_source_manager_v1*>(wl_registry_bind(registry, name, &ext_foreign_toplevel_image_capture_source_manager_v1_interface, 1));
-    } else if (std::strcmp(interface, ext_image_copy_capture_manager_v1_interface.name) == 0) {
-        app->copyCapMgr = static_cast<ext_image_copy_capture_manager_v1*>(wl_registry_bind(registry, name, &ext_image_copy_capture_manager_v1_interface, 1));
     } else if (std::strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
         app->layerShell = static_cast<zwlr_layer_shell_v1*>(
             wl_registry_bind(registry, name, &zwlr_layer_shell_v1_interface, std::min(version, 4u)));
@@ -482,21 +437,14 @@ void handleClient(App& app, int listenFd) {
         reply = app.cc.open() && !popIsOut(app.cc.anim) ? "open" : "closed";
     }
     else if (cmd == "switcher" || cmd.rfind("switcher ", 0) == 0) {
+        // MangoWC's own switcher: it opens and cycles with these and closes itself when the modifier that opened it is released (or on a click
+        // outside the panel), so IPC can start it but cannot close it.
         const std::string a = cmd.size() > 9 ? cmd.substr(9) : "open";
-        if (a == "next") swStep(app, 1, false);
-        else if (a == "prev") swStep(app, -1, false);
-        else if (a == "open") swStep(app, 1, true);
-        else if (a == "commit") swCommit(app);
-        else if (a == "close") retractSwitcher(app);
-        else if (a == "status") {  // how many of the windows are captured and how many frames came (for a test)
-            long frames = 0;
-            int live = 0;
-            for (const auto& c : app.swLive.wins) { frames += c->frames; live += c->hasFrame ? 1 : 0; }
-            const SwLayout l = swLayout(app.sw);
-            reply = "panel=" + std::to_string(static_cast<int>(l.px)) + "," + std::to_string(static_cast<int>(l.py)) + " " + std::to_string(static_cast<int>(l.pw)) + "x" + std::to_string(static_cast<int>(l.ph)) + " cols=" + std::to_string(l.cols) + " visCols=" + std::to_string(l.visCols) + " row=" + (l.row ? "y" : "n") + " ";
-            reply += "windows=" + std::to_string(app.swLive.wins.size()) + " live=" + std::to_string(live) + " frames=" + std::to_string(frames) + " ";
+        if (a == "close" || a == "commit") reply = "unsupported";
+        else {
+            captureArgv({"mmsg", "dispatch", std::string("switcher,") + (a == "prev" ? "prev" : "next")});
+            reply = "ok";
         }
-        reply += app.sw.open() && !popIsOut(app.sw.anim) ? "open" : "closed";
     }
     else if (cmd == "power" || cmd.rfind("power ", 0) == 0) {
         const std::string a = cmd.size() > 6 ? cmd.substr(6) : "toggle";
@@ -562,7 +510,7 @@ void handleClient(App& app, int listenFd) {
         setDoNotDisturb(app, a == "on" ? true : a == "off" ? false : !app.cfg.doNotDisturb);
         reply = app.cfg.doNotDisturb ? "on" : "off";
     }
-    else if (cmd == "magnifier" || cmd.rfind("magnifier ", 0) == 0) reply = magnifierCommand(app, cmd.size() > 10 ? cmd.substr(10) : "get");
+    else if (cmd == "magnifier" || cmd.rfind("magnifier ", 0) == 0) reply = "unsupported";  // (MangoWC has no magnifier: see docs/features.md)
     else if (cmd.rfind("timer", 0) == 0 || cmd.rfind("stopwatch", 0) == 0 || cmd.rfind("reminder", 0) == 0) {
         const size_t sp = cmd.find(' ');
         reply = timersCommand(app, cmd.substr(0, sp), sp == std::string::npos ? "" : cmd.substr(sp + 1));
@@ -575,14 +523,9 @@ void handleClient(App& app, int listenFd) {
         reply = app.osk.surface ? "open" : "closed";
     }
     else if (cmd.rfind("qr ", 0) == 0) { openQrCard(app, cmd.substr(3)); reply = app.qr.surface ? "open" : "failed"; }
-    else if (cmd == "overview status") {
-        reply = "hoverPlus=" + std::string(app.ov.hoverPlus ? "y" : "n") + " hoverWs=" + std::to_string(app.ov.hoverWs) + " seen=" + std::to_string(app.ov.dragSeen) + " armed=" + (app.ov.dragArmed ? "y" : "n") + " onOv=" + (app.onOv ? "y" : "n") + " win=" + app.ov.dragWin + " drag=" + std::to_string(static_cast<int>(app.ov.dragX)) + "," + std::to_string(static_cast<int>(app.ov.dragY)) + " ptr=" + std::to_string(static_cast<int>(app.pointerX)) + "," + std::to_string(static_cast<int>(app.pointerY)) + "\n" + "handles=" + std::to_string(app.ftHandles.size()) + " src=" + (app.ftSrcMgr ? "y" : "n") + " cap=" + (app.copyCapMgr ? "y" : "n") + "\n";
-        for (const auto& w : app.ov.wins) reply += "win id=" + w->handleId + " ses=" + (w->ses ? "y" : "n") + " sized=" + (w->sized ? "y" : "n") + " dead=" + (w->dead ? "y" : "n") + " frame=" + (w->hasFrame ? "y" : "n") + " fails=" + std::to_string(w->fails) + " reason=" + std::to_string(w->lastReason) + " buf=" + std::to_string(w->bw) + "x" + std::to_string(w->bh) + " fmt=" + std::to_string(w->fmt) + " rect=" + std::to_string(static_cast<int>(std::lround(w->x))) + "," + std::to_string(static_cast<int>(std::lround(w->y))) + "," + std::to_string(static_cast<int>(std::lround(w->w))) + "," + std::to_string(static_cast<int>(std::lround(w->h))) + "\n";
-        for (const FtHandle& f : app.ftHandles) reply += "  handle " + f.id + "\n";
-    }
     else if (cmd == "popuptab next" || cmd == "popuptab prev") { popupTabStep(app, cmd == "popuptab next" ? 1 : -1); reply = "ok"; }
-    else if (cmd == "overview close") { closeOverview(app); reply = "closed"; }
-    else if (cmd == "overview") { openOverview(app); reply = app.ov.surface && !app.ov.closing ? "open" : "closed"; }
+    else if (cmd == "overview close") { closeOverview(app); reply = "ok"; }
+    else if (cmd == "overview") { openOverview(app); reply = "ok"; }  // (MangoWC's own overview: the shell cannot ask it whether it is open)
     else if (cmd.rfind("privacy", 0) == 0) {  // privacy [mic|cam|screen ...|off]: preview the indicators by hand (no argument: the state now)
         PrivacyBar& P = app.privacy;
         std::string arg = cmd.size() > 8 ? cmd.substr(8) : "";
@@ -672,7 +615,7 @@ void handleClient(App& app, int listenFd) {
 }
 
 // ---- the video wallpaper stops when nobody sees it (scripts/video_wallpaper.sh, mpvpaper) -------------------------------------------------------
-// A stopped mpvpaper (SIGSTOP) keeps its last picture on the screen and costs nothing. Stops: every screen has a fullscreen window (Hyprland),
+// A stopped mpvpaper (SIGSTOP) keeps its last picture on the screen and costs nothing. Stops: every screen has a fullscreen window (MangoWC),
 // the computer runs on battery, the lock screen is up. askCovered: ask the compositor again (after the events that can change it).
 bool videoWallpaperOn() { return access((stateDir() + "/video-wallpaper.txt").c_str(), F_OK) == 0; }
 bool lockScreenUp() {
@@ -704,9 +647,8 @@ bool timeZoneSync(App& app) {
 
 void videoPauseSync(App& app, bool askCovered) {
     if (!videoWallpaperOn()) { app.videoPaused = false; return; }
-    if (askCovered && app.cfg.videoPauseFullscreen && wmKind() == Wm::Hyprland)
-        app.videoCovered = captureArgv({assetsDir() + "/../scripts/video_wallpaper.sh", "covered"}).rfind("1", 0) == 0;
-    else if (askCovered && app.cfg.videoPauseFullscreen && wmKind() == Wm::Mango)  // covered: every screen has a fullscreen window
+    // covered: every screen has a fullscreen window (MangoWC's clients report it directly)
+    if (askCovered && app.cfg.videoPauseFullscreen && wmKind() == Wm::Mango)
         app.videoCovered = captureArgv({"bash", "-c",
             "m=$(mmsg get all-monitors 2>/dev/null); c=$(mmsg get all-clients 2>/dev/null); "
             "jq -n --argjson m \"${m:-null}\" --argjson c \"${c:-null}\" '($m.monitors // [] | map(.name)) as $ms"
@@ -717,54 +659,6 @@ void videoPauseSync(App& app, bool askCovered) {
     if (want == app.videoPaused) return;
     app.videoPaused = want;
     videoWallpaper(want ? "pause" : "resume");
-}
-
-int hyprEventSocket() {
-    const char* sig = std::getenv("HYPRLAND_INSTANCE_SIGNATURE");
-    if (!sig) return -1;
-    sockaddr_un a;
-    if (unixAddr(a, runtimeDir() + "/hypr/" + sig + "/.socket2.sock") < 0) return -1;
-    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-    if (fd < 0) return -1;
-    if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) < 0 && errno != EINPROGRESS) {
-        close(fd);
-        return -1;
-    }
-    return fd;
-}
-
-// niri's IPC socket in event-stream mode: one request ("EventStream"), then a JSON line per event for as long as it stays open.
-int niriEventSocket() {
-    const char* path = std::getenv("NIRI_SOCKET");
-    if (!path || !*path) return -1;
-    sockaddr_un a;
-    if (unixAddr(a, path) < 0) return -1;
-    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0) return -1;
-    static const char kRequest[] = "\"EventStream\"\n";
-    if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) < 0 ||
-        write(fd, kRequest, sizeof kRequest - 1) != static_cast<ssize_t>(sizeof kRequest - 1)) {
-        close(fd);
-        return -1;
-    }
-    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    return fd;
-}
-
-int swayEventFd() {
-    int p[2];
-    if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0) return -1;
-    if (fork() == 0) {
-        childSignalReset();
-        prctl(PR_SET_PDEATHSIG, SIGTERM);
-        dup2(p[1], STDOUT_FILENO);
-        const int nul = open("/dev/null", O_WRONLY);
-        dup2(nul, STDERR_FILENO);
-        execlp("swaymsg", "swaymsg", "-r", "-m", "-t", "subscribe", "[\"workspace\",\"window\",\"input\"]", nullptr);
-        _exit(127);
-    }
-    close(p[1]);
-    return p[0];
 }
 
 // MangoWC: a pipe from `mmsg watch all-monitors`. One JSON line per change holds the tags, the active client and the keyboard layout.
@@ -784,14 +678,10 @@ int mangoEventFd() {
     return p[0];
 }
 
-// The event socket of the running compositor, or -1: Hyprland's socket2, niri's event stream, or a pipe from swaymsg/mmsg.
-int wmEventSocket() {
-    if (wmKind() == Wm::Sway) return swayEventFd();
-    if (wmKind() == Wm::Mango) return mangoEventFd();
-    return wmKind() == Wm::Niri ? niriEventSocket() : hyprEventSocket();
-}
+// The event stream of the running compositor, or -1 when there is none.
+int wmEventSocket() { return wmKind() == Wm::Mango ? mangoEventFd() : -1; }
 
-bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiveWindow) {
+bool readWmEvents(App& app, int fd, std::string& pending) {
     char buf[1024];
     ssize_t n = read(fd, buf, sizeof buf);
     if (n == 0) return false;
@@ -803,13 +693,9 @@ bool readWmEvents(App& app, int fd, std::string& pending, std::string& hyprActiv
     while ((nl = pending.find('\n')) != std::string::npos) {
         std::string line = pending.substr(0, nl);
         pending.erase(0, nl + 1);
-        wmClassifyEvent(line, ev, hyprActiveWindow);
+        wmClassifyEvent(line, ev);
     }
-    if (ev.workspace > 0 && ev.workspace != app.workspace) { app.workspace = ev.workspace; changed = true; }
-    if (ev.workspace > 0 || ev.monitors || ev.occupied)
-        changed = refreshMonitorWorkspaces(app) || changed;
-    if (app.ov.surface && changed) ovWorkspaceChanged(app);
-    if (app.ov.surface && (ev.occupied || ev.window || ev.title)) ovSoon(app, ev.occupied || ev.window);
+    if (ev.workspace > 0 && ev.workspace != app.workspace) { app.workspace = ev.workspace; }
     if (ev.covered && app.dv.surface) deskVizCheckCovered(app);
     if (ev.covered) videoPauseSync(app, true);
     if (ev.reread && ev.workspace <= 0) {  // (MangoWC's watch line already named the active tag: nothing to ask)

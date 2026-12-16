@@ -431,7 +431,7 @@ struct TasksPage : ToolPage, TkProcessSample {
             askCount = selPid == 0 ? static_cast<int>(a.procs.size()) : 1;
             askName = a.name;
             if (selPid != 0) for (const TkProc& p : a.procs) if (p.pid == selPid) askName = p.comm + "  " + std::to_string(p.pid);
-            static const char* critical[] = {"Hyprland", "rei", "rei-tools", "systemd", "dbus-daemon", "dbus-broker", "pipewire", "wireplumber", "sway", "niri", "Xwayland"};
+            static const char* critical[] = {"mango", "mangowc", "rei", "rei-tools", "systemd", "dbus-daemon", "dbus-broker", "pipewire", "wireplumber", "Xwayland"};
             askCritical = false;
             const std::string prog = tkBase(a.key);
             for (const char* c : critical) if (prog == c) askCritical = true;

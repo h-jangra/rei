@@ -1,4 +1,4 @@
-// The workspaces a bar shows (src/wsmonitors.h): the first id of a group, and the workspace in use per monitor from hyprctl's JSON.
+// The workspaces a bar shows (src/wsmonitors.h): the first id of a group, and the workspace in use per monitor.
 #include "../../src/wsmonitors.h"
 
 #include <cstdio>
@@ -13,7 +13,7 @@ static void groups() {
     CHECK(groupBase(9, 8) == 9 && groupBase(11, 8) == 9 && groupBase(16, 8) == 9 && groupBase(17, 8) == 17);
     CHECK(groupBase(10, 10) == 1 && groupBase(11, 10) == 11 && groupBase(20, 10) == 11 && groupBase(21, 10) == 21);
     CHECK(groupBase(11, 20) == 1 && groupBase(20, 20) == 1 && groupBase(21, 20) == 21);   // 20 shown: one group of twenty, no reset at 11
-    CHECK(groupBase(12, 12) == 1 && groupBase(13, 12) == 13);                              // (niri: as many as the output has)
+    CHECK(groupBase(12, 12) == 1 && groupBase(13, 12) == 13);                              // (as many as the output has)
     CHECK(groupBase(0, 8) == 1 && groupBase(-5, 8) == 1);                                  // no workspace in use / a special one
     CHECK(groupBase(5, 0) == 1 && groupBase(5, -3) == 1);                                  // nothing shown
     CHECK(groupBase(1, 1) == 1 && groupBase(4, 1) == 4);                                   // one slot: the bar follows the workspace

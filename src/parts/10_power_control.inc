@@ -577,11 +577,9 @@ void ccPaintContent(App& app, cairo_surface_t* surface) {
     cairo_t* cr = mkcr(surface);
     cairo_set_user_data(cr, &kPanelIcons, &C.icons, nullptr);
     ccClearFrame(cr);
-    if (wmKind() != Wm::Sway) {
-        if (!C.shadow) C.shadow = makeShadowMask(kCcW, kCcH, 32);
-        setSource(cr, app.color("shadow"), 0.3);
-        cairo_mask_surface(cr, C.shadow, C.cardX - kLaunShadow, C.cardY - kLaunShadow + 2);
-    }
+    if (!C.shadow) C.shadow = makeShadowMask(kCcW, kCcH, 32);
+    setSource(cr, app.color("shadow"), 0.3);
+    cairo_mask_surface(cr, C.shadow, C.cardX - kLaunShadow, C.cardY - kLaunShadow + 2);
     cairo_translate(cr, C.cardX, C.cardY);
     cairo_save(cr);
     roundedRect(cr, 0, 0, kCcW, kCcH, 32);

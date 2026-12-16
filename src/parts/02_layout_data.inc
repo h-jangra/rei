@@ -1,4 +1,4 @@
-// The bar's layout engine, and the small readers of the system: volume, network, the Hyprland socket, the music player.
+// The bar's layout engine, and the small readers of the system: volume, network, compositor state, the music player.
 // Part of main.cpp: included there, in order, inside its anonymous namespace (what comes first is used below).
 
 std::vector<int> quickShown(const App& app) {
@@ -697,50 +697,17 @@ int startAudioWatcher() {
     return p[0];
 }
 
-// ------------------------------------------------------------- compositor: which one runs, and Hyprland's command socket
+// ------------------------------------------------------------- compositor: which one runs (MangoWC only)
 
-enum class Wm { None, Hyprland, Niri, Sway, Mango };
+enum class Wm { None, Mango };
 
 Wm wmKind() {
     static const Wm kind = [] {
-        const char* sig = std::getenv("HYPRLAND_INSTANCE_SIGNATURE");
-        if (sig && *sig) return Wm::Hyprland;
-        const char* sock = std::getenv("NIRI_SOCKET");
-        if (sock && *sock) return Wm::Niri;
-        const char* swaySock = std::getenv("SWAYSOCK");  // sway / SwayFX (only when neither of the others runs)
-        if (swaySock && *swaySock) return Wm::Sway;
         const char* mangoSock = std::getenv("MANGO_INSTANCE_SIGNATURE");  // MangoWC's IPC socket
         if (mangoSock && *mangoSock) return Wm::Mango;
-        return Wm::None;
+        return Wm::None;  // no MangoWC running: every compositor call below is an explicit no-op
     }();
     return kind;
-}
-
-std::string hyprSocketPath(const char* name) {
-    const char* sig = std::getenv("HYPRLAND_INSTANCE_SIGNATURE");
-    return sig ? runtimeDir() + "/hypr/" + sig + "/" + name : "";
-}
-
-std::string hyprRequest(const std::string& cmd, bool* submitted = nullptr) {
-    if (submitted) *submitted = false;
-    const std::string path = hyprSocketPath(".socket.sock");
-    sockaddr_un a;
-    if (path.empty() || unixAddr(a, path) < 0) return "";
-    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0) return "";
-    timeval tv{0, 300000};
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-    std::string out;
-    if (connect(fd, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0 &&
-        write(fd, cmd.data(), cmd.size()) == static_cast<ssize_t>(cmd.size())) {
-        if (submitted) *submitted = true;
-        char buf[4096];
-        ssize_t n;
-        while ((n = read(fd, buf, sizeof buf)) > 0) out.append(buf, n);
-    }
-    close(fd);
-    return out;
 }
 
 std::string lowerCopy(std::string v) {

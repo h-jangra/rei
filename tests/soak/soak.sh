@@ -40,7 +40,8 @@ cycle() {  # one pass over everything
   ipc "desktopmenu open 600 400"; sleep 0.6; ipc "desktopmenu close"; sleep 0.5
   ipc "selector toggle"; sleep 1.0; ipc "selector toggle"; sleep 0.6
   ipc "power toggle"; sleep 0.5; ipc "power toggle"; sleep 0.5
-  ipc "switcher open"; sleep 0.5; ipc "switcher close"; sleep 0.5
+  # MangoWC's switcher closes on modifier release (IPC cannot close it), so don't open it in soak.
+  ipc "overview open"; sleep 0.5; ipc "overview close"; sleep 0.5
   ipc "osd volume"; sleep 0.3; ipc "osd brightness"; sleep 0.3
   ipc "tray open"; sleep 0.4; ipc "tray close"; sleep 0.3
   notify-send -a soak "Soak test" "notification $RANDOM"; sleep 0.6

@@ -1156,8 +1156,7 @@ void updateCursor(App& app) {
                                   (app.onPanel && (app.panel.hoverId != 0 || app.panel.hoverButton == -3 || app.panel.hoverButton == -4)) ||
                                   (app.onMedia && app.media.hover != 0) || (app.onClockP && app.clockP.hover != 0) || (app.onTmenu && app.tmenu.hover >= 0) || (app.onAmenu && app.amenu.hover >= 0) || (app.onBtMenu && app.btMenu.hover >= 0) || (app.onIsland && app.ic.hover >= 0) || (app.onDmenu && (app.dmenu.hovered >= 0 || app.dmenu.hoverRow >= 0 || app.dmenu.hoverSub >= 0)) ||
                                   (app.onDock && (app.dock.hover >= 0 || app.dock.menuHover >= 0));
-    const bool overSwCard = app.onSw && app.sw.hover >= 0;
-    const int shape = app.onPk ? (app.pk.hover >= 0 ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT) : app.onSw ? (overSwCard ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT) : app.onCap ? captureCursorShape(app) : app.onGame ? gameCursorShape(app) : app.onDesk ? deskCursorShape(app) : clickable(h) || overSelectorItem ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
+    const int shape = app.onPk ? (app.pk.hover >= 0 ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT) : app.onCap ? captureCursorShape(app) : app.onGame ? gameCursorShape(app) : app.onDesk ? deskCursorShape(app) : clickable(h) || overSelectorItem ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
     if (shape == app.cursorShape) return;
     app.cursorShape = shape;
     wp_cursor_shape_device_v1_set_shape(app.cursorDev, app.enterSerial, shape);

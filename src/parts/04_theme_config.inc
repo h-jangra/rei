@@ -464,15 +464,6 @@ Config sanitized(Config c) {
     return c;
 }
 
-void overviewConfigChanged(App& app, const Config& next) {
-    if (next.overviewLive != app.cfg.overviewLive) {
-        app.ov.nextRefresh = {};
-        app.ov.dirty = true;
-    }
-    if (next.overviewBackground != app.cfg.overviewBackground || next.overviewIcon != app.cfg.overviewIcon)
-        app.ov.dirty = true;
-}
-
 bool loadConfig(App& app) {
     Config next;
     std::ifstream f(configPath());
@@ -738,7 +729,6 @@ bool loadConfig(App& app) {
                          next.colorMode != app.cfg.colorMode || next.wallpaperDir != app.cfg.wallpaperDir || next.videoDir != app.cfg.videoDir || next.lockVideo != app.cfg.lockVideo || next.videoPauseFullscreen != app.cfg.videoPauseFullscreen || next.videoPauseBattery != app.cfg.videoPauseBattery || next.dividerLooks != app.cfg.dividerLooks || next.groupLooks != app.cfg.groupLooks || next.selectorFolders != app.cfg.selectorFolders || next.wallpaperTransition != app.cfg.wallpaperTransition ||
                          next.wallpaperTransitionMs != app.cfg.wallpaperTransitionMs || next.renderOptimizations != app.cfg.renderOptimizations || next.perMonitorWallpapers != app.cfg.perMonitorWallpapers || next.wallpaperPrimaryMonitor != app.cfg.wallpaperPrimaryMonitor || next.wallpaperAuto != app.cfg.wallpaperAuto || next.wallpaperAutoFavs != app.cfg.wallpaperAutoFavs || next.wallpaperAutoMin != app.cfg.wallpaperAutoMin || next.selectorShape != app.cfg.selectorShape || next.notificationShape != app.cfg.notificationShape || next.preferredPlayer != app.cfg.preferredPlayer || next.terminal != app.cfg.terminal || next.worldClocks != app.cfg.worldClocks || next.searchEngine != app.cfg.searchEngine || next.weatherCity != app.cfg.weatherCity || next.weatherUnit != app.cfg.weatherUnit || !std::equal(next.prefixes, next.prefixes + kPrefixCount, app.cfg.prefixes) ||
                          next.sideLeft != app.cfg.sideLeft || next.sideCenter != app.cfg.sideCenter || next.sideRight != app.cfg.sideRight || next.layoutLeft != app.cfg.layoutLeft || next.layoutCenter != app.cfg.layoutCenter || next.layoutRight != app.cfg.layoutRight;
-    overviewConfigChanged(app, next);
     app.cfg = next;
     applyM3Box(app.cfg);
     for (int i = 0; i < kPrefixCount; i++) *kPrefixSlots[i] = next.prefixes[i][0];
@@ -1483,7 +1473,6 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
         return "unknown key";
     }
     next = sanitized(next);
-    overviewConfigChanged(app, next);
     app.cfg = std::move(next);
     applyM3Box(app.cfg);
     g_iconStyle = (app.cfg.iconStyle == "filled-color" || app.cfg.iconStyle == "bold") ? "filled-color" : "line-duotone";
@@ -1680,8 +1669,6 @@ void cwpPaint(cairo_t* cr, int w, int h, const std::string& path, const CwpParam
 void collagePaintNow(cairo_t* cr, Bar& bar, App& app, const CollageSpec& spec);
 bool collageReady(const Bar& bar, const App& app, const CollageSpec& spec);
 
-void backdropSetPicture(Bar& bar, cairo_surface_t* full);
-
 const std::string& wallpaperForOutput(const App& app, const std::string& connector) {
     return app.cfg.perMonitorWallpapers ? monitor_wallpapers::resolve(app.monitorWallpapers, connector, app.wallpaper) : app.wallpaper;
 }
@@ -1708,7 +1695,6 @@ void drawWallpaper(Bar& bar, App& app) {
     else if (cwp.on) cwpPaint(cr, w, h, wallpaperForOutput(app, bar.connector), cwp);
     else paintWallpaperCover(cr, wallpaperForOutput(app, bar.connector), w, h);
     cairo_destroy(cr);
-    if (bar.bdSurface) backdropSetPicture(bar, surface);
 
     wl_buffer* buffer = hidpi::buffer(hf, app.shm);
     if (!buffer) return;

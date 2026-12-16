@@ -120,7 +120,6 @@ void paintWallpaperFrame(Bar& bar, App& app, cairo_surface_t* from, cairo_surfac
         }
     }
     cairo_destroy(cr);
-    if (e >= 1.0 && bar.bdSurface) backdropSetPicture(bar, hf.surface);
     wl_buffer* buffer = hidpi::buffer(hf, app.shm);
     if (!buffer) return;
     wl_buffer_add_listener(buffer, &kBufferListener, &bar);
@@ -345,9 +344,6 @@ void destroyBar(Bar& bar) {
     if (bar.wpLayer) zwlr_layer_surface_v1_destroy(bar.wpLayer);
     hidpi::detach(bar.wpScale);
     if (bar.wpSurface) wl_surface_destroy(bar.wpSurface);
-    if (bar.bdLayer) zwlr_layer_surface_v1_destroy(bar.bdLayer);
-    if (bar.bdSurface) wl_surface_destroy(bar.bdSurface);
-    if (bar.bdPic) cairo_surface_destroy(bar.bdPic);
     if (bar.layerSurface) zwlr_layer_surface_v1_destroy(bar.layerSurface);
     releaseBlurSurface(bar.blur);
     hidpi::detach(bar.scale);
@@ -357,69 +353,6 @@ void destroyBar(Bar& bar) {
     if (bar.shSurface) wl_surface_destroy(bar.shSurface);
     if (bar.output) wl_output_destroy(bar.output);
 }
-
-// ---- The Overview's backdrop (niri) ----
-// niri shows a flat colour behind the zoomed-out workspaces. A background layer surface with the rule `place-within-backdrop`
-// (niri/rei.kdl) is drawn there instead: the wallpaper as the shell painted it (so the collage, the centred wallpaper and
-// the solid colour come along), shrunk to 1/kBackdropScale and blurred (about the strength of a 48 px FastBlur). The blurred
-// picture is kept small (a few hundred KB); each time it is shown it is stretched to the screen's size into a short-lived buffer
-// (niri does not draw a backdrop surface whose buffer scale differs from 1).
-constexpr int kBackdropScale = 8, kBackdropBlurRadius = 4, kBackdropBlurPasses = 3;
-
-void drawBackdrop(Bar& bar, App& app) {
-    if (!bar.bdSurface || !bar.bdPic || bar.bdW == 0 || bar.bdH == 0) return;
-    const int w = static_cast<int>(bar.bdW), h = static_cast<int>(bar.bdH), stride = w * 4, size = stride * h;
-    const int fd = memfd_create("rei-backdrop", 0);
-    if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); return; }
-    void* data = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-    if (data == MAP_FAILED) { close(fd); return; }
-    cairo_surface_t* surface = cairo_image_surface_create_for_data(static_cast<unsigned char*>(data), CAIRO_FORMAT_ARGB32, w, h, stride);
-    cairo_t* cr = cairo_create(surface);
-    cairo_scale(cr, double(w) / cairo_image_surface_get_width(bar.bdPic), double(h) / cairo_image_surface_get_height(bar.bdPic));
-    cairo_set_source_surface(cr, bar.bdPic, 0, 0);
-    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
-    cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    cairo_surface_destroy(surface);
-    wl_shm_pool* pool = wl_shm_create_pool(app.shm, fd, size);
-    wl_buffer* buffer = wl_shm_pool_create_buffer(pool, 0, w, h, stride, WL_SHM_FORMAT_ARGB8888);
-    wl_shm_pool_destroy(pool);
-    munmap(data, size);
-    close(fd);
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
-    wl_surface_attach(bar.bdSurface, buffer, 0, 0);
-    wl_surface_damage_buffer(bar.bdSurface, 0, 0, w, h);
-    wl_surface_commit(bar.bdSurface);
-}
-
-void backdropSetPicture(Bar& bar, cairo_surface_t* full) {
-    const int fw = cairo_image_surface_get_width(full), fh = cairo_image_surface_get_height(full);
-    const int w = (fw + kBackdropScale - 1) / kBackdropScale, h = (fh + kBackdropScale - 1) / kBackdropScale;
-    double ds = 1, dsy = 1;  // (`full` may carry a device scale, src/hidpi.h: the shrink is counted in its pixels)
-    cairo_surface_get_device_scale(full, &ds, &dsy);
-    cairo_surface_t* small = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
-    cairo_t* cr = cairo_create(small);
-    cairo_scale(cr, double(w) * ds / fw, double(h) * dsy / fh);
-    cairo_set_source_surface(cr, full, 0, 0);
-    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    boxBlurArgb32(small, kBackdropBlurRadius, kBackdropBlurPasses);
-    if (bar.bdPic) cairo_surface_destroy(bar.bdPic);
-    bar.bdPic = small;
-    drawBackdrop(bar, *bar.app);
-}
-
-void onBackdropConfigure(void* userData, zwlr_layer_surface_v1* layerSurface, uint32_t serial, uint32_t width, uint32_t height) {
-    auto* bar = static_cast<Bar*>(userData);
-    zwlr_layer_surface_v1_ack_configure(layerSurface, serial);
-    bar->bdW = width;
-    bar->bdH = height;
-    drawBackdrop(*bar, *bar->app);
-}
-void onBackdropClosed(void*, zwlr_layer_surface_v1*) {}
-const zwlr_layer_surface_v1_listener kBackdropListener = {onBackdropConfigure, onBackdropClosed};
 
 void onWpConfigure(void* userData, zwlr_layer_surface_v1* layerSurface, uint32_t serial, uint32_t width, uint32_t height) {
     auto* bar = static_cast<Bar*>(userData);
@@ -523,7 +456,6 @@ void applyCorners(App& app, bool force = false) {
     now += app.outputs.size() > 1 ? ":multi:" + app.cfg.hotCornerActions : ":single";
     if (now == last && !force) return;
     last = now;
-    app.ov.dirty = true;
     for (auto& bar : app.bars)
         for (Strip& st : bar->corners) {
             if (!st.layer || !st.surface) continue;
@@ -545,7 +477,7 @@ void destroyStrip(Strip& st) {
     st = Strip{};
 }
 
-// (Re)builds the frame and the bar, in that order. Hyprland stacks layer surfaces by creation order, and each
+// (Re)builds the frame and the bar, in that order. The compositor stacks layer surfaces by creation order, and each
 // one's exclusive zone shrinks the area the next gets; so frame strips first, then the bar inside them.
 //   top (full width)  ->  bottom (full width)  ->  left, right (between them)  ->  bar (inside everything)
 // The fake rounding pieces: a square with a quarter circle cut from its inner corner, in opaque black, drawn once.
@@ -584,18 +516,18 @@ void redrawFrames(App& app) {
     }
 }
 
-int hyprOptionInt(const char* option, int fallback) {
-    if (wmKind() != Wm::Hyprland) return fallback;
-    const std::string cmd = std::string("hyprctl getoption ") + option + " -j 2>/dev/null";
-    FILE* f = popen(cmd.c_str(), "r");
-    if (!f) return fallback;
-    char buf[512] = {};
-    const size_t n = fread(buf, 1, sizeof buf - 1, f);
-    pclose(f);
-    const std::string out(buf, n);
-    for (const char* key : {"\"int\":", "\"css\": \""}) {
-        const size_t k = out.find(key);
-        if (k != std::string::npos) return std::atoi(out.c_str() + k + std::strlen(key));
+// A whole number out of MangoWC's own config (a top-level `key = N`): the bar's hug radius and gaps follow the window's.
+int mangoOptionInt(const char* key, int fallback) {
+    const char* xdg = std::getenv("XDG_CONFIG_HOME");
+    const std::string path = std::string(xdg && *xdg ? xdg : homeDir() + "/.config") + "/mango/config.toml";
+    std::ifstream in(path);
+    for (std::string line; std::getline(in, line);) {
+        const size_t e = line.find('=');
+        if (e == std::string::npos) continue;
+        std::string k = line.substr(0, e);
+        k.erase(std::remove_if(k.begin(), k.end(), [](char c) { return std::isspace(static_cast<unsigned char>(c)) || c == '"'; }), k.end());
+        if (k != key) continue;
+        return std::atoi(line.c_str() + e + 1);
     }
     return fallback;
 }
@@ -707,8 +639,8 @@ void applyFrame(Bar& bar) {
     if (barWanted(app, bar)) {
     const bool side = sideBar(app), atBottom = barAtEnd(app);
     if (app.cfg.barStyle == "hug" || app.cfg.barStyle == "split") {
-        app.hugRadius = hyprOptionInt("decoration:rounding", 22);
-        app.hugGap = hyprOptionInt("general:gaps_out", 5);
+        app.hugRadius = mangoOptionInt("border_radius", 22);
+        app.hugGap = mangoOptionInt("gap_outer_horizontal", 5);
         bar.extra = app.hugRadius + app.hugGap;
     } else {
         bar.extra = 0;
@@ -746,7 +678,7 @@ void applyFrame(Bar& bar) {
 
     bar.roundApplied = std::to_string(app.cfg.fakeRounding) + ":" + std::to_string(app.cfg.fakeRoundingSize) + ":" + std::to_string(f);
     if (app.cfg.fakeRounding > 0) {
-        const int radius = app.cfg.fakeRoundingSize > 0 ? app.cfg.fakeRoundingSize : hyprOptionInt("decoration:rounding", 22);
+        const int radius = app.cfg.fakeRoundingSize > 0 ? app.cfg.fakeRoundingSize : mangoOptionInt("border_radius", 22);
         const uint32_t cornerAnchors[4] = {T | L, T | R, B | L, B | R};
         for (int i = 0; i < 4 && radius > 0; i++) {
             Strip& st = bar.rounds[i];
@@ -981,14 +913,6 @@ void createBar(App& app, wl_output* output, uint32_t name) {
     zwlr_layer_surface_v1_set_exclusive_zone(bar->wpLayer, -1);
     zwlr_layer_surface_v1_add_listener(bar->wpLayer, &kWpListener, bar.get());
     wl_surface_commit(bar->wpSurface);
-    if (wmKind() == Wm::Niri) {
-        bar->bdSurface = wl_compositor_create_surface(app.compositor);
-        bar->bdLayer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, bar->bdSurface, output, ZWLR_LAYER_SHELL_V1_LAYER_BACKGROUND, "rei-wallpaper-backdrop");
-        zwlr_layer_surface_v1_set_anchor(bar->bdLayer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
-        zwlr_layer_surface_v1_set_exclusive_zone(bar->bdLayer, -1);
-        zwlr_layer_surface_v1_add_listener(bar->bdLayer, &kBackdropListener, bar.get());
-        wl_surface_commit(bar->bdSurface);
-    }
     app.bars.push_back(std::move(bar));
     applyFrame(*app.bars.back());
     app.bars.back()->frameApplied = app.cfg.frame;

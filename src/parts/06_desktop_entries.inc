@@ -689,14 +689,9 @@ cairo_surface_t* makeShadowMaskOf(double w, double h, const std::function<void(c
     return surf;
 }
 
-// blurredLayer: the card is on a layer surface the compositor blurs. On sway (SwayFX) the blur follows every pixel that is not fully
-// transparent, so a soft shadow around the card would be blurred as a halo: there the card gets no shadow of its own (an empty mask).
-// The desktop widgets (bottom layer, never blurred there) keep theirs. Every other compositor is unaffected.
-cairo_surface_t* makeShadowMask(double w, double h, double radius, bool blurredLayer = true) {
-    if (blurredLayer && wmKind() == Wm::Sway) {
-        const int m = kLaunShadow;
-        return cairo_image_surface_create(CAIRO_FORMAT_A8, static_cast<int>(w) + 2 * m, static_cast<int>(h) + 2 * m);
-    }
+// blurredLayer: kept for the callers that draw on a layer surface the compositor blurs; MangoWC's blur follows the window rules, not
+// every pixel, so the card keeps its shadow there.
+cairo_surface_t* makeShadowMask(double w, double h, double radius, bool = true) {
     return makeShadowMaskOf(w, h, [&](cairo_t* cr, double m) { roundedRect(cr, m, m, w, h, radius); });
 }
 

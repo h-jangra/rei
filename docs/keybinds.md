@@ -13,14 +13,14 @@
 | `SUPER + Escape` | Settings |
 | `SUPER + /` | Tools |
 | `SUPER + SHIFT + S` | Screenshot (region, with annotations) |
-| `SUPER + =` / `SUPER + -` | Magnifier in / out (Hyprland) |
+| `SUPER + O` | Overview (MangoWC) |
 | `ALT + Tab` / `ALT + SHIFT + Tab` | Window switcher (let go of Alt to pick) |
 | Brightness keys | Brightness, with the on-screen bar |
 
 That is only a taste: there are about a hundred binds (windows, workspaces, volume, media, apps...) and **all of them are yours to change**.
 
-Open **Tools > Keybinds** (`SUPER + /`): search them, turn any on or off, edit or delete them, add new ones. To add one you press the shortcut itself, mouse buttons and wheel included, and pick what it does: run a command, a shell action, or a window / workspace action. Two binds on the same keys are flagged. Every change is saved and Hyprland reloads at once; delete has an undo and restore brings the originals back.
+Open **Tools > Keybinds** (`SUPER + /`): search them, turn any on or off, edit or delete them, add new ones. To add one you press the shortcut itself and pick what it does. Two binds on the same keys in the same mode are flagged. Every change is validated and saved to MangoWC's config, then MangoWC reloads; delete has an undo and restore brings the saved baseline back.
 
 **Run a command** also offers **Choose an app**. Search your installed apps, select one, and save the keybind. The command field stays editable so you can still enter your own command.
 
-The binds are one plain table: `hyprland/binds.default.tsv` ships with the shell and your copy is `~/.config/hypr/keybinds.tsv` (created the first time you change something; delete it to go back to the originals). Binds written by hand in Lua still work: put them in `~/.config/hypr/custom/keybinds.lua`.
+The binds live in your MangoWC config (`~/.config/mango/config.toml`) as `[bind.*]` tables. Edit them in **Settings > Mango** (Keybinds editor) or by hand; REI validates with `mango -c -d -p` before saving and reloads with `mmsg dispatch reload_config`. The repo template is `installer/templates/mango/config.toml`.

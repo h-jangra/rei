@@ -84,9 +84,6 @@ int deskUsableH(const App& app) {
 void deskSurfSize(const App& app, const DeskWidget& d, int& sw, int& sh) {
     sw = d.w + 2 * kDeskRoom;
     sh = d.h + deskTopRoom(d) + kDeskRoom + (d.editing ? kDeskEditExtra : 0);
-    if (wmKind() != Wm::Niri || d.ml < 0) return;
-    sw = std::min(sw, std::max(1, deskUsableW(app, d.ml - kDeskRoom, 1)));
-    sh = std::min(sh, std::max(1, deskUsableH(app) - (d.mt - deskTopRoom(d))));
 }
 
 Rect rectIntersect(const Rect& a, const Rect& b) {
@@ -585,7 +582,7 @@ void deskSetEditing(App& app, DeskWidget& d, bool editing) {
 }
 
 // Starts a drag: the surface becomes the whole usable area and moves to the TOP layer, so the pointer stays inside it
-// and the dragged widget is drawn in front. The surface is never replaced during the drag: Hyprland stops sending pointer
+// and the dragged widget is drawn in front. The surface is never replaced during the drag: the compositor stops sending pointer
 // movements if it is. The full-size picture is sent with the request.
 void deskRaiseFull(App& app, DeskWidget& d) {
     d.full = true;

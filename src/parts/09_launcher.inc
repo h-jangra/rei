@@ -14,10 +14,9 @@ constexpr const char* kLaunSmallFont = "Sans 9";
 void closeLauncher(App& app);
 void closeOverview(App& app);
 void openOverview(App& app, const std::string& output = {});
-// With the overview strip at the top, the launcher sits below it.
+// With the overview strip at the top, the launcher sits below it. (The shell's own overview is gone: MangoWC's overview does not reserve room.)
 double launcherTopMargin(const App& app) {
-    const double normal = app.cfg.frame + (app.cfg.barPosition == "top" ? kBarHeight : 0) + 30 - kLaunPadTop;
-    return app.ov.surface && app.ov.edge == 0 ? std::max(normal, app.ov.thick + 18 - kLaunPadTop) : normal;
+    return app.cfg.frame + (app.cfg.barPosition == "top" ? kBarHeight : 0) + 30 - kLaunPadTop;
 }
 void launcherApplyMargin(App& app) {
     if (!app.launcher.layer || !app.launcher.surface) return;
@@ -582,49 +581,25 @@ const std::vector<std::string>& emojiLines() {
     return lines;
 }
 
-std::string bindMods(int mask) {
-    std::string out;
-    auto add = [&](int bit, const char* name) { if (mask & bit) out += std::string(out.empty() ? "" : " + ") + name; };
-    add(64, "SUPER"); add(4, "CTRL"); add(8, "ALT"); add(1, "SHIFT");
-    return out;
-}
-
-std::string jsonString(const std::string& chunk, const char* key) {
-    const size_t k = chunk.find(std::string("\"") + key + "\":");
-    if (k == std::string::npos) return "";
-    const size_t q1 = chunk.find('"', k + std::strlen(key) + 3);
-    if (q1 == std::string::npos) return "";
-    std::string out;
-    for (size_t i = q1 + 1; i < chunk.size() && chunk[i] != '"'; i++) {
-        if (chunk[i] == '\\' && i + 1 < chunk.size()) i++;
-        out += chunk[i];
-    }
-    return out;
-}
-
-// `hyprctl binds -j`: the binds that have a description, as (description, "SUPER + W").
-std::vector<std::pair<std::string, std::string>> hyprKeybinds() {
+// The binds of MangoWC's own config (`"SUPER+Return" = "spawn,foot"` under a [bind...] table), as (the command, "SUPER + Return").
+// MangoWC's binds carry no description, so the launcher searches the command itself.
+std::vector<std::pair<std::string, std::string>> mangoKeybinds() {
     std::vector<std::pair<std::string, std::string>> out;
-    if (wmKind() != Wm::Hyprland) return out;
-    FILE* f = popen("hyprctl binds -j 2>/dev/null", "r");
-    if (!f) return out;
-    std::string all;
-    char buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0 && all.size() < (4u << 20)) all.append(buf, n);
-    pclose(f);
-    size_t start = all.find("\"locked\":");
-    while (start != std::string::npos) {
-        const size_t next = all.find("\"locked\":", start + 9);
-        const std::string chunk = all.substr(start, next == std::string::npos ? std::string::npos : next - start);
-        const std::string desc = jsonString(chunk, "description"), key = jsonString(chunk, "key");
-        const size_t mm = chunk.find("\"modmask\":");
-        const int mask = mm == std::string::npos ? 0 : std::atoi(chunk.c_str() + mm + 10);
-        if (!desc.empty() && !key.empty()) {
-            const std::string mods = bindMods(mask);
-            out.emplace_back(desc, mods.empty() ? key : mods + " + " + key);
-        }
-        start = next;
+    if (wmKind() != Wm::Mango) return out;
+    const char* xdg = std::getenv("XDG_CONFIG_HOME");
+    std::ifstream in(std::string(xdg && *xdg ? xdg : homeDir() + "/.config") + "/mango/config.toml");
+    bool inBinds = false;
+    for (std::string line; std::getline(in, line);) {
+        const std::string t = trimmed(line);
+        if (t.empty() || t[0] == '#') continue;
+        if (t[0] == '[') { inBinds = t.rfind("[bind", 0) == 0; continue; }
+        if (!inBinds || t[0] != '"') continue;
+        const size_t q = t.find('"', 1);
+        if (q == std::string::npos || t.find("=", q + 1) == std::string::npos) continue;
+        std::string key = t.substr(1, q - 1), cmd = trimmed(t.substr(t.find('=', q) + 1));
+        if (cmd.size() >= 2 && cmd.front() == '"' && cmd.back() == '"') cmd = cmd.substr(1, cmd.size() - 2);
+        for (size_t i = 0; (i = key.find('+', i)) != std::string::npos; i += 3) key.replace(i, 1, " + ");
+        if (!key.empty() && !cmd.empty()) out.emplace_back(cmd, key);
     }
     return out;
 }
@@ -740,10 +715,10 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
         }
     } else if (first == kPfxKeybind) {
         const std::string needle = lowerCopy(trimmed(cleanPrefix(q, kPfxKeybind)));
-        for (const auto& [desc, keys] : hyprKeybinds()) {
-            if (!needle.empty() && lowerCopy(desc).find(needle) == std::string::npos && lowerCopy(keys).find(needle) == std::string::npos) continue;
+        for (const auto& [cmd, keys] : mangoKeybinds()) {
+            if (!needle.empty() && lowerCopy(cmd).find(needle) == std::string::npos && lowerCopy(keys).find(needle) == std::string::npos) continue;
             LauncherResult r;
-            r.kind = ResKeybind; r.name = desc; r.type = "Keybind"; r.verb = keys; r.icon = "keyboard"; r.payload = keys;
+            r.kind = ResKeybind; r.name = cmd; r.type = "Keybind"; r.verb = keys; r.icon = "keyboard"; r.payload = keys;
             push(r);
         }
     } else if (first == kPfxAction && app.cfg.launcherFiles && q.rfind("/recent", 0) == 0) {  // "/recent [words]": the files used lately
@@ -812,43 +787,6 @@ const AppEntry* findApp(const App& app, const std::string& id) {
     return nullptr;
 }
 
-void launchAppInWorkspace(const App& app, std::initializer_list<const char*> args) {
-    // An empty scratchpad can be visible while window focus remains on the regular workspace.
-    const std::string& special = app.monitorWorkspaces.focusedSpecialTarget;
-    if (wmKind() != Wm::Hyprland || special.empty() || special.find_first_of("\n\r") != std::string::npos) {
-        runDetached(args);
-        return;
-    }
-
-    std::string command = "cd \"$HOME\" 2>/dev/null; exec";
-    for (const std::string_view arg : args) {
-        command += " '";
-        for (const char c : arg) {
-            if (c == '\'') command += "'\\''";
-            else command += c;
-        }
-        command += '\'';
-    }
-    if (command.find_first_of("\n\r") != std::string::npos) {
-        runDetached(args);
-        return;
-    }
-
-    std::ostringstream request;
-    request << "dispatch hl.dsp.exec_cmd(" << std::quoted(command)
-            << ", { workspace = " << std::quoted(special) << " })";
-    std::thread([request = request.str(), args = std::vector<std::string>(args.begin(), args.end())] {
-        bool submitted = false;
-        const std::string reply = hyprRequest(request, &submitted);
-        // A missing reply after submission could mean the app has already started.
-        if (reply.starts_with("ok") || (submitted && reply.empty())) return;
-        std::vector<const char*> argv;
-        argv.reserve(args.size());
-        for (const auto& arg : args) argv.push_back(arg.c_str());
-        runDetachedArgs(std::move(argv));
-    }).detach();
-}
-
 void launcherActivate(App& app, int index) {
     Launcher& L = app.launcher;
     if (translateMode(L)) {
@@ -870,10 +808,10 @@ void launcherActivate(App& app, int index) {
             if (const AppEntry* e = findApp(app, r.payload)) {
                 if (e->terminal) {
                     const std::string cmd = stripFieldCodes(e->exec);
-                    launchAppInWorkspace(app, {app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()});
+                    runDetached({app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()});
                 } else {
                     const std::string desktopFile = e->id + ".desktop";
-                    launchAppInWorkspace(app, {"gtk-launch", desktopFile.c_str()});
+                    runDetached({"gtk-launch", desktopFile.c_str()});
                 }
             }
             break;
@@ -1275,7 +1213,7 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
     const double slide = 1;
 
     // Drop shadow around the pill instead of a border. It is kept out of
-    // the pill itself so it does not darken a translucent background, and faint enough that Hyprland's blur
+    // the pill itself so it does not darken a translucent background, and faint enough that the compositor's blur
     // (ignore_alpha 0.25) leaves it alone.
     if (!L.shadow || L.shadowW != static_cast<int>(g.pw) || L.shadowH != static_cast<int>(g.ph)) {
         if (L.shadow) cairo_surface_destroy(L.shadow);
@@ -1660,7 +1598,6 @@ void closeLauncher(App& app) {
     L = Launcher{};
     app.onLauncher = false;
     app.repeatKey = 0;
-    if (app.ov.surface && app.ov.withLauncher) { app.ov.withLauncher = false; closeOverview(app); }  // (it came with the overview: it goes with it)
     updateCursor(app);
     malloc_trim(0);
 }
@@ -1694,8 +1631,8 @@ void openLauncher(App& app) {
     zwlr_layer_surface_v1_set_margin(L.layer, static_cast<int>(launcherTopMargin(app)), 0, 0, 0);
     zwlr_layer_surface_v1_set_size(L.layer, kLaunW, kLaunH);
     zwlr_layer_surface_v1_set_exclusive_zone(L.layer, -1);
-    // (with the overview open its strip may hold the keyboard: the launcher takes it for itself)
-    zwlr_layer_surface_v1_set_keyboard_interactivity(L.layer, app.ov.surface ? ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE : ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
+    // (MangoWC's own overview does not hold the keyboard, so the launcher takes it when the compositor gives it any)
+    zwlr_layer_surface_v1_set_keyboard_interactivity(L.layer, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_ON_DEMAND);
     zwlr_layer_surface_v1_add_listener(L.layer, &kLauncherListener, &app);
     wl_surface_commit(L.surface);
 }
@@ -1711,7 +1648,7 @@ void retractLauncher(App& app) {
 }
 // Opens the launcher; with "Include the launcher" on, the overview opens with it (it opens the launcher itself).
 void openLauncherOrOverview(App& app) {
-    if (app.cfg.overviewLauncher && wmKind() == Wm::Hyprland && !app.ov.surface && !app.launcher.open()) { openOverview(app); if (app.launcher.open()) return; }
+    if (app.cfg.overviewLauncher && !app.launcher.open()) { openOverview(app); if (app.launcher.open()) return; }
     openLauncher(app);
 }
 void toggleLauncher(App& app) {

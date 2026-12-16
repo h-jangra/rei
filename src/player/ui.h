@@ -775,7 +775,7 @@ void drawSongMenu(cairo_t* cr, int W, int H) {
 
 void drawWindow(cairo_t* cr, int W, int H) {
     g.hits.clear();
-    cairo_rectangle(cr, 0, 0, W, H);  // (square: the compositor rounds the corners of its windows, Hyprland does it with its own radius)
+    cairo_rectangle(cr, 0, 0, W, H);  // (square: the compositor rounds the corners of its windows)
     src(cr, color("background"));
     cairo_fill(cr);
     // The logo: a Material shape with a music icon, and the name. (The header is laid out like the one of Files: buttons of 44 at 16 from the top and the

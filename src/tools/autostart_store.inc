@@ -4,7 +4,7 @@
 // Included by src/tools.cpp (inside its anonymous namespace).
 
 constexpr int kAsMaxWs = 20;      // two monitors: ten workspaces each
-constexpr int kAsSpecial = -1;    // the special workspace of Hyprland (the app opens hidden there)
+constexpr int kAsSpecial = -1;    // the named scratchpad (hidden)
 
 struct AsApp {
     bool on = true;
@@ -135,7 +135,7 @@ std::vector<AsDesk> asInstalled() {
     return out;
 }
 
-// ---- the apps that are open now (Hyprland): "Save open apps" -----------------------------------------------------------------------------
+// ---- the apps that are open now (MangoWC): "Save open apps" -----------------------------------------------------------------------------
 
 std::string asLower(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -186,15 +186,12 @@ std::string asProcCmdline(int pid) {
     return out;
 }
 
-// What is open on the screen now, one entry per app and workspace. Without Hyprland or MangoWC (or jq) there is nothing to read.
+// What is open on the screen now, one entry per app and workspace (MangoWC + jq).
 std::vector<AsOpen> asCaptureOpen(const std::vector<AsApp>& existing) {
     std::vector<AsOpen> out;
-    const bool mango = std::getenv("MANGO_INSTANCE_SIGNATURE") != nullptr;
-    if (!mango && !std::getenv("HYPRLAND_INSTANCE_SIGNATURE")) return out;
+    if (!std::getenv("MANGO_INSTANCE_SIGNATURE")) return out;
     std::string raw;
-    const char* cmd = mango
-        ? "mmsg get all-clients 2>/dev/null | jq -r '.clients[] | select(.is_scratchpad | not) | [.appid, .appid, (.pid | tostring), ((.tags[0] // 0) | tostring), ((.tags[0] // 0) | tostring)] | @tsv'"
-        : "hyprctl -j clients 2>/dev/null | jq -r '.[] | select(.mapped) | [.class, .initialClass, (.pid | tostring), (.workspace.id | tostring), .workspace.name] | @tsv'";
+    const char* cmd = "mmsg get all-clients 2>/dev/null | jq -r '.clients[] | select(.is_scratchpad | not) | [.appid, .appid, (.pid | tostring), ((.tags[0] // 0) | tostring), ((.tags[0] // 0) | tostring)] | @tsv'";
     if (!trRunSync({"sh", "-c", cmd}, "", &raw, 4000)) return out;
     const std::vector<AsDesk> installed = asInstalled();
     std::istringstream in(raw);

@@ -21,7 +21,7 @@ rei "set fakeRounding 1"
 rei config
 ```
 
-Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop). The Hyprland page of Settings writes to `~/.config/hypr/hyprland/shellOverrides/`, and the monitor and idle options to `~/.config/hypr/monitors.lua` and `hypridle.conf`.
+Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop). The Mango page of Settings writes to `~/.config/mango/config.toml` (validated with `mango -c -d -p`, then reloaded).
 
 ### Wallpaper collages
 

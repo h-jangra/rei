@@ -387,12 +387,7 @@ bool deskVizCoveredNow(App& app) {
             "sh", conn});
         return out.rfind("true", 0) == 0;
     }
-    if (wmKind() != Wm::Hyprland) return false;
-    const std::string out = captureArgv({"bash", "-c",
-        "m=$(hyprctl -j monitors 2>/dev/null); hyprctl -j clients 2>/dev/null | jq -r --argjson m \"${m:-[]}\" --arg n \"$1\" "
-        "'($m | map(select(.name == $n or $n == \"\")) | .[0].activeWorkspace.id // -1) as $w | any(.[]; .mapped and .fullscreen > 0 and .workspace.id == $w)'",
-        "sh", conn});
-    return out.rfind("true", 0) == 0;
+    return false;
 }
 void deskVizCheckCovered(App& app) {
     DeskViz& V = app.dv;

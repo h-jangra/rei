@@ -8,10 +8,8 @@ constexpr int kGameCross = 56;
 struct GameHit { Rect r; int id = 0, arg = 0; };
 enum GameId { GhNone = 0, GhTaskbar, GhClose, GhHead, GhVolTrack, GhVolMute, GhRecord, GhShot, GhNoteText, GhNoteCopy, GhResize, GhPin,
               GhMixTab, GhMixDev, GhMixPick, GhMixApp, GhMixAppMute, GhMicMute, GhMicTrack };
-// The FPS card is parked: no way of counting the frames of another window was accurate enough (see 14yb_game_fps.inc), so it has no button yet.
-constexpr bool kGameFpsReady = false;
-const char* const kGameNames[kGwCount] = {"Resources", "Volume", "Recorder", "Notes", "FPS", "Crosshair"};
-const char* const kGameIcons[kGwCount] = {"cpu", "volume-loud", "videocamera-record", "notebook-minimalistic", "playback-speed", "target"};
+const char* const kGameNames[kGwCount] = {"Resources", "Volume", "Recorder", "Notes", "Crosshair"};
+const char* const kGameIcons[kGwCount] = {"cpu", "volume-loud", "videocamera-record", "notebook-minimalistic", "target"};
 
 double gameEase(double p) { p = std::clamp(p, 0.0, 1.0); return 1 - std::pow(1 - p, 4); }  // (fast start, long landing)
 
@@ -66,10 +64,8 @@ const wl_callback_listener kGameFrame = {gameFrameDone};
 
 
 constexpr double kGameTile = 76, kGameTileGap = 8, kGameTempH = 52, kGameCardPad = 12, kGameBadge = 44;
-constexpr double kGameFpsH = kGameCardPad + kGameBadge + 12 + 84 + 8 + 104 + kGameCardPad;  // the FPS card: head, the number, the graph
 double gameCardH(const GameOverlay& G, int w) {
     if (w == GwNotes) return G.nh;
-    if (w == GwFps) return kGameFpsH;
     const double head = kGameCardPad + kGameBadge + 12;
     if (w == GwResources) return head + (G.gpuRow ? 4 : 3) * (kGameTile + kGameTileGap) + kGameTempH + kGameCardPad;
     if (w == GwVolume) return G.volH;
@@ -79,7 +75,7 @@ double gameCardH(const GameOverlay& G, int w) {
 Rect gameCardRect(const GameOverlay& G, int w) { return {G.wx[w], G.wy[w], w == GwNotes ? G.nw : kGameCardW, gameCardH(G, w)}; }
 
 Rect gameTaskbarRect(const App& app, const GameOverlay& G) {
-    const int buttons = kGwCount - (kGameFpsReady ? 0 : 1);
+    const int buttons = kGwCount;
     const double w = 8 * 2 + buttons * kGameBtn + (buttons - 1) * 4 + 12 + 1 + 12 + 70 + (app.batPresent ? 60 : 0);
     return {(G.W - w) / 2, kGameBarY, w, kGameBtn + 16};
 }
@@ -103,7 +99,6 @@ void gameBar(App& app, cairo_t* cr, double x, double y, double w, double h, doub
 }
 
 #include "14ya_game_notes.inc"
-#include "14yb_game_fps.inc"
 
 // ---- the volume card as a mixer: output / input, the devices to switch to, and the volume of each app ------------------------------------
 constexpr double kMixTabH = 40, kMixTile = 84, kMixDevH = 52, kMixDevRow = 40, kMixAppH = 64, kMixNoteH = 52, kMixGap = 8, kMixAppGap = 6, kMixMoreH = 20;
@@ -189,9 +184,9 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
     roundedRect(cr, r.x, r.y, r.w, r.h, kGameRadius);
     setSource(cr, app.color("surface_container"), 0.98);
     cairo_fill(cr);
-    const bool ghost = (w == GwNotes && g_gn.ghostDraw) || (w == GwFps && g_gf.ghostDraw);  // (pinned, the overlay closed: only the box)
+    const bool ghost = w == GwNotes && g_gn.ghostDraw;  // (pinned, the overlay closed: only the box)
     // the header: an M3 shape badge with the icon, a title and a line under it, and the close button; the header drags the card
-    const double headRight = w == GwNotes || w == GwFps ? 112 : 64;
+    const double headRight = w == GwNotes ? 112 : 64;
     if (!ghost) hits.push_back({{r.x, r.y, r.w - headRight, kGameCardPad + kGameBadge + 8}, GhHead, w});
     const double hx = r.x + 16, hy = r.y + kGameCardPad;
     if (!ghost) {
@@ -199,8 +194,8 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
         setSource(cr, app.color("primary_container"));
         cairo_fill(cr);
         drawIcon(cr, kGameIcons[w], hx + (kGameBadge - 24) / 2, hy + (kGameBadge - 24) / 2, 24, app.color("on_primary_container"));
-        const char* sub = w == GwResources ? "Live" : w == GwVolume ? (G.mixTab == 1 ? "Input" : app.muted ? "Muted" : "Output") : w == GwNotes ? (g_gn.dirty ? "Saving..." : "Saved") : w == GwFps ? "Live" : (app.recording ? "Recording" : "Ready");
-        const double tx = hx + kGameBadge + 14, tw = r.w - (w == GwNotes || w == GwFps ? 180 : 120);
+        const char* sub = w == GwResources ? "Live" : w == GwVolume ? (G.mixTab == 1 ? "Input" : app.muted ? "Muted" : "Output") : w == GwNotes ? (g_gn.dirty ? "Saving..." : "Saved") : (app.recording ? "Recording" : "Ready");
+        const double tx = hx + kGameBadge + 14, tw = r.w - (w == GwNotes ? 180 : 120);
         clkText(cr, L, (kGameNames[w]), 16, true, tx, hy + 14, ink, 1, tw);
         clkText(cr, L, (sub), 12.5, false, tx, hy + 33, app.recording && w == GwRecorder ? app.color("error") : dim, 1, tw);
         const Rect x{r.x + r.w - 16 - 40, hy + 2, 40, 40};
@@ -209,8 +204,8 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
         setSource(cr, app.color("surface_container_highest"), G.hover == GhClose * 10 + w ? 1 : 0.7);
         cairo_fill(cr);
         drawIcon(cr, "close-circle", x.x + 10, x.y + 10, 20, dim);
-        if (w == GwNotes || w == GwFps) {  // pinned: it stays on the screen, translucent, when the overlay closes
-            const bool pinned = w == GwNotes ? G.notesPinned : G.fpsPinned;
+        if (w == GwNotes) {  // pinned: it stays on the screen, translucent, when the overlay closes
+            const bool pinned = G.notesPinned;
             const Rect pin{x.x - 8 - 40, x.y, 40, 40};
             hits.push_back({pin, GhPin, w});
             cairo_arc(cr, pin.x + 20, pin.y + 20, 20, 0, 2 * M_PI);
@@ -261,8 +256,6 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
         std::snprintf(b, sizeof b, R.tempC >= 0 ? "%.0f °C" : "—", R.tempC);
         const int tw = clkTextWidth(L, b, 17, true);
         clkText(cr, L, b, 17, true, bx + bw - 16 - tw, y + kGameTempH / 2.0, ink, 1);
-    } else if (w == GwFps) {
-        drawGameFps(app, cr, L, bx, bw, y);
     } else if (w == GwVolume) {
         AudioMenu& A = app.amenu;
         const bool input = G.mixTab == 1;
@@ -456,7 +449,6 @@ void drawGame(App& app) {
         hits.push_back({t, 99, 0});  // (a click on the bar itself does nothing, and does not close)
         double x = t.x + 8;
         for (int w = 0; w < kGwCount; w++) {
-            if (w == GwFps && !kGameFpsReady) continue;
             const Rect b{x, t.y + 8, kGameBtn, kGameBtn};
             hits.push_back({b, GhTaskbar, w});
             const bool on = w == GwCrosshair ? G.crossOn : G.open[w], hot = G.hover == GhTaskbar * 10 + w;
@@ -634,8 +626,6 @@ void onGameConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial, uin
             G.placed = true;
         }
         gnPlace(*app);
-        fpsPlace(*app);
-        fpsProbeSync(*app);
         updateResources(*app);  // (so the card of the resources has its GPU row from the first frame)
     }
     G.configured = true;
@@ -654,7 +644,6 @@ void openGame(App& app) {
     closeAllPopups(app);
     syncCatcher(app);
     closeNotesGhost(app);
-    closeFpsGhost(app);
     const Bar* bar = mainBar(app);
     G.hover = 0;
     G.closing = false;
@@ -844,7 +833,6 @@ void gameButton(App& app, uint32_t button, bool pressed) {
             G.nextAudio = std::chrono::steady_clock::now() + std::chrono::milliseconds(600);
         }
         if (G.rsMode != 0 || G.dragW == GwNotes) { G.rsMode = 0; gnSaveState(app); }
-        if (G.dragW == GwFps) fpsSaveState(app);
         g_gn.selDrag = false;
         G.dragW = -1;
         G.volDrag = false;
@@ -862,17 +850,16 @@ void gameButton(App& app, uint32_t button, bool pressed) {
             else {
                 G.open[h.arg] = !G.open[h.arg];
                 if (h.arg == GwNotes) { g_gn.focus = G.open[GwNotes]; gnSaveState(app); }
-                if (h.arg == GwFps) fpsSaveState(app);
             }
             break;
-        case GhClose: G.open[h.arg] = false; if (h.arg == GwNotes) gnSaveState(app); if (h.arg == GwFps) fpsSaveState(app); break;
+        case GhClose: G.open[h.arg] = false; if (h.arg == GwNotes) gnSaveState(app); break;
         case GhNoteText: gnClick(app, false); break;
         case GhNoteCopy:
             if (h.arg >= 0 && h.arg < static_cast<int>(g_gn.copies.size())) copyToClipboard(g_gn.copies[h.arg]);
             break;
         case GhPin:
-            if (h.arg == GwFps) { G.fpsPinned = !G.fpsPinned; fpsSaveState(app); }
-            else { G.notesPinned = !G.notesPinned; gnSaveState(app); }
+            G.notesPinned = !G.notesPinned;
+            gnSaveState(app);
             break;
         case GhResize: G.rsMode = h.arg; G.rsX = app.pointerX; G.rsY = app.pointerY; G.rsW = G.nw; G.rsH = G.nh; break;
         case GhHead: G.dragW = h.arg; G.grabX = app.pointerX - G.wx[h.arg]; G.grabY = app.pointerY - G.wy[h.arg]; break;
@@ -891,6 +878,5 @@ void gameButton(App& app, uint32_t button, bool pressed) {
         case GhShot: retractGame(app); openCapture(app); break;
         default: break;
     }
-    fpsProbeSync(app);  // (the counter runs while its card is open)
     drawGame(app);
 }

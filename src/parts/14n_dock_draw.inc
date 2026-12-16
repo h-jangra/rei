@@ -15,12 +15,9 @@ void dockPillPath(cairo_t* cr, const App& app, const Rect& p) {
 }
 
 // The soft shadow: a few rounded layers, each a little wider and lower, at a small alpha that adds up to the shadow's 0.3. They are
-// drawn outside the pill only (the card is see-through, so the shadow must not show through it). Under the blur rule's ignore_alpha,
-// so Hyprland never blurs it. None for the hug style: it sits on the edge.
-// On sway (SwayFX) the layer blur follows every pixel that is not fully transparent, so a soft shadow would be blurred as a halo
-// round the dock: no shadow there (the same as the popups, see makeShadowMask). Other compositors are unaffected.
+// drawn outside the pill only (the card is see-through, so the shadow must not show through it). None for the hug style: it sits on the edge.
 void dockPaintShadow(cairo_t* cr, const App& app, const Rect& p) {
-    if (app.cfg.dockHug || wmKind() == Wm::Sway) return;
+    if (app.cfg.dockHug) return;
     constexpr int kLayers = 6;
     const double r = dockPillRadius(app, p);
     cairo_save(cr);
@@ -185,12 +182,10 @@ void dockPaintItems(cairo_t* cr, App& app) {
         const double cx = it.separator ? it.slot.x + (it.slot.w - app.cfg.dockSpacing) / 2 : it.slot.x + px * it.scale * D.squeeze / 2;
         if (it.separator) {
             cairo_set_line_width(cr, 1.5);
-            if (wmKind() != Wm::Sway) {  // a faint shadow under the line (under the blur rule's ignore_alpha)
-                cairo_move_to(cr, cx + 1, floor - px * 0.85 + 1);
-                cairo_line_to(cr, cx + 1, floor - px * 0.15 + 1);
-                setSource(cr, app.color("shadow"), 0.22);
-                cairo_stroke(cr);
-            }
+            cairo_move_to(cr, cx + 1, floor - px * 0.85 + 1);  // a faint shadow under the line
+            cairo_line_to(cr, cx + 1, floor - px * 0.15 + 1);
+            setSource(cr, app.color("shadow"), 0.22);
+            cairo_stroke(cr);
             cairo_move_to(cr, cx, floor - px * 0.85);
             cairo_line_to(cr, cx, floor - px * 0.15);
             setSource(cr, app.color("outline_variant"));
