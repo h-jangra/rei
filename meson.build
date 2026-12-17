@@ -131,6 +131,9 @@ test('wsmonitors', executable('wsmonitors-test', 'tests/wsmonitors/test_wsmonito
 # The display name and the host name (src/identity.h): `meson test -C build`, or tests/identity/run.sh
 test('identity', executable('identity-test', 'tests/identity/test_identity.cpp', install: false))
 
+# Lock screen geometry and interactive grid state machine (src/lockgrid.h)
+test('lock', executable('lock-test', 'tests/lock/test_lock.cpp', dependencies: [pangocairo], install: false))
+
 # The login screen's users, sessions, host configs and greetd wire shapes (src/greetdata.h, src/greetproto.h)
 test('greetdata', executable('greetdata-test', 'tests/greet/test_greetdata.cpp', install: false, dependencies: threads))
 

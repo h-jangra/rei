@@ -54,6 +54,7 @@
 #undef namespace
 #include "hidpi.h"
 #include "monitor_wallpapers.h"
+#include "lockgrid.h"
 
 namespace {
 
@@ -140,48 +141,9 @@ void loadColors() {
         }
     }
 }
-Color color(const std::string& n) {
+Color themeColor(const std::string& n, const Color& fallback) {
     auto it = g_colors.find(n);
-    if (it != g_colors.end()) return it->second;
-    return n.rfind("on_", 0) == 0 ? Color{0.9, 0.9, 0.9} : Color{0.12, 0.12, 0.12};
-}
-
-cairo_surface_t* iconMask(const std::string& name, int size, bool solid = false) {
-    static std::map<std::string, cairo_surface_t*> cache;
-    const std::string key = g_iconStyle + "/" + name + "/" + std::to_string(size) + (solid ? "s" : "");
-    if (auto it = cache.find(key); it != cache.end()) return it->second;
-    cairo_surface_t* mask = nullptr;
-    for (const std::string& style : {g_iconStyle, std::string("line-duotone")}) {
-        const std::string path = assetsDir() + "/icons/" + style + "/" + name + ".svg";
-        if (access(path.c_str(), R_OK) != 0) continue;
-        if (RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr)) {
-            mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
-            cairo_t* cr = mkcr(mask);
-            RsvgRectangle vp = {0, 0, double(size), double(size)};
-            rsvg_handle_render_document(h, cr, &vp, nullptr);
-            cairo_destroy(cr);
-            g_object_unref(h);
-        }
-        break;
-    }
-    cache[key] = mask;
-    return mask;
-}
-// Masks an icon cached at `px` real pixels into a size x size logical box (px > size on a fractionally scaled window, hidpi.h).
-void maskIconBox(cairo_t* cr, cairo_surface_t* m, double x, double y, int size, int px) {
-    if (px == size) { cairo_mask_surface(cr, m, x, y); return; }
-    cairo_save(cr);
-    cairo_translate(cr, x, y);
-    cairo_scale(cr, double(size) / px, double(size) / px);
-    cairo_mask_surface(cr, m, 0, 0);
-    cairo_restore(cr);
-}
-void icon(cairo_t* cr, const std::string& name, double x, double y, int size, const Color& c, bool solid = false) {
-    const int px = hidpi::bufferExtent(size, hidpi::scaleOf(cr));
-    if (cairo_surface_t* m = iconMask(name, px, solid)) {
-        src(cr, c);
-        maskIconBox(cr, m, x, y, size, px);
-    }
+    return it != g_colors.end() ? it->second : fallback;
 }
 
 struct Profile {
@@ -340,134 +302,7 @@ void loadProfile() {
         if (!c.empty() && access(c.c_str(), R_OK) == 0) { g_profile.avatar = cachedCover(c, kAvatar, kAvatar, cacheDir() + "/lock-avatar" + kPixSuffix); break; }
 }
 
-struct Weather {
-    bool ok = false;
-    double temp = 0;
-    int code = 0;
-    bool day = true;
-    bool fahrenheit = false;
-    std::string city;
-};
-
-std::mutex g_weatherMx;
-Weather g_weather;
 int g_wake[2] = {-1, -1};
-
-std::string shQuote(const std::string& v) {
-    std::string o = "'";
-    for (const char c : v) { if (c == '\'') o += "'\\''"; else o += c; }
-    return o + "'";
-}
-std::string curl(const std::string& url) {
-    const std::string cmd = "curl -s --max-time 8 " + shQuote(url) + " 2>/dev/null";
-    FILE* f = popen(cmd.c_str(), "r");
-    if (!f) return "";
-    std::string out;
-    char buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
-    pclose(f);
-    return out;
-}
-
-bool weatherUnitF() {
-    std::string u;
-    jsonValue(readFile(configFile()), "weatherUnit", u);
-    return u == "fahrenheit";
-}
-
-std::string weatherCachePath() { return cacheDir() + "/weather.json"; }
-
-void loadWeatherCache() {
-    const std::string t = readFile(weatherCachePath());
-    std::string v;
-    Weather w;
-    if (!jsonValue(t, "temp", v)) return;
-    const bool wantF = weatherUnitF();
-    std::string cu;
-    if (!jsonValue(t, "unit", cu) || (cu == "fahrenheit") != wantF) return;
-    w.temp = std::atof(v.c_str());
-    if (jsonValue(t, "code", v)) w.code = std::atoi(v.c_str());
-    if (jsonValue(t, "day", v)) w.day = std::atoi(v.c_str()) != 0;
-    jsonValue(t, "city", w.city);
-    w.ok = true;
-    w.fahrenheit = wantF;
-    std::lock_guard<std::mutex> lk(g_weatherMx);
-    g_weather = w;
-}
-
-void fetchWeather() {
-    std::string lat, lon, city;
-    std::string cityCfg;
-    jsonValue(readFile(configFile()), "weatherCity", cityCfg);
-    if (!cityCfg.empty()) {
-        std::string q;
-        for (const unsigned char c : cityCfg) {
-            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~') q += static_cast<char>(c);
-            else { char buf[4]; std::snprintf(buf, sizeof buf, "%%%02X", c); q += buf; }
-        }
-        const std::string j = curl("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + q);
-        if (!jsonValue(j, "latitude", lat) || !jsonValue(j, "longitude", lon)) return;
-        jsonValue(j, "name", city);
-    } else {
-        const std::string j = curl("https://ipwho.is/");
-        if (j.find("\"success\": true") == std::string::npos && j.find("\"success\":true") == std::string::npos) return;
-        if (!jsonValue(j, "latitude", lat) || !jsonValue(j, "longitude", lon)) return;
-        jsonValue(j, "city", city);
-    }
-    const std::string j = curl("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon + "&current=temperature_2m,weather_code,is_day&timezone=auto" + std::string(weatherUnitF() ? "&temperature_unit=fahrenheit" : ""));
-    const size_t cur = j.find("\"current\":{");
-    if (cur == std::string::npos) return;
-    const std::string c = j.substr(cur);
-    std::string t, code, day;
-    if (!jsonValue(c, "temperature_2m", t) || !jsonValue(c, "weather_code", code) || !jsonValue(c, "is_day", day)) return;
-    Weather w;
-    w.ok = true;
-    w.temp = std::atof(t.c_str());
-    w.code = std::atoi(code.c_str());
-    w.day = std::atoi(day.c_str()) != 0;
-    w.city = city;
-    w.fahrenheit = weatherUnitF();
-    mkdir(cacheDir().c_str(), 0755);
-    if (FILE* f = std::fopen(weatherCachePath().c_str(), "w")) {
-        std::fprintf(f, "{\"city\": \"%s\", \"unit\": \"%s\", \"temp\": %.1f, \"code\": %d, \"day\": %d}\n", city.c_str(), w.fahrenheit ? "fahrenheit" : "celsius", w.temp, w.code, w.day ? 1 : 0);
-        std::fclose(f);
-    }
-    {
-        std::lock_guard<std::mutex> lk(g_weatherMx);
-        g_weather = w;
-    }
-    if (g_wake[1] >= 0) { const char b = 'w'; (void)!write(g_wake[1], &b, 1); }
-}
-
-int weatherIntervalMin() {
-    std::string v;
-    int m = 10;
-    if (jsonValue(readFile(configFile()), "weatherInterval", v)) m = std::atoi(v.c_str());
-    return std::clamp(m, 5, 120);
-}
-
-void weatherLoop() {
-    for (;;) {
-        struct stat st {};
-        const bool fresh = stat(weatherCachePath().c_str(), &st) == 0 && time(nullptr) - st.st_mtime < weatherIntervalMin() * 60;
-        if (!fresh) fetchWeather();
-        std::this_thread::sleep_for(std::chrono::seconds(30));
-    }
-}
-
-void describe(const Weather& w, std::string& label, std::string& ic) {
-    const int c = w.code;
-    if (c == 0) { label = "Clear sky"; ic = w.day ? "sun-2" : "moon"; }
-    else if (c == 1 || c == 2) { label = c == 1 ? "Mostly clear" : "Partly cloudy"; ic = w.day ? "cloud-sun" : "cloudy-moon"; }
-    else if (c == 3) { label = "Overcast"; ic = "cloud"; }
-    else if (c == 45 || c == 48) { label = "Fog"; ic = "fog"; }
-    else if (c >= 51 && c <= 57) { label = "Drizzle"; ic = "cloud-rain"; }
-    else if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) { label = "Rain"; ic = "cloud-rain"; }
-    else if ((c >= 71 && c <= 77) || c == 85 || c == 86) { label = "Snow"; ic = "cloud-snowfall"; }
-    else if (c >= 95) { label = "Thunderstorm"; ic = "cloud-bolt"; }
-    else { label = "Cloudy"; ic = "cloud"; }
-}
 
 int pamConv(int n, const pam_message** msg, pam_response** resp, void* data) {
     auto* pw = static_cast<const std::string*>(data);
@@ -736,79 +571,11 @@ struct App {
     double animSpeed = 1.0, shapeStart = 0;
     int refreshHz = 0;  // fastest panel's rate (wl_output modes): the lock animation ticks aim at it, not at a flat 30 ms
     std::string shapeName = "Cookie7Sided", baseRole;  // baseRole: the color outside the shape when the wallpaper is centered
+    lockgrid::State grid;
+    bool pendingUnlock = false;
 } g;
 
 std::map<std::pair<std::string, std::string>, cairo_surface_t*> g_bgCache;
-
-// The video wallpaper behind the lock screen (Settings -> Desktop: "Play the video on the lock screen"). A layer surface such as mpvpaper's is hidden
-// while the session is locked, so the video is decoded here: one ffmpeg per screen size writes raw frames of exactly that size into a pipe, and the
-// newest complete one is what background() returns. Without ffmpeg, or when the video cannot be read, the still picture stays.
-std::string g_videoPath;  // empty: the lock screen shows the picture
-struct VideoFeed {
-    pid_t pid = -1;
-    int fd = -1, w = 0, h = 0;
-    std::vector<unsigned char> acc;
-    size_t have = 0;
-    cairo_surface_t* frame = nullptr;
-};
-std::map<std::string, VideoFeed> g_feeds;
-constexpr int kLockVideoFps = 24;
-
-void startFeed(VideoFeed& f, int w, int h) {
-    f.w = w;
-    f.h = h;
-    int p[2];
-    if (pipe2(p, O_CLOEXEC) < 0) return;
-    const pid_t pid = fork();
-    if (pid < 0) { close(p[0]); close(p[1]); return; }
-    if (pid == 0) {
-        prctl(PR_SET_PDEATHSIG, SIGKILL);  // (the player never outlives the lock screen)
-        dup2(p[1], STDOUT_FILENO);
-        const int nul = open("/dev/null", O_RDWR);
-        if (nul >= 0) {
-            dup2(nul, STDIN_FILENO);
-            dup2(nul, STDERR_FILENO);
-        }
-        char vf[160];
-        std::snprintf(vf, sizeof vf, "fps=%d,scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d", kLockVideoFps, w, h, w, h);
-        execlp("ffmpeg", "ffmpeg", "-nostdin", "-loglevel", "quiet", "-re", "-stream_loop", "-1", "-i", g_videoPath.c_str(), "-an", "-vf", vf,
-               "-f", "rawvideo", "-pix_fmt", "bgra", "pipe:1", nullptr);
-        _exit(127);
-    }
-    close(p[1]);
-    fcntl(p[0], F_SETFL, fcntl(p[0], F_GETFL) | O_NONBLOCK);
-    f.pid = pid;
-    f.fd = p[0];
-    f.acc.assign(static_cast<size_t>(w) * h * 4, 0);
-}
-
-// Reads what the players have written; true when a new picture is ready.
-bool readFeeds() {
-    bool fresh = false;
-    for (auto& [key, f] : g_feeds) {
-        if (f.fd < 0) continue;
-        const size_t size = f.acc.size();
-        for (;;) {
-            const ssize_t n = read(f.fd, f.acc.data() + f.have, size - f.have);
-            if (n > 0) {
-                f.have += static_cast<size_t>(n);
-                if (f.have < size) continue;
-                f.have = 0;
-                if (!f.frame) f.frame = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, f.w, f.h);
-                cairo_surface_flush(f.frame);
-                unsigned char* dst = cairo_image_surface_get_data(f.frame);
-                const int stride = cairo_image_surface_get_stride(f.frame);
-                for (int y = 0; y < f.h; y++) std::memcpy(dst + static_cast<size_t>(y) * stride, f.acc.data() + static_cast<size_t>(y) * f.w * 4, static_cast<size_t>(f.w) * 4);
-                cairo_surface_mark_dirty(f.frame);
-                fresh = true;
-                continue;
-            }
-            if (n == 0 || (errno != EAGAIN && errno != EINTR)) { close(f.fd); f.fd = -1; }  // (ended: the last picture stays)
-            break;
-        }
-    }
-    return fresh;
-}
 
 // The still picture of the wallpaper at the size of a screen.
 cairo_surface_t* stillBackground(int w, int h, const std::string& connector = {}) {
@@ -823,15 +590,6 @@ cairo_surface_t* stillBackground(int w, int h, const std::string& connector = {}
     g_bgCache[key] = small;
     mark(!small ? "wallpaper: none" : decoded ? "wallpaper ready (decoded from the picture)" : "wallpaper ready (read from the cache)");
     return small;
-}
-
-cairo_surface_t* background(int w, int h, const std::string& connector) {
-    if (!g_videoPath.empty()) {
-        VideoFeed& f = g_feeds[std::to_string(w) + "x" + std::to_string(h)];
-        if (f.pid < 0) startFeed(f, w, h);
-        if (f.frame) return f.frame;
-    }
-    return stillBackground(w, h, connector);
 }
 
 // `rei-lock --warm`: after the wallpaper changed, decodes it once for every screen size a lock has used, so the next lock finds it ready.
@@ -851,473 +609,416 @@ void warmBackgrounds() {
 void onBufferRelease(void*, wl_buffer* b) { wl_buffer_destroy(b); }
 const wl_buffer_listener kBufferListener = {onBufferRelease};
 
-// The wallpaper alone, as the desktop shows it.
-void paintWallpaper(cairo_t* cr, int W, int H, const std::string& connector) {
-    cairo_set_source_rgb(cr, 0.06, 0.06, 0.07);
-    cairo_paint(cr);
-    if (cairo_surface_t* bg = background(W, H, connector)) {
+// ---- Material UI lock screen rendering & helpers -------------------------------------------------------------------------------
+lockgrid::ThemePalette buildLockPalette() {
+    lockgrid::ThemePalette p;
+    const Color bg = themeColor("background", {0x1e / 255.0, 0x1e / 255.0, 0x2e / 255.0});
+    const Color surfDim = themeColor("surface_dim", {0x11 / 255.0, 0x11 / 255.0, 0x1b / 255.0});
+    const Color surfLowest = themeColor("surface_container_lowest", surfDim);
+    const Color surfLow = themeColor("surface_container_low", bg);
+    const Color surfCont = themeColor("surface_container", {0x31 / 255.0, 0x32 / 255.0, 0x44 / 255.0});
+    const Color surfHigh = themeColor("surface_container_high", {0x45 / 255.0, 0x47 / 255.0, 0x5a / 255.0});
+    const Color surfBright = themeColor("surface_bright", surfHigh);
+    const Color primary = themeColor("primary", {0xcb / 255.0, 0xa6 / 255.0, 0xf7 / 255.0});
+    const Color primCont = themeColor("primary_container", {0x52 / 255.0, 0x47 / 255.0, 0x6a / 255.0});
+    const Color onPrimCont = themeColor("on_primary_container", {0xcd / 255.0, 0xd6 / 255.0, 0xf4 / 255.0});
+    const Color secondary = themeColor("secondary", {0x89 / 255.0, 0xb4 / 255.0, 0xfa / 255.0});
+    const Color onSecondary = themeColor("on_secondary", {0x11 / 255.0, 0x11 / 255.0, 0x1b / 255.0});
+    const Color secCont = themeColor("secondary_container", {0x3e / 255.0, 0x4b / 255.0, 0x6b / 255.0});
+    const Color tertiary = themeColor("tertiary", {0xf5 / 255.0, 0xc2 / 255.0, 0xe7 / 255.0});
+    const Color onTertiary = themeColor("on_tertiary", {0x11 / 255.0, 0x11 / 255.0, 0x1b / 255.0});
+    const Color tertCont = themeColor("tertiary_container", {0x5e / 255.0, 0x4f / 255.0, 0x66 / 255.0});
+    const Color err = themeColor("error", {0xf3 / 255.0, 0x8b / 255.0, 0xa8 / 255.0});
+    const Color onErr = themeColor("on_error", {0x11 / 255.0, 0x11 / 255.0, 0x1b / 255.0});
+    const Color outline = themeColor("outline", {0x6c / 255.0, 0x70 / 255.0, 0x86 / 255.0});
+    const Color onSurf = themeColor("on_surface", {0xcd / 255.0, 0xd6 / 255.0, 0xf4 / 255.0});
+
+    p.bgTop = surfLowest;
+    p.bgMid = lockgrid::lerpColor(surfCont, secCont, 0.25);
+    p.bgAccent = lockgrid::lerpColor(surfHigh, tertCont, 0.38);
+    p.bgBottom = lockgrid::lerpColor(surfDim, primCont, 0.25);
+
+    p.tileIdleFill = surfLow;
+    p.tileBorder = outline;
+    p.idleDot = primary;
+
+    p.activeFill = tertiary;
+    p.activeDot = onTertiary;
+
+    p.settledFill = primCont;
+    p.settledIcon = onPrimCont;
+
+    p.errorFill = err;
+    p.errorIcon = onErr;
+
+    p.unlockFill = secondary;
+    p.unlockIcon = onSecondary;
+
+    p.textPrimary = onSurf;
+    p.badgeFill = primCont;
+    p.badgeText = onPrimCont;
+
+    p.btnFill = lockgrid::lerpColor(p.bgMid, p.bgAccent, (0.50 - 0.36) / (0.72 - 0.36));
+    p.btnHover = surfBright;
+    p.btnCircle = primCont;
+    p.btnIcon = onPrimCont;
+    return p;
+}
+
+void rhex(cairo_t* cr, double cx, double cy, double R, double cornerR) {
+    std::array<double, 6> vx{}, vy{};
+    for (int i = 0; i < 6; i++) {
+        const double a = i * M_PI / 3.0;
+        vx[i] = cx + R * std::cos(a);
+        vy[i] = cy + R * std::sin(a);
+    }
+    const double d = std::min(cornerR, R * 0.45);
+    cairo_new_sub_path(cr);
+    for (int i = 0; i < 6; i++) {
+        const int prev = (i + 5) % 6;
+        const int next = (i + 1) % 6;
+        const double dx1 = vx[prev] - vx[i], dy1 = vy[prev] - vy[i];
+        const double dx2 = vx[next] - vx[i], dy2 = vy[next] - vy[i];
+        const double len1 = std::hypot(dx1, dy1), len2 = std::hypot(dx2, dy2);
+        const double p1x = vx[i] + dx1 / len1 * d, p1y = vy[i] + dy1 / len1 * d;
+        const double p2x = vx[i] + dx2 / len2 * d, p2y = vy[i] + dy2 / len2 * d;
+        if (i == 0) cairo_move_to(cr, p1x, p1y);
+        else cairo_line_to(cr, p1x, p1y);
+        cairo_curve_to(cr, vx[i], vy[i], vx[i], vy[i], p2x, p2y);
+    }
+    cairo_close_path(cr);
+}
+
+void rrectCorners(cairo_t* cr, double x, double y, double w, double h, double rtl, double rtr, double rbr, double rbl) {
+    const double lim = std::min(w, h) * 0.5;
+    rtl = std::min(rtl, lim);
+    rtr = std::min(rtr, lim);
+    rbr = std::min(rbr, lim);
+    rbl = std::min(rbl, lim);
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + w - rtr, y + rtr, rtr, -M_PI / 2.0, 0.0);
+    cairo_arc(cr, x + w - rbr, y + h - rbr, rbr, 0.0, M_PI / 2.0);
+    cairo_arc(cr, x + rbl, y + h - rbl, rbl, M_PI / 2.0, M_PI);
+    cairo_arc(cr, x + rtl, y + rtl, rtl, M_PI, 3.0 * M_PI / 2.0);
+    cairo_close_path(cr);
+}
+
+// Renders a Material Symbols Rounded glyph centered at (cx, cy), cached by name and pixel extent.
+bool drawMaterialGlyph(cairo_t* cr, const std::string& name, double cx, double cy, int size, const Color& c, double alpha, bool filled = true) {
+    if (size <= 0 || alpha <= 0.001) return false;
+    static std::map<std::string, cairo_surface_t*> cache;
+    const int px = hidpi::bufferExtent(size, hidpi::scaleOf(cr));
+    const std::string key = name + (filled ? "|f|" : "|o|") + std::to_string(px);
+    cairo_surface_t* mask = nullptr;
+    if (auto it = cache.find(key); it != cache.end()) {
+        mask = it->second;
+    } else {
+        mask = matsym::makeMask(name, filled, px);
+        cache[key] = mask;
+    }
+    if (!mask) return false;
+    src(cr, c, alpha);
+    const double x = cx - size * 0.5, y = cy - size * 0.5;
+    if (px == size) {
+        cairo_mask_surface(cr, mask, x, y);
+    } else {
         cairo_save(cr);
-        cairo_scale(cr, double(W) / cairo_image_surface_get_width(bg), double(H) / cairo_image_surface_get_height(bg));
-        cairo_set_source_surface(cr, bg, 0, 0);
-        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
-        cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
-        cairo_paint(cr);
+        cairo_translate(cr, x, y);
+        cairo_scale(cr, double(size) / px, double(size) / px);
+        cairo_mask_surface(cr, mask, 0, 0);
         cairo_restore(cr);
     }
+    return true;
 }
 
-// ---- the player on the lock screen -------------------------------------------------------------------------------------------------------
-// What plays now is asked from playerctl once a second by a thread. The title and the artist are never cut: the text wraps over as many lines as it
-// needs and the type shrinks until it fits (Pango, word wrap, and by letter when one word is longer than the line).
-struct Now {
-    bool have = false;
-    std::string status, instance, artist, title;
-    double pos = 0, len = 0;  // seconds
-    std::chrono::steady_clock::time_point at;
-    std::string prevTitle, prevArtist;                 // the song before, while the new one slides in
-    std::chrono::steady_clock::time_point changeAt{};  // when the song changed (the slide starts)
-};
-constexpr double kSlideSeconds = 0.5;
-std::mutex g_nowMx;
-Now g_now;
-std::atomic<bool> g_playerOn{false};
-struct PlayerHit { double x, y, w, h; int id; };
-enum { kPlayPrev, kPlayToggle, kPlayNext, kPlaySeek };
-std::map<std::string, std::vector<PlayerHit>> g_playerHits;  // by size of the output ("WxH"), filled when it is painted
-int g_playerHover = -1;
-struct SeekBar { double x = 0, w = 0; } g_seekBar;
+void drawTileIcon(cairo_t* cr, lockgrid::IconKind kind, double cx, double cy, double scale, const Color& c, double alpha) {
+    if (alpha <= 0.001) return;
+    cairo_save(cr);
+    cairo_translate(cr, cx, cy);
+    cairo_scale(cr, scale, scale);
+    src(cr, c, alpha);
 
-Now nowSnapshot() {
-    std::lock_guard<std::mutex> lk(g_nowMx);
-    return g_now;
-}
-bool playerPlaying() {
-    if (!g_playerOn) return false;
-    const Now n = nowSnapshot();
-    return n.have && n.status == "Playing";
-}
-// The song changed a moment ago: the new one is still sliding in.
-bool playerSliding() {
-    if (!g_playerOn) return false;
-    const Now n = nowSnapshot();
-    return n.have && n.changeAt != std::chrono::steady_clock::time_point{} && std::chrono::duration<double>(std::chrono::steady_clock::now() - n.changeAt).count() < kSlideSeconds;
-}
-
-void playerPoll() {
-    std::string out;
-    if (FILE* f = popen("timeout 2 playerctl -a metadata --format '{{status}}\t{{playerInstance}}\t{{position}}\t{{mpris:length}}\t{{artist}}\t{{title}}' 2>/dev/null", "r")) {
-        char buf[1024];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, f)) > 0 && out.size() < 65536) out.append(buf, n);
-        pclose(f);
-    }
-    Now best;
-    std::istringstream in(out);
-    std::string line;
-    while (std::getline(in, line)) {
-        std::vector<std::string> f;
-        size_t p = 0;
-        for (int i = 0; i < 5; i++) {
-            const size_t t = line.find('\t', p);
-            if (t == std::string::npos) break;
-            f.push_back(line.substr(p, t - p));
-            p = t + 1;
+    switch (kind) {
+        case lockgrid::IconKind::Leaf: {
+            // Asymmetric pointed leaf tilted diagonally toward top-right.
+            cairo_move_to(cr, -10.5, 11.5);
+            cairo_curve_to(cr, -16.5, 1.5, -10.5, -12.5, 12.5, -13.5);
+            cairo_curve_to(cr, 13.5, 4.5, 2.5, 16.5, -10.5, 11.5);
+            cairo_close_path(cr);
+            cairo_fill(cr);
+            break;
         }
-        if (f.size() < 5) continue;
-        f.push_back(line.substr(p));
-        if (f[0] != "Playing" && f[0] != "Paused") continue;
-        if (best.have && best.status == "Playing") continue;
-        if (best.have && f[0] != "Playing") continue;
-        best.have = !f[5].empty();
-        best.status = f[0];
-        best.instance = f[1];
-        best.pos = std::atof(f[2].c_str()) / 1e6;
-        best.len = std::atof(f[3].c_str()) / 1e6;
-        best.artist = f[4];
-        best.title = f[5];
-        best.at = std::chrono::steady_clock::now();
-    }
-    bool changed;
-    {
-        std::lock_guard<std::mutex> lk(g_nowMx);
-        changed = g_now.have != best.have || g_now.title != best.title || g_now.artist != best.artist || g_now.status != best.status;
-        const bool otherSong = best.have && (!g_now.have || g_now.title != best.title || g_now.artist != best.artist);
-        if (otherSong) {  // (the first one after nothing was playing slides in too, with nothing to push out)
-            best.prevTitle = g_now.have ? g_now.title : "";
-            best.prevArtist = g_now.have ? g_now.artist : "";
-            best.changeAt = std::chrono::steady_clock::now();
-        } else {
-            best.prevTitle = g_now.prevTitle;
-            best.prevArtist = g_now.prevArtist;
-            best.changeAt = g_now.changeAt;
+        case lockgrid::IconKind::Sprout: {
+            // Vertical stem with two symmetric pairs of organic leaves.
+            rrect(cr, -1.8, -10.0, 3.6, 26.5, 1.8);
+            cairo_fill(cr);
+            auto leafPair = [&](double y, double rx, double ry, double tilt) {
+                for (int side : {-1, 1}) {
+                    cairo_save(cr);
+                    cairo_translate(cr, side * 1.4, y);
+                    cairo_rotate(cr, side * tilt);
+                    cairo_move_to(cr, 0.0, 0.0);
+                    cairo_curve_to(cr, side * rx * 0.35, -ry * 1.15, side * rx * 0.95, -ry * 0.95, side * rx, -ry * 0.15);
+                    cairo_curve_to(cr, side * rx * 0.92, ry * 0.72, side * rx * 0.32, ry * 0.65, 0.0, 0.0);
+                    cairo_close_path(cr);
+                    cairo_fill(cr);
+                    cairo_restore(cr);
+                }
+            };
+            leafPair(-8.0, 16.5, 7.2, -0.30);
+            leafPair(3.5, 12.5, 5.5, -0.22);
+            break;
         }
-        g_now = best;
+        case lockgrid::IconKind::Lilypad: {
+            // Circular lilypad with a sharp bottom-right V-notch.
+            constexpr double r = 17.5;
+            constexpr double a1 = 0.28 * M_PI;
+            constexpr double a2 = 0.40 * M_PI;
+            cairo_move_to(cr, 0.0, 0.0);
+            cairo_arc(cr, 0.0, 0.0, r, a2, a1 + 2.0 * M_PI);
+            cairo_close_path(cr);
+            cairo_fill(cr);
+            break;
+        }
+        case lockgrid::IconKind::Hexagon: {
+            // Flat-top regular hexagon.
+            constexpr double r = 18.0;
+            for (int i = 0; i < 6; i++) {
+                const double a = i * M_PI / 3.0;
+                const double px = r * std::cos(a);
+                const double py = r * std::sin(a);
+                if (i == 0) cairo_move_to(cr, px, py);
+                else cairo_line_to(cr, px, py);
+            }
+            cairo_close_path(cr);
+            cairo_fill(cr);
+            break;
+        }
     }
-    if (changed && g_wake[1] >= 0) { const char b = 'w'; (void)!write(g_wake[1], &b, 1); }
-}
-void playerLoop() {
-    for (;;) {
-        playerPoll();
-        std::this_thread::sleep_for(std::chrono::seconds(1));
-    }
-}
-void startPlayer() {
-    std::string off;
-    jsonValue(readFile(configFile()), "lockPlayer", off);
-    if (off == "0") return;
-    g_playerOn = true;
-    std::thread(playerLoop).detach();
+    cairo_restore(cr);
 }
 
-// Runs playerctl for the player on show (twice forked: nobody waits for it).
-void playerCommand(const std::vector<std::string>& args) {
-    const Now n = nowSnapshot();
-    if (!n.have || n.instance.empty()) return;
+void drawSleepGlyph(cairo_t* cr, double cx, double cy, double scale, const Color& c) {
+    const int sz = std::max(12, static_cast<int>(std::round(26.0 * scale)));
+    if (drawMaterialGlyph(cr, "moon-sleep", cx, cy, sz, c, 0.95, true)) return;
+    cairo_save(cr);
+    cairo_translate(cr, cx, cy);
+    cairo_scale(cr, scale, scale);
+    src(cr, c, 0.95);
+    cairo_set_line_width(cr, 1.9);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, 0.0, -4.5, 9.2, 0.22 * M_PI, 0.78 * M_PI);
+    cairo_stroke(cr);
+    cairo_restore(cr);
+}
+
+void drawPowerGlyph(cairo_t* cr, double cx, double cy, double scale, const Color& c) {
+    const int sz = std::max(12, static_cast<int>(std::round(26.0 * scale)));
+    if (drawMaterialGlyph(cr, "power", cx, cy, sz, c, 0.95, false)) return;
+    cairo_save(cr);
+    cairo_translate(cr, cx, cy);
+    cairo_scale(cr, scale, scale);
+    src(cr, c, 0.95);
+    cairo_set_line_width(cr, 1.9);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, 0.0, 1.0, 7.6, -0.32 * M_PI, 1.32 * M_PI);
+    cairo_stroke(cr);
+    cairo_move_to(cr, 0.0, -8.5);
+    cairo_line_to(cr, 0.0, -1.0);
+    cairo_stroke(cr);
+    cairo_restore(cr);
+}
+
+// Draws text centered inside [spanStart, spanEnd] and vertically centered at centerY with ink height matching targetH.
+void drawSizedDisplayText(cairo_t* cr, const std::string& s, double spanStart, double spanEnd, double centerY, double targetH, const Color& c, double alpha) {
+    auto measure = [&](double px, PangoRectangle& ink) {
+        PangoLayout* l = pango_cairo_create_layout(cr);
+        PangoFontDescription* d = pango_font_description_from_string("Sans SemiBold");
+        pango_font_description_set_absolute_size(d, px * PANGO_SCALE);
+        pango_layout_set_font_description(l, d);
+        pango_font_description_free(d);
+        pango_layout_set_text(l, s.c_str(), -1);
+        pango_layout_get_pixel_extents(l, &ink, nullptr);
+        return l;
+    };
+
+    PangoRectangle probeInk{};
+    if (PangoLayout* probe = measure(100.0, probeInk)) g_object_unref(probe);
+    const int probeH = std::max(1, probeInk.height);
+    double px = 100.0 * (targetH / probeH);
+
+    const double maxW = std::max(40.0, spanEnd - spanStart);
+    PangoRectangle ink{};
+    PangoLayout* l = measure(px, ink);
+    if (ink.width > maxW && ink.width > 0) {
+        px *= maxW / ink.width;
+        g_object_unref(l);
+        l = measure(px, ink);
+    }
+
+    const double spanMid = (spanStart + spanEnd) * 0.5;
+    const double x = std::round(spanMid - ink.width * 0.5 - ink.x);
+    const double y = std::round(centerY - ink.height * 0.5 - ink.y);
+    src(cr, c, alpha);
+    cairo_move_to(cr, x, y);
+    pango_cairo_show_layout(cr, l);
+    g_object_unref(l);
+}
+
+std::map<std::string, cairo_surface_t*> g_bgGradCache;
+
+cairo_surface_t* lockBackdropSurface(int W, int H, double sc, const lockgrid::ThemePalette& pal) {
+    const int pw = hidpi::bufferExtent(W, sc), ph = hidpi::bufferExtent(H, sc);
+    auto c8 = [](double v) { return static_cast<int>(std::round(std::clamp(v, 0.0, 1.0) * 255.0)); };
+    const std::string key = std::to_string(W) + "x" + std::to_string(H) + "@" + std::to_string(pw) + "#" +
+                            std::to_string(c8(pal.bgTop.r)) + "," + std::to_string(c8(pal.bgAccent.r)) + "," + std::to_string(c8(pal.bgBottom.b));
+    if (auto it = g_bgGradCache.find(key); it != g_bgGradCache.end()) return it->second;
+
+    cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+    if (!surfOk(s)) { if (s) cairo_surface_destroy(s); return nullptr; }
+    cairo_surface_set_device_scale(s, sc, sc);
+    cairo_t* cr = mkcr(s);
+
+    // Smooth vertical gradient built strictly from the active theme's Material You colors.
+    cairo_pattern_t* grad = cairo_pattern_create_linear(0.0, 0.0, 0.0, double(H));
+    cairo_pattern_add_color_stop_rgb(grad, 0.00, pal.bgTop.r, pal.bgTop.g, pal.bgTop.b);
+    cairo_pattern_add_color_stop_rgb(grad, 0.36, pal.bgMid.r, pal.bgMid.g, pal.bgMid.b);
+    cairo_pattern_add_color_stop_rgb(grad, 0.72, pal.bgAccent.r, pal.bgAccent.g, pal.bgAccent.b);
+    cairo_pattern_add_color_stop_rgb(grad, 1.00, pal.bgBottom.r, pal.bgBottom.g, pal.bgBottom.b);
+    cairo_set_source(cr, grad);
+    cairo_paint(cr);
+    cairo_pattern_destroy(grad);
+
+    cairo_destroy(cr);
+    g_bgGradCache[key] = s;
+    return s;
+}
+
+void paintDimmedWallpaper(cairo_t* cr, int W, int H, const std::string&) {
+    const double sc = hidpi::scaleOf(cr);
+    const lockgrid::ThemePalette pal = buildLockPalette();
+    if (cairo_surface_t* bg = lockBackdropSurface(W, H, sc, pal)) {
+        cairo_save(cr);
+        cairo_set_source_surface(cr, bg, 0, 0);
+        cairo_paint(cr);
+        cairo_restore(cr);
+    } else {
+        src(cr, pal.bgTop, 1.0);
+        cairo_paint(cr);
+    }
+}
+
+enum { kBtnSleep = 100, kBtnPower = 101 };
+int g_btnHover = -1;
+
+// Runs a detached system power command (sleep / poweroff).
+void runDetachedShell(const char* cmd) {
     const pid_t first = fork();
     if (first == 0) {
         if (fork() == 0) {
-            std::vector<const char*> argv = {"playerctl", "-p", n.instance.c_str()};
-            for (const std::string& a : args) argv.push_back(a.c_str());
-            argv.push_back(nullptr);
             const int nul = open("/dev/null", O_RDWR);
-            dup2(nul, 0); dup2(nul, 1); dup2(nul, 2);
-            execvp("playerctl", const_cast<char* const*>(argv.data()));
+            if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
+            execl("/bin/sh", "sh", "-c", cmd, nullptr);
             _exit(127);
         }
         _exit(0);
     }
     if (first > 0) waitpid(first, nullptr, 0);
 }
-void playerPress(int id, double fraction) {
-    if (id == kPlayPrev) playerCommand({"previous"});
-    else if (id == kPlayNext) playerCommand({"next"});
-    else if (id == kPlayToggle) {
-        playerCommand({"play-pause"});
-        std::lock_guard<std::mutex> lk(g_nowMx);
-        g_now.pos += g_now.status == "Playing" ? std::chrono::duration<double>(std::chrono::steady_clock::now() - g_now.at).count() : 0;
-        g_now.at = std::chrono::steady_clock::now();
-        g_now.status = g_now.status == "Playing" ? "Paused" : "Playing";
-    } else if (id == kPlaySeek) {
-        const Now n = nowSnapshot();
-        if (n.len <= 0) return;
-        char buf[32];
-        std::snprintf(buf, sizeof buf, "%.2f", std::clamp(fraction, 0.0, 1.0) * n.len);
-        playerCommand({"position", buf});
-        std::lock_guard<std::mutex> lk(g_nowMx);
-        g_now.pos = std::clamp(fraction, 0.0, 1.0) * n.len;
-        g_now.at = std::chrono::steady_clock::now();
-    }
-}
 
-PangoLayout* blockLayout(cairo_t* cr, const std::string& s, double px, bool bold, double width, double spacingEm, double lineFactor, PangoWrapMode wrap = PANGO_WRAP_WORD_CHAR) {
-    PangoLayout* l = pango_cairo_create_layout(cr);
-    PangoFontDescription* d = pango_font_description_from_string(bold ? "Sans Bold" : "Sans");
-    pango_font_description_set_absolute_size(d, px * PANGO_SCALE);
-    pango_layout_set_font_description(l, d);
-    pango_font_description_free(d);
-    pango_layout_set_width(l, static_cast<int>(width * PANGO_SCALE));
-    pango_layout_set_wrap(l, wrap);
-    pango_layout_set_alignment(l, PANGO_ALIGN_RIGHT);
-    pango_layout_set_line_spacing(l, lineFactor);
-    if (spacingEm != 0) {
-        PangoAttrList* a = pango_attr_list_new();
-        pango_attr_list_insert(a, pango_attr_letter_spacing_new(static_cast<int>(spacingEm * px * PANGO_SCALE)));
-        pango_layout_set_attributes(l, a);
-        pango_attr_list_unref(a);
-    }
-    pango_layout_set_text(l, s.c_str(), -1);
-    return l;
-}
-// The biggest type, from maxPx down to minPx, with which the text fits in maxH and no word has to be broken. If even minPx cannot keep the words whole
-// (one very long word), the words are broken by letter at the biggest size that fits. The text is never cut.
-PangoLayout* fitBlock(cairo_t* cr, const std::string& s, double width, bool bold, double maxPx, double minPx, double maxH, double spacingEm, double lineFactor, int& h) {
-    for (double px = maxPx; px >= minPx; px -= 2) {
-        PangoLayout* l = blockLayout(cr, s, px, bold, width, spacingEm, lineFactor, PANGO_WRAP_WORD);
-        int w2 = 0;
-        pango_layout_get_pixel_size(l, &w2, &h);
-        if (w2 <= width + 1 && h <= maxH) return l;  // (a word wider than the line makes the layout wider than it)
-        g_object_unref(l);
-    }
-    double px = maxPx;
-    for (;;) {
-        PangoLayout* l = blockLayout(cr, s, px, bold, width, spacingEm, lineFactor, PANGO_WRAP_WORD_CHAR);
-        int w2 = 0;
-        pango_layout_get_pixel_size(l, &w2, &h);
-        if (h <= maxH || px <= minPx) return l;
-        g_object_unref(l);
-        px = std::max(minPx, px - 2);
-    }
-}
-void blockPaint(cairo_t* cr, PangoLayout* l, double x, double y, const Color& c, double alpha, bool shadow) {
-    if (shadow) {
-        cairo_move_to(cr, x, y + 3);
-        src(cr, Color{0, 0, 0}, 0.35);
-        pango_cairo_show_layout(cr, l);
-    }
-    cairo_move_to(cr, x, y);
-    src(cr, c, alpha);
-    pango_cairo_show_layout(cr, l);
-}
-
-void waveProgress(cairo_t* cr, double x, double y, double w, double h, double frac, bool playing, const Color& c) {
-    const double mid = y + h / 2, pw = std::clamp(frac, 0.0, 1.0) * w, per = 28, amp = 3.5;
-    const double phase = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count() * 2 * M_PI * 0.6;
-    cairo_save(cr);
-    cairo_set_line_width(cr, 3);
-    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-    src(cr, c);
-    cairo_new_path(cr);
-    const double end = std::max(0.0, pw - 4);
-    for (double px = 0; px <= end; px += 1.5) {
-        const double yy = mid + (playing ? amp : 0) * std::sin(px / per * 2 * M_PI - (playing ? phase : 0));
-        if (px == 0) cairo_move_to(cr, x + px, yy); else cairo_line_to(cr, x + px, yy);
-    }
-    cairo_stroke(cr);
-    src(cr, c, 0.28);
-    cairo_move_to(cr, x + pw + 6, mid);
-    cairo_line_to(cr, x + w, mid);
-    cairo_stroke(cr);
-    src(cr, c);
-    rrect(cr, x + pw - 3, mid - h * 0.3, 6, h * 0.6, 3);
-    cairo_fill(cr);
-    cairo_restore(cr);
-}
-
-// The type of the song on the right side: a label, the title as big as it fits, the artist, and the progress line with the three buttons.
-// When the song changes the old title and artist slide out to the left, fading, and the new ones slide in from the right.
-struct PlayerText {
-    PangoLayout* title = nullptr;
-    PangoLayout* artist = nullptr;
-    int th = 0, ah = 0;
-    double top = 0, row = 0;  // where the block starts and where the line with the buttons goes, for this text
-    ~PlayerText() { if (title) g_object_unref(title); if (artist) g_object_unref(artist); }
-};
-constexpr double kPlayerRowH = 52, kPlayerGap1 = 6, kPlayerGap2 = 8, kPlayerGap3 = 26;
-void buildPlayerText(cairo_t* cr, PlayerText& t, const std::string& title, const std::string& artist, double width, double maxTitleH, int labelH, int H) {
-    t.title = fitBlock(cr, title, width, true, 190, 26, maxTitleH, -0.03, 0.85, t.th);
-    if (!artist.empty()) t.artist = fitBlock(cr, artist, width, false, 34, 18, 150, 0, 1.0, t.ah);
-    const double total = labelH + kPlayerGap1 + t.th + (t.artist ? kPlayerGap2 + t.ah : 0) + kPlayerGap3 + kPlayerRowH;
-    t.top = std::max(40.0, (H - total) / 2);
-    t.row = t.top + total - kPlayerRowH;
-}
-void paintPlayerText(cairo_t* cr, const PlayerText& t, double top, double x, double dx, double alpha, int labelH) {
-    const Color white{0.97, 0.97, 0.97};
-    double y = top + labelH + kPlayerGap1;
-    blockPaint(cr, t.title, x + dx, y, white, alpha, true);
-    y += t.th;
-    if (t.artist) blockPaint(cr, t.artist, x + dx, y + kPlayerGap2, white, 0.85 * alpha, false);
-}
-
-void paintPlayer(cairo_t* cr, int W, int H) {
-    if (!g_playerOn) return;
-    Now n = nowSnapshot();
-    const std::string key = std::to_string(W) + "x" + std::to_string(H);
-    if (!n.have) { g_playerHits.erase(key); return; }
-    const auto now = std::chrono::steady_clock::now();
-    const bool playing = n.status == "Playing";
-    if (playing) n.pos += std::chrono::duration<double>(now - n.at).count();
-    if (n.len > 0) n.pos = std::min(n.pos, n.len);
-    const Color white{0.97, 0.97, 0.97};
-    const double right = W - 96, width = std::min(620.0, W * 0.36), x0 = right - width;
-    const double maxTitleH = std::min(H * 0.5, 520.0);
-
-    std::string label = ("Now playing");
-    for (char& ch : label) if (static_cast<unsigned char>(ch) < 0x80) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-    PangoLayout* ll = blockLayout(cr, label, 22, false, width, 0.2, 1.0);
-    int lw = 0, lh = 0;
-    pango_layout_get_pixel_size(ll, &lw, &lh);
-
-    PlayerText now2;
-    buildPlayerText(cr, now2, n.title, n.artist, width, maxTitleH, lh, H);
-    double t = 1;  // how far the slide is (0 .. 1)
-    if (n.changeAt != std::chrono::steady_clock::time_point{}) t = std::clamp(std::chrono::duration<double>(now - n.changeAt).count() / kSlideSeconds, 0.0, 1.0);
-    const double e = 1 - std::pow(1 - t, 3);  // (ease out)
-    const double slide = 90;
-    double top = now2.top, row = now2.row;
-    if (t < 1 && !n.prevTitle.empty()) {
-        PlayerText old;
-        buildPlayerText(cr, old, n.prevTitle, n.prevArtist, width, maxTitleH, lh, H);
-        top = old.top + (now2.top - old.top) * e;
-        row = old.row + (now2.row - old.row) * e;
-        paintPlayerText(cr, old, top, x0, -slide * e, 1 - e, lh);
-        paintPlayerText(cr, now2, top, x0, slide * (1 - e), e, lh);
-    } else if (t < 1) {
-        paintPlayerText(cr, now2, top, x0, slide * (1 - e), e, lh);
-    } else {
-        paintPlayerText(cr, now2, top, x0, 0, 1, lh);
-    }
-    const Color accent = color("primary");
-    const bool haveAccent = accent.r + accent.g + accent.b > 0.9;  // (the fallback of color() is dark: it would not show on the veil)
-    blockPaint(cr, ll, x0, top, haveAccent ? accent : white, haveAccent ? 1.0 : 0.7, false);
-    g_object_unref(ll);
-
-    // progress line on the left of the buttons, the buttons right aligned: previous, play / pause, next
-    const double y = row, rowH = kPlayerRowH;
-    const double side = 36, play = 52, bgap = 6, waveW = 260, waveGap = 20;
-    const double bx = right - (side + bgap + play + bgap + side), wx = bx - waveGap - waveW;
-    std::vector<PlayerHit> hits;
-    waveProgress(cr, wx, y + (rowH - 24) / 2, waveW, 24, n.len > 0 ? n.pos / n.len : 0, playing, white);
-    hits.push_back({wx - 4, y + (rowH - 36) / 2, waveW + 8, 36, kPlaySeek});
-    g_seekBar = {wx, waveW};
-    auto ghost = [&](double x, double d, int id, const char* ic) {
-        const double cy = y + rowH / 2;
-        if (g_playerHover == id) { src(cr, white, 0.16); cairo_arc(cr, x + d / 2, cy, d / 2, 0, 2 * M_PI); cairo_fill(cr); }
-        icon(cr, ic, x + d / 2 - 14, cy - 14, 28, white, true);
-        hits.push_back({x, cy - d / 2, d, d, id});
-    };
-    ghost(bx, side, kPlayPrev, "skip-previous");
-    const double px0 = bx + side + bgap, cy = y + rowH / 2;
-    src(cr, white, g_playerHover == kPlayToggle ? 1.0 : 0.94);
-    cairo_arc(cr, px0 + play / 2, cy, play / 2, 0, 2 * M_PI);
-    cairo_fill(cr);
-    icon(cr, playing ? "pause" : "play", px0 + play / 2 - 13, cy - 13, 26, Color{0.11, 0.11, 0.11}, true);
-    hits.push_back({px0, cy - play / 2, play, play, kPlayToggle});
-    ghost(px0 + play + bgap, side, kPlayNext, "skip-next");
-    g_playerHits[key] = hits;
-}
-
-void paintDimmedWallpaper(cairo_t* cr, int W, int H, const std::string& connector) {
-    paintWallpaper(cr, W, H, connector);
-    cairo_set_source_rgba(cr, 0, 0, 0, 0.38);
-    cairo_paint(cr);
-}
-
-// The full lock screen adds the clock, weather, avatar, player and password box.
 void paintFrame(cairo_t* cr, int W, int H, const std::string& connector = {}) {
     paintDimmedWallpaper(cr, W, H, connector);
-    paintPlayer(cr, W, H);
 
-    const Color white{0.97, 0.97, 0.97};
-    const double M = 72;
-    double y = H - M;
+    const lockgrid::ThemePalette pal = buildLockPalette();
+    const lockgrid::Layout l = lockgrid::computeLayout(W, H);
+    const auto nowTp = std::chrono::steady_clock::now();
+    const lockgrid::GridVisual vis = g.grid.evaluate(pal, nowTp);
+    const double bw = std::max(1.0, 1.25 * l.scale);
 
+    // 1. Top-center Material pill user badge (flush top, rounded bottom corners).
     {
-        const double pw = 320, ph = 52;
-        y -= ph;
-        rrect(cr, M, y, pw, ph, ph / 2);
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.14);
-        cairo_fill_preserve(cr);
-        cairo_set_source_rgba(cr, 1, 1, 1, 0.22);
-        cairo_set_line_width(cr, 1);
-        cairo_stroke(cr);
-        icon(cr, g.status == App::Wrong ? "danger-circle" : "lock-keyhole-minimalistic", M + 16, y + (ph - 22) / 2, 22, g.status == App::Wrong ? Color{1, 0.6, 0.6} : white);
-        const double tx = M + 52;
-        if (g.fingerprint) fingerprintGlyph(cr, M + pw - 28, y + ph / 2.0, 26, white, g.status == App::Checking ? 0.4 : 0.75);
-        if (g.status == App::Checking) text(cr, "Checking…", tx, y + (ph - 20) / 2 - 2, 18, false, white, 0.8);
-        else if (g.status == App::Wrong && g.password.empty()) text(cr, "Wrong password", tx, y + (ph - 20) / 2 - 2, 18, false, Color{1, 0.6, 0.6});
-        else if (g.password.empty()) text(cr, "Password", tx, y + (ph - 20) / 2 - 2, 18, false, white, 0.6);
-        else {
-            size_t chars = 0;
-            for (unsigned char c : g.password) if ((c & 0xC0) != 0x80) chars++;
-            const size_t fit = static_cast<size_t>((pw - 52 - 20) / 16);
-            const size_t shown = std::min(chars, fit);
-            for (size_t i = 0; i < shown; i++) {
-                cairo_arc(cr, tx + 6 + i * 16, y + ph / 2.0, 4.5, 0, 2 * M_PI);
-                src(cr, white);
+        const std::string uname = !g_profile.user.empty() ? g_profile.user : (!g_profile.name.empty() ? g_profile.name : "user");
+        const double fontPx = 16.5 * l.scale;
+        const TextSize ts = text(cr, uname, 0, 0, fontPx, true, pal.badgeText, 1.0, false);
+        const double badgeW = std::max(72.0 * l.scale, ts.w + 32.0 * l.scale);
+        const double badgeX = std::round(l.cx - badgeW * 0.5);
+        const double r = l.badgeCorner;
+        src(cr, pal.badgeFill, 0.96);
+        rrectCorners(cr, badgeX, 0.0, badgeW, l.badgeH, 0.0, 0.0, r, r);
+        cairo_fill(cr);
+        text(cr, uname, badgeX + (badgeW - ts.w) * 0.5, (l.badgeH - ts.h) * 0.5 - 1.0 * l.scale, fontPx, true, pal.badgeText, 1.0, true);
+    }
+
+    // 2. Left-edge sleep tab and right-edge shutdown tab (styled identically to the top hostname card).
+    {
+        const double r = l.badgeCorner;
+        auto edgeBadge = [&](const lockgrid::Rect& rect, bool hovered, bool isRightEdge) {
+            const Color fill = hovered ? lockgrid::lerpColor(pal.badgeFill, pal.textPrimary, 0.14) : pal.badgeFill;
+            src(cr, fill, 0.96);
+            if (isRightEdge) rrectCorners(cr, rect.x, rect.y, rect.w, rect.h, r, 0.0, 0.0, r);
+            else rrectCorners(cr, rect.x, rect.y, rect.w, rect.h, 0.0, r, r, 0.0);
+            cairo_fill(cr);
+
+            const double bx = rect.x + rect.w * 0.5;
+            const double by = rect.y + rect.h * 0.5;
+            if (isRightEdge) drawPowerGlyph(cr, bx, by, l.scale, pal.badgeText);
+            else drawSleepGlyph(cr, bx, by, l.scale, pal.badgeText);
+        };
+        edgeBadge(l.sleepBtn, g_btnHover == kBtnSleep, false);
+        edgeBadge(l.powerBtn, g_btnHover == kBtnPower, true);
+    }
+
+    // 3. Date (left) and Time (right) sized proportionally beside the grid.
+    {
+        const time_t now = time(nullptr);
+        tm lt{};
+        localtime_r(&now, &lt);
+        char dateBuf[64]{};
+        std::strftime(dateBuf, sizeof dateBuf, "%a, %b %-d", &lt);
+        char timeBuf[64]{};
+        if (g.clock24) std::strftime(timeBuf, sizeof timeBuf, "%H:%M", &lt);
+        else std::strftime(timeBuf, sizeof timeBuf, "%-I:%M %p", &lt);
+
+        drawSizedDisplayText(cr, dateBuf, l.leftSpanStart, l.leftSpanEnd, l.cy, l.dateTimeH, pal.textPrimary, 0.95);
+        drawSizedDisplayText(cr, timeBuf, l.rightSpanStart, l.rightSpanEnd, l.cy, l.dateTimeH, pal.textPrimary, 0.95);
+    }
+
+    // 4. Symmetrical 11-tile honeycomb hexagonal interactive grid.
+    {
+        for (int i = 0; i < lockgrid::kTileCount; i++) {
+            const lockgrid::HexCoord hc = lockgrid::kTileOrder[i];
+            const lockgrid::Point c = l.tileCenter(hc);
+            const lockgrid::TileVisual& tv = vis.tiles[i];
+
+            if (tv.fillAlpha > 0.005) {
+                rhex(cr, c.x, c.y, l.hexR, l.hexCorner);
+                src(cr, tv.fill, tv.fillAlpha);
+                cairo_fill(cr);
+            }
+
+            rhex(cr, c.x, c.y, std::max(4.0, l.hexR - bw * 0.5), std::max(1.0, l.hexCorner - bw * 0.25));
+            src(cr, vis.borderColor, vis.borderAlpha);
+            cairo_set_line_width(cr, bw);
+            cairo_stroke(cr);
+
+            if (tv.showIcon && tv.iconAlpha > 0.005) {
+                drawTileIcon(cr, tv.icon, c.x, c.y, l.scale, tv.iconColor, tv.iconAlpha);
+            }
+            if (tv.showDot && tv.dotAlpha > 0.005) {
+                src(cr, tv.dotColor, tv.dotAlpha);
+                cairo_arc(cr, c.x, c.y, 5.0 * l.scale, 0.0, 2.0 * M_PI);
                 cairo_fill(cr);
             }
         }
     }
 
-    Weather w;
-    {
-        std::lock_guard<std::mutex> lk(g_weatherMx);
-        w = g_weather;
+    // 5. Subtle fingerprint indicator below the cross grid only when enrolled.
+    if (g.fingerprint && !g.pendingUnlock && !g.unlocking) {
+        const double fy = l.gridY0 + l.gridH + 28.0 * l.scale;
+        fingerprintGlyph(cr, l.cx, fy, 22.0 * l.scale, pal.idleDot, g.status == App::Checking ? 0.35 : 0.60);
     }
-    y -= 26;
-    if (w.ok) {
-        std::string label, ic;
-        describe(w, label, ic);
-        y -= 32;
-        icon(cr, ic, M, y + 2, 28, white);
-        char t[32];
-        std::snprintf(t, sizeof t, "%.0f°%c", w.temp, w.fahrenheit ? 'F' : 'C');
-        const TextSize ts = text(cr, t, M + 40, y, 24, true, white);
-        text(cr, label + (w.city.empty() ? "" : "  ·  " + w.city), M + 40 + ts.w + 14, y + 4, 18, false, white, 0.75);
-        y -= 8;
-    }
-
-    time_t now = time(nullptr);
-    tm lt{};
-    localtime_r(&now, &lt);
-    char buf[64];
-    std::strftime(buf, sizeof buf, "%A, %e %B", &lt);
-    {
-        std::string d = buf;
-        const size_t dbl = d.find("  ");
-        if (dbl != std::string::npos) d.erase(dbl, 1);
-        y -= 28;
-        text(cr, d, M + 4, y, 22, false, white, 0.85);
-        y -= 4;
-    }
-    std::strftime(buf, sizeof buf, g.clock24 ? "%H:%M" : "%-I:%M", &lt);
-    {
-        constexpr double xGap = 12;
-        const double x = M - 4;
-        double size = 132, periodSize = 32;
-        TextSize ts = text(cr, buf, 0, 0, size, true, white, 1, false);
-        const std::string& period = g.clockPeriods[lt.tm_hour >= 12];
-        TextSize ps;
-        if (!g.clock24) {
-            ps = text(cr, period, 0, 0, periodSize, true, white, 1, false);
-            const double available = W - x - xGap - 16;
-            const double scale = std::clamp(available / (ts.w + ps.w), 0.2, 1.0);
-            if (scale < 1) {
-                size *= scale;
-                periodSize *= scale;
-                ts = text(cr, buf, 0, 0, size, true, white, 1, false);
-                ps = text(cr, period, 0, 0, periodSize, true, white, 1, false);
-            }
-        }
-        y -= ts.h - 26;
-        text(cr, buf, x, y, size, true, white);
-        if (!g.clock24) text(cr, period, x + ts.w + xGap, y + ts.baseline - ps.baseline, periodSize, true, white);
-    }
-
-    {
-        y -= kAvatar - 10;
-        const double cx = M + kAvatar / 2.0, cy = y + kAvatar / 2.0;
-        cairo_arc(cr, cx, cy, kAvatar / 2.0 + 4, 0, 2 * M_PI);
-        src(cr, color("primary"));
-        cairo_fill(cr);
-        cairo_save(cr);
-        cairo_arc(cr, cx, cy, kAvatar / 2.0, 0, 2 * M_PI);
-        cairo_clip(cr);
-        if (g_profile.avatar) {
-            cairo_set_source_surface(cr, g_profile.avatar, M, y);
-            cairo_paint(cr);
-        } else {
-            src(cr, color("primary_container"));
-            cairo_paint(cr);
-            icon(cr, "user-circle", cx - 28, cy - 28, 56, color("on_primary_container"));
-        }
-        cairo_restore(cr);
-        std::string up;
-        {
-            double secs = 0;
-            std::ifstream f("/proc/uptime");
-            f >> secs;
-            const int total = static_cast<int>(secs) / 60, d = total / 1440, h = (total % 1440) / 60, m = total % 60;
-            if (d > 0) up += std::to_string(d) + "d";
-            if (h > 0) up += (up.empty() ? "" : ", ") + std::to_string(h) + "h";
-            if (m > 0 || up.empty()) up += (up.empty() ? "" : ", ") + std::to_string(m) + "m";
-            up = "Up • " + up;
-        }
-        const double nameX = M + kAvatar + 22, maxName = std::max(120.0, std::min(W * 0.42, 560.0) - nameX);
-        std::string shownName = g_profile.name;  // (a long name ends in "…" before it runs off the card)
-        for (bool cut = false; shownName.size() > 1 && text(cr, shownName + (cut ? "…" : ""), 0, 0, 26, true, white, 1, false).w > maxName; cut = true) {
-            size_t k = shownName.size() - 1;
-            while (k > 0 && (static_cast<unsigned char>(shownName[k]) & 0xC0) == 0x80) k--;
-            shownName.resize(k);
-            if (shownName.size() <= 1 || text(cr, shownName + "…", 0, 0, 26, true, white, 1, false).w <= maxName) { shownName += "…"; break; }
-        }
-        const TextSize nameS = text(cr, shownName, 0, 0, 26, true, white, 1, false);
-        const TextSize upS = text(cr, up, 0, 0, 16, false, white, 1, false);
-        const double top = cy - (nameS.h + upS.h - 2) / 2.0, tx = M + kAvatar + 22;
-        text(cr, shownName, tx, top, 26, true, white);
-        text(cr, up, tx + 1, top + nameS.h - 2, 16, false, white, 0.75);
-    }
-
 }
 
 // ---- how the lock screen comes in and goes out (cfg lockAnimation) ----------------------------------------------------------------
@@ -1368,24 +1069,7 @@ double animOpen() {
 constexpr double kSeamAlpha = 0;
 
 void paintAnimationBackdrop(cairo_t* cr, int W, int H, const std::string& connector) {
-    if (g.shapeStart <= 0) {
-        paintWallpaper(cr, W, H, connector);
-        return;
-    }
-
-    // Match the desktop's centered wallpaper behind the animated lockscreen.
-    const double minDim = std::min(W, H), box = std::min(g.shapeStart, minDim * 0.96);
-    src(cr, color(g.baseRole));
-    cairo_paint(cr);
-    cairo_save(cr);
-    shapes::path(cr, shapes::table(assetsDir()), g.shapeName, (W - box) / 2, (H - box) / 2, box);
-    cairo_clip(cr);
-    cairo_translate(cr, W / 2.0, H / 2.0);
-    const double scale = 1.08 * box / minDim;
-    cairo_scale(cr, scale, scale);
-    cairo_translate(cr, -W / 2.0, -H / 2.0);
-    paintWallpaper(cr, W, H, connector);
-    cairo_restore(cr);
+    paintDimmedWallpaper(cr, W, H, connector);
 }
 
 // The frame (already painted in cache) as it shows when the animation is open of 0..1.
@@ -1641,9 +1325,10 @@ void fingerprintLoop(std::string user) {
 }
 
 void submit() {
-    if (g.password.empty() || g.status == App::Checking) return;
+    if (g.password.empty() || g.status == App::Checking || g.pendingUnlock || g.unlocking) return;
     g.status = App::Checking;
     g.authResult = -1;
+    g.grid.onChecking(std::chrono::steady_clock::now());
     std::string pw = g.password;
     const std::string user = g_profile.user;
     g.password.clear();
@@ -1658,23 +1343,29 @@ void submit() {
 }
 
 void onKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state) {
-    if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !g.xkbState || g.status == App::Checking || g.unlocking) return;
+    if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !g.xkbState || g.status == App::Checking || g.pendingUnlock || g.unlocking) return;
     const uint32_t code = key + 8;
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(g.xkbState, code);
     const bool ctrl = xkb_state_mod_name_is_active(g.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
+    const auto now = std::chrono::steady_clock::now();
     if (g.status == App::Wrong) g.status = App::Idle;
     if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { submit(); return; }
     if (sym == XKB_KEY_Escape || (ctrl && (sym == XKB_KEY_BackSpace || sym == XKB_KEY_u || sym == XKB_KEY_U))) {
         explicit_bzero(g.password.data(), g.password.size());
         g.password.clear();
+        g.grid.onClear(now);
     } else if (sym == XKB_KEY_BackSpace) {
         while (!g.password.empty() && (static_cast<unsigned char>(g.password.back()) & 0xC0) == 0x80) g.password.pop_back();
-        if (!g.password.empty()) g.password.pop_back();
+        if (!g.password.empty()) {
+            g.password.pop_back();
+            g.grid.onBackspace(now);
+        }
     } else if (!ctrl) {
         char buf[16];
         const int n = xkb_state_key_get_utf8(g.xkbState, code, buf, sizeof buf);
         if (n <= 0 || static_cast<unsigned char>(buf[0]) < 0x20 || buf[0] == 0x7f) return;
         g.password.append(buf, n);
+        g.grid.onType(now);
     } else {
         return;
     }
@@ -1682,41 +1373,42 @@ void onKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state
 }
 const wl_keyboard_listener kKeyboardListener = {onKeymap, onKbEnter, onKbLeave, onKey, onKbModifiers, onKbRepeatInfo};
 
-// ---- pointer: only the buttons of the player --------------------------------------------------------------------------------------------
+// ---- pointer: lock screen edge action buttons (sleep & power) ---------------------------------------------------------------------------
 wl_surface* g_ptrSurface = nullptr;
 double g_ptrX = 0, g_ptrY = 0;
-const std::vector<PlayerHit>* playerHitsHere() {
-    if (!g_playerOn) return nullptr;
-    for (const auto& o : g.outputs)
-        if (o->fullLockScreen && o->surface == g_ptrSurface) {
-            const auto it = g_playerHits.find(std::to_string(o->w) + "x" + std::to_string(o->h));
-            return it == g_playerHits.end() ? nullptr : &it->second;
+int actionHitAt(double x, double y) {
+    for (const auto& o : g.outputs) {
+        if (o->fullLockScreen && o->surface == g_ptrSurface && o->w > 0 && o->h > 0) {
+            const lockgrid::Layout l = lockgrid::computeLayout(o->w, o->h);
+            if (l.sleepBtn.contains(x, y)) return kBtnSleep;
+            if (l.powerBtn.contains(x, y)) return kBtnPower;
+            return -1;
         }
-    return nullptr;
-}
-int playerHitAt(double x, double y) {
-    if (const auto* hits = playerHitsHere())
-        for (const PlayerHit& h : *hits)
-            if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) return h.id;
+    }
     return -1;
 }
-void onPtrEnter(void*, wl_pointer*, uint32_t, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) { g_ptrSurface = surface; g_ptrX = wl_fixed_to_double(x); g_ptrY = wl_fixed_to_double(y); }
+void onPtrEnter(void*, wl_pointer*, uint32_t, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) {
+    g_ptrSurface = surface;
+    g_ptrX = wl_fixed_to_double(x);
+    g_ptrY = wl_fixed_to_double(y);
+    const int hover = actionHitAt(g_ptrX, g_ptrY);
+    if (hover != g_btnHover) { g_btnHover = hover; drawAll(); }
+}
 void onPtrLeave(void*, wl_pointer*, uint32_t, wl_surface*) {
     g_ptrSurface = nullptr;
-    if (g_playerHover != -1) { g_playerHover = -1; drawAll(); }
+    if (g_btnHover != -1) { g_btnHover = -1; drawAll(); }
 }
 void onPtrMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
     g_ptrX = wl_fixed_to_double(x);
     g_ptrY = wl_fixed_to_double(y);
-    const int hover = playerHitAt(g_ptrX, g_ptrY);
-    if (hover != g_playerHover) { g_playerHover = hover; drawAll(); }
+    const int hover = actionHitAt(g_ptrX, g_ptrY);
+    if (hover != g_btnHover) { g_btnHover = hover; drawAll(); }
 }
 void onPtrButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
-    if (state != WL_POINTER_BUTTON_STATE_PRESSED || button != 0x110 || g.unlocking) return;
-    const int id = playerHitAt(g_ptrX, g_ptrY);
-    if (id < 0) return;
-    playerPress(id, g_seekBar.w > 0 ? (g_ptrX - g_seekBar.x) / g_seekBar.w : 0);
-    drawAll();
+    if (state != WL_POINTER_BUTTON_STATE_PRESSED || button != 0x110 || g.unlocking || g.pendingUnlock) return;
+    const int id = actionHitAt(g_ptrX, g_ptrY);
+    if (id == kBtnSleep) runDetachedShell("systemctl suspend || loginctl suspend");
+    else if (id == kBtnPower) runDetachedShell("systemctl poweroff || loginctl poweroff");
 }
 // (libwayland aborts the program when an event arrives that has no function: every one of them needs one, the scroll ones do nothing)
 void onPtrAxis(void*, wl_pointer*, uint32_t, uint32_t, wl_fixed_t) {}
@@ -2000,11 +1692,6 @@ void readAnimConfig() {
     double speed = 100;
     if (jsonValue(cfg, "animSpeed", v) && !v.empty()) speed = std::clamp(std::atof(v.c_str()), 50.0, 200.0);
     g.animSpeed = speed / 100.0;
-    if (jsonValue(cfg, "lockVideo", v) && v == "1") {
-        std::string path = readFile(stateDir() + "/video-wallpaper.txt");
-        while (!path.empty() && (path.back() == '\n' || path.back() == ' ')) path.pop_back();
-        if (!path.empty() && access(path.c_str(), R_OK) == 0) g_videoPath = path;
-    }
     if (jsonValue(cfg, "centeredWallpaperShape", v) && !v.empty()) g.shapeName = v;
     if (jsonValue(cfg, "centeredWallpaper", v) && v == "1") {  // the shape starts as the one the desktop shows, and outside it is the desktop's color
         g.baseRole = "primary_container";
@@ -2043,52 +1730,56 @@ void dumpFrames(const std::string& dir) {
     cairo_surface_destroy(cache);
 }
 
-// Development: paints the lock screen with songs of a file (lines: name TAB title TAB artist; short and very long names are the interesting ones)
-// into PNG files: rei-lock --dump-player DIR, with DIR/songs.tsv
-void dumpPlayer(const std::string& dir) {
+// Renders key lock screen states at 1920x1080 into DIR for visual verification.
+void dumpLock(const std::string& dir) {
     constexpr int W = 1920, H = 1080;
-    std::ifstream in(dir + "/songs.tsv");
-    g_playerOn = true;
-    for (std::string line; std::getline(in, line);) {
-        std::vector<std::string> f;
-        size_t p = 0;
-        for (int i = 0; i < 2; i++) {
-            const size_t t = line.find('\t', p);
-            if (t == std::string::npos) break;
-            f.push_back(line.substr(p, t - p));
-            p = t + 1;
-        }
-        if (f.size() < 2) continue;
-        f.push_back(line.substr(p));
-        {
-            std::lock_guard<std::mutex> lk(g_nowMx);
-            g_now = {};
-            g_now.have = true;
-            g_now.status = "Playing";
-            g_now.instance = "test";
-            g_now.title = f[1];
-            g_now.artist = f[2];
-            g_now.pos = 100;
-            g_now.len = 260;
-            g_now.at = std::chrono::steady_clock::now();
-            // optional 4th and 5th columns: the song before, and how far the slide is (0 .. 1)
-            std::vector<std::string> extra;
-            for (size_t q = f[2].find('\t'); q != std::string::npos; q = f[2].find('\t')) { extra.push_back(f[2].substr(q + 1)); f[2].resize(q); break; }
-            g_now.artist = f[2];
-            if (!extra.empty()) {
-                const size_t t2 = extra[0].find('\t');
-                g_now.prevTitle = extra[0].substr(0, t2);
-                const double progress = t2 == std::string::npos ? 0.4 : std::atof(extra[0].c_str() + t2 + 1);
-                g_now.changeAt = g_now.at - std::chrono::milliseconds(static_cast<int>(progress * kSlideSeconds * 1000));
-            }
-        }
+    mkdir(dir.c_str(), 0755);
+    auto snap = [&](const char* name) {
         cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, W, H);
         cairo_t* cr = mkcr(s);
         paintFrame(cr, W, H);
         cairo_destroy(cr);
-        cairo_surface_write_to_png(s, (dir + "/player-" + f[0] + ".png").c_str());
+        cairo_surface_write_to_png(s, (dir + "/" + name + ".png").c_str());
         cairo_surface_destroy(s);
-    }
+    };
+    g.grid = {};
+    snap("01_idle");
+
+    const auto oldSettled = [&] {
+        for (auto& t : g.grid.settledAt) t -= std::chrono::milliseconds(300);
+    };
+    g.grid.onType();
+    snap("02_char1_active");
+
+    g.grid.onType();
+    oldSettled();
+    snap("03_char2_settled_active");
+
+    g.grid.lastTypeAt -= std::chrono::milliseconds(400);
+    snap("04_char2_settled_dot");
+
+    g.grid.onType();
+    g.grid.onType();
+    g.grid.onType();
+    oldSettled();
+    snap("05_char5_full");
+
+    g.grid.onBackspace();
+    snap("06_backspace_error");
+
+    g.grid.onClear();
+    snap("07_cleared_idle");
+
+    for (int i = 0; i < 5; i++) g.grid.onType();
+    g.grid.onWrong();
+    snap("08_wrong_flash");
+
+    g.grid = {};
+    for (int i = 0; i < 5; i++) g.grid.onType();
+    g.grid.onUnlock();
+    g.grid.unlockAt -= std::chrono::milliseconds(260);
+    snap("09_unlock_cascade");
+    g.grid = {};
 }
 
 void readClockConfig(const std::string& config) {
@@ -2117,6 +1808,8 @@ int main(int argc, char** argv) {
     markBeforeMain();
     if (pipe(g_wake) != 0) return 1;
     loadColors();
+    matsym::assetsDir() = assetsDir();
+    matsym::enabled() = true;
     applyShellFont(fontFamilyFromConfig(configFile()), fontWeightFromConfig(configFile(), "fontWeightText", 450), fontWeightFromConfig(configFile(), "fontWeightTitle", 550));
     const std::string config = readFile(configFile());
     readClockConfig(config);
@@ -2129,7 +1822,6 @@ int main(int argc, char** argv) {
     mark("config, colors, font, language");
     loadProfile();
     mark("profile and avatar");
-    loadWeatherCache();
     readAnimConfig();
     std::string screens;
     jsonValue(config, "lockScreens", screens);
@@ -2138,7 +1830,7 @@ int main(int argc, char** argv) {
         if (!name.empty()) g.lockScreens.push_back(name);
     if (argc >= 2 && std::strcmp(argv[1], "--warm") == 0) { warmBackgrounds(); joinPixWriters(); return 0; }
     if (argc >= 3 && std::strcmp(argv[1], "--dump-frames") == 0) { dumpFrames(argv[2]); joinPixWriters(); return 0; }
-    if (argc >= 3 && std::strcmp(argv[1], "--dump-player") == 0) { dumpPlayer(argv[2]); joinPixWriters(); return 0; }
+    if (argc >= 3 && std::strcmp(argv[1], "--dump-lock") == 0) { dumpLock(argv[2]); joinPixWriters(); return 0; }
 
     g.xkbCtx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     g.display = wl_display_connect(nullptr);
@@ -2157,42 +1849,48 @@ int main(int argc, char** argv) {
     if (g.finished) { std::fprintf(stderr, "rei-lock: another lock screen is already running\n"); return 1; }
     mark("lock asked for, first events handled");
 
-    std::thread(weatherLoop).detach();
     // The startup lock needs the login password to unlock the keyring after autologin.
     if (argc < 2 || std::strcmp(argv[1], "--startup") != 0) startFingerprint();
-    startPlayer();
 
     int lastMinute = -1;
     while (!g.done && !g.finished) {
         wl_display_flush(g.display);
         while (wl_display_prepare_read(g.display) != 0) wl_display_dispatch_pending(g.display);
         std::vector<pollfd> fds = {{wl_display_get_fd(g.display), POLLIN, 0}, {g_wake[0], POLLIN, 0}};
-        for (const auto& [key, f] : g_feeds) if (f.fd >= 0) fds.push_back({f.fd, POLLIN, 0});
-        const bool playerMoving = playerPlaying() || playerSliding();
-        if (poll(fds.data(), fds.size(), g.animPhase != App::AnimIdle ? (g.refreshHz > 30 ? std::max(1, 1000 / g.refreshHz) : 30) : playerMoving ? 66 : 1000) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
+        const auto loopNow = std::chrono::steady_clock::now();
+        const bool gridMoving = g.grid.isAnimating(loopNow);
+        const int frameMs = g.refreshHz > 30 ? std::max(1, 1000 / g.refreshHz) : 16;
+        const int pollMs = (g.animPhase != App::AnimIdle || gridMoving) ? frameMs : 1000;
+        if (poll(fds.data(), fds.size(), pollMs) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
         if (fds[0].revents & POLLIN) wl_display_read_events(g.display);
         else wl_display_cancel_read(g.display);
         wl_display_dispatch_pending(g.display);
 
-        bool redraw = playerMoving && !g.unlocking;  // (the line of the song moves)
-        if (!g_feeds.empty() && readFeeds()) {
-            redraw = true;
-            for (auto& o : g.outputs) {
-                o->cacheDirty = true;
-                o->wallpaperDrawn = false;
-            }
-        }
+        const auto tickNow = std::chrono::steady_clock::now();
+        bool redraw = gridMoving && !g.unlocking;
         if (fds[1].revents & POLLIN) {
             char b[16];
             const ssize_t n = read(g_wake[0], b, sizeof b);
             for (ssize_t i = 0; i < n; i++) {
                 if (b[i] == 'w') redraw = true;
                 if (b[i] == 'a') {
-                    if (g.authResult == 1 || g.authResult == 2) { startUnlock(); break; }
+                    if (g.authResult == 1 || g.authResult == 2) {
+                        if (!g.pendingUnlock && !g.unlocking) {
+                            g.pendingUnlock = true;
+                            g.grid.onUnlock(tickNow);
+                            redraw = true;
+                        }
+                        break;
+                    }
                     g.status = App::Wrong;
+                    g.grid.onWrong(tickNow);
                     redraw = true;
                 }
             }
+        }
+        if (g.pendingUnlock && g.grid.unlockCascadeDone(tickNow)) {
+            g.pendingUnlock = false;
+            startUnlock();
         }
         if (g.done) break;
         animTick(redraw);

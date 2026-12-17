@@ -149,10 +149,17 @@ apps = "rei"
 "SUPER+SHIFT+f" = "togglefullscreen,"
 "SUPER+f" = "togglemaximizescreen,"
 "SUPER+t" = "togglefloating,"
-"SUPER+o" = "toggleoverlay,"
+"SUPER+o" = "toggleworkspaceoverview,"
 
-"ALT+Tab" = "toggleoverview,"
-"SUPER+Tab" = "toggleworkspaceoverview,"
+"ALT+Tab" = "overcircle,next"
+"ALT+SHIFT+Tab" = "overcircle,previous"
+"ALT+CTRL+Tab" = "toggleoverview"
+
+# Window Grouping
+"SUPER+G" = "groupjoin,right"
+"SUPER+ALT+G" = "groupjoin,left"
+"SUPER+SHIFT+G" = "groupleave"
+"SUPER+Tab" = "groupfocus,next"
 
 "SUPER+I" = "minimized"
 "SUPER+SHIFT+I" = "restore_minimized"
