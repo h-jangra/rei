@@ -802,7 +802,7 @@ void runSystemUpdate(const App& app) {
 }
 
 std::string focusedOutputName();  // (bar_popup_placement.inc)
-void openControlCenter(App& app, bool fromAvatar = false, const std::string& connector = {}) {
+void openControlCenter(App& app, bool fromAvatar = false, const std::string& connector = {}, double clickAlong = -1) {
     if (app.cc.open()) return;
     closeSelector(app);
     closeLauncher(app);
@@ -819,13 +819,17 @@ void openControlCenter(App& app, bool fromAvatar = false, const std::string& con
         for (const auto& candidate : app.bars)
             if (candidate->connector == connector) { clicked = candidate.get(); break; }
     const std::string preference = fromAvatar ? "widget" : app.cfg.controlCenterShortcutPosition;
-    const auto placement = barPopupAnchor(app, clicked, preference, [&](const Bar& bar, bool vertical) {
+    auto placement = barPopupAnchor(app, clicked, preference, [&](const Bar& bar, bool vertical) {
         if (vertical) {
             for (const auto& item : sideItems(bar))
                 if (item.id == HitAvatar) return item.r.y + item.r.h / 2;
         } else if (hasSlot(bar, "avatar")) return slotX(bar, "avatar") + kBarAvatar / 2.0;
         return -1.0;
     });
+    if (clickAlong >= 0) {  // a click on the bar: open where it was, not at the configured spot
+        placement.position = clickAlong + app.cfg.frame + placement.gap;
+        placement.followsWidget = true;
+    }
     const std::string output = !connector.empty() ? connector : placement.bar ? placement.bar->connector : focusedOutputName();
     if (app.cfg.perMonitorWallpapers && wallpaperTargetAvailable(app, output)) C.wallpaperOutput = output;
     wl_output* selectedOutput = placement.bar ? placement.bar->output : nullptr;
@@ -874,9 +878,9 @@ void retractControlCenter(App& app) {
     drawControlCenter(app);
 }
 
-void toggleControlCenter(App& app, bool fromAvatar = false, const std::string& connector = {}) {
+void toggleControlCenter(App& app, bool fromAvatar = false, const std::string& connector = {}, double clickAlong = -1) {
     ControlCenter& C = app.cc;
-    if (!C.open()) { openControlCenter(app, fromAvatar, connector); return; }
+    if (!C.open()) { openControlCenter(app, fromAvatar, connector, clickAlong); return; }
     if (popIsOut(C.anim)) {
         popReverse(C.anim, std::chrono::steady_clock::now());
         drawControlCenter(app);

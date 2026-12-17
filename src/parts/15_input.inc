@@ -505,19 +505,20 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
         const Hit rh = app->hoverBar ? hitTest(*app->hoverBar, app->pointerX, app->pointerY) : HitNone;
         if (rh >= kHitTray && rh < kHitTray + 100) trayClick(*app, rh - kHitTray, true);
         else if (rh >= kHitDiv && rh < kHitDiv + 32) toggleDividerPicker(*app, app->hoverBar, rh - kHitDiv);
-        else if (const char* mod = hitModule(rh)) toggleStylePicker(*app, app->hoverBar, mod);
+        else if (rh == HitNone && app->hoverBar)  // the empty part of the bar: the control center opens where it was clicked
+            toggleControlCenter(*app, false, app->hoverBar->connector, sideBar(*app) ? app->pointerY : app->pointerX);
+        else if (rh == HitNotif) setDoNotDisturb(*app, !app->cfg.doNotDisturb);  // the alternate action of each widget
+        else if (rh == kHitQuick) pickAccent();
+        else if (rh == HitUpdates) startUpdatesNow(*app);
+        else if (rh == HitVolume) runDetached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"});
+        else if (rh == HitBluetooth) btTogglePower(*app);
+        else if (rh == HitLayout && app->hoverBar) toggleLayoutPicker(*app, app->hoverBar);
+        else if (rh == HitMedia && musicProgress(*app)) mediaSend(*app, {"play-pause"});
         return;
     }
     if (button == 0x112) {
         const Hit mh = app->hoverBar ? hitTest(*app->hoverBar, app->pointerX, app->pointerY) : HitNone;
-        if (mh == HitNotif) setDoNotDisturb(*app, !app->cfg.doNotDisturb);
-        else if (mh == kHitQuick) pickAccent();
-        else if (mh == HitUpdates) startUpdatesNow(*app);
-        else if (mh == HitVolume) runDetached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"});
-        else if (mh == HitBluetooth) btTogglePower(*app);
-        else if (mh == HitLayout && app->hoverBar) toggleLayoutPicker(*app, app->hoverBar);
-        else if (mh == HitMedia && musicProgress(*app)) mediaSend(*app, {"play-pause"});
-        else if (mh >= kHitTray && mh < kHitTray + 100 && mh - kHitTray < static_cast<int>(app->tray.size())) trayTogglePin(*app, app->tray[mh - kHitTray].id);
+        if (const char* mod = hitModule(mh)) toggleStylePicker(*app, app->hoverBar, mod);
         return;
     }
     if (button != kBtnLeft) return;
