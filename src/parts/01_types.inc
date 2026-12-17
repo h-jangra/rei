@@ -160,7 +160,7 @@ int g_iconScale = 100;  // % of the size every icon is asked for (Settings > App
 const std::vector<std::string> kSchemes = {"scheme-tonal-spot", "scheme-neutral", "scheme-content", "scheme-expressive", "scheme-fidelity",
                                            "scheme-fruit-salad", "scheme-monochrome", "scheme-rainbow", "scheme-vibrant", "scheme-smart"};
 const std::vector<std::string> kCornerActions = {"none", "controlcenter", "media", "wallpapers", "launcher", "overview", "notifications", "power", "lock", "settings", "tasks"};
-const std::vector<std::string> kModules = {"workspaces", "media", "quickactions", "network", "volume", "clock", "notifications", "settings", "avatar", "battery", "systray", "resources", "launcher", "power", "tools", "weather", "aiusage", "keyboard", "activewindow", "divider", "visualizer", "updates", "bluetooth", "docktopanel", "drives", "privacy"};
+const std::vector<std::string> kModules = {"workspaces", "media", "quickactions", "network", "volume", "clock", "notifications", "settings", "avatar", "battery", "systray", "resources", "launcher", "power", "tools", "weather", "aiusage", "keyboard", "activewindow", "divider", "visualizer", "updates", "bluetooth", "docktopanel", "drives", "privacy", "layout"};
 
 inline bool validNotifPosition(const std::string& p) {
     for (const char* n : {"top_left", "top_center", "top_right", "bottom_left", "bottom_center", "bottom_right", "widget"})
@@ -200,6 +200,7 @@ inline const std::vector<WidgetStyleSet>& widgetStyleSets() {
         {"bluetooth", "Bluetooth", "", withBtn(withFrames({}))},
         {"drives", "Removable drives", "", withBtn(withFrames({}))},
         {"privacy", "Privacy indicators", "", withBtn(withFrames({}))},
+        {"layout", "Layout", "", withBtn(withFrames({}))},
         {"avatar", "Avatar", "", {{"plain", "Plain"}, {"ring", "Ring"}, {"squircle", "Squircle"}}},
         {"quickactions", "Quick actions", "", withBtn(roundFrames)},
         {"media", "Media", "", withFrames({{"compact", "Compact"}, {"cover", "Cover"}, {"progress", "Progress"}})},
@@ -233,7 +234,7 @@ inline const std::vector<std::pair<std::string, std::vector<std::string>>>& side
         {"power", {"plain", "pill", "outline", "badge", "square", "m3soft", "m3filled", "m3"}}, {"tools", {"plain", "pill", "outline", "badge", "square", "m3soft", "m3filled", "m3"}},
         {"updates", btnFrames},
         {"bluetooth", btnFrames},
-        {"drives", btnFrames}, {"privacy", btnFrames},
+        {"drives", btnFrames}, {"privacy", btnFrames}, {"layout", btnFrames},
         {"quickactions", {"plain", "pill", "outline", "badge", "square", "m3soft", "m3filled", "m3"}},
     };
     return ids;
@@ -289,6 +290,7 @@ inline bool validWallpaperTransition(const std::string& v) {
 
 struct Config {
     int workspaces = 8;
+    int hideEmptyWorkspaces = 0;
     int frame = 4;
     int networkSpeed = 0;
     int networkAlways = 0;
@@ -1460,6 +1462,7 @@ struct ClockPanel {
     double uptimeS = 0, swapUsedGb = 0, swapTotalGb = 0, ramFreeGb = 0, netPeak = 1e6;
     struct Volume { std::string name; double usedGb = 0, totalGb = 0; };
     std::vector<Volume> volumes;  // the mounted disks (the Disk tab of the resources popup lists them when there are several)
+    std::vector<std::pair<std::string, std::string>> layouts;  // MangoWC's layouts ({symbol, name}) for the Layout picker
     int procs = 0;
     double batWatts = -1, batHours = -1, batHealth = -1;
     int batCycles = -1, lastBatPct = -1;
@@ -1769,6 +1772,7 @@ struct App {
     // The workspace each screen (connector) has in use. The focused one is in `workspace`; this keeps the others right when the
     // bar of a screen that is not in focus draws its workspaces.
     wsmon::MonitorWorkspaces monitorWorkspaces;
+    std::map<std::string, std::string> monitorLayout;  // connector -> layout symbol
     std::set<std::string> occupiedSpecial;
     size_t closedSpecial = 0;
     std::map<int, std::string> wsMainClass;
@@ -2151,7 +2155,7 @@ inline std::string dividerLooksWith(const std::string& looks, int n, const Divid
     return out;
 }
 
-constexpr Hit HitNone = 0, HitClock = 1, HitVolume = 2, HitPrev = 3, HitPlay = 4, HitNext = 5, HitNetwork = 6, HitNotif = 7, HitMedia = 8, HitSettings = 9, HitAvatar = 10, HitTray = 11, HitLauncher = 12, HitPower = 13, HitWeather = 14, HitDivider = 16, HitKeyboard = 17, HitActiveWindow = 18, HitTools = 15, HitUpdates = 19, HitBluetooth = 24, HitDrives = 26, HitPrivacy = 27, HitIsland = 25, HitSpecialWs = 28, HitSpecialWsCompact = 29, HitSpecialWsClosed = 30, kHitAi = 50, kHitViz = 60, kHitStatus = 20, kHitRes = 40, kHitWs = 100, kHitQuick = 300, kHitTray = 600, kHitDtp = 800, kHitDiv = 1200;
+constexpr Hit HitNone = 0, HitClock = 1, HitVolume = 2, HitPrev = 3, HitPlay = 4, HitNext = 5, HitNetwork = 6, HitNotif = 7, HitMedia = 8, HitSettings = 9, HitAvatar = 10, HitTray = 11, HitLauncher = 12, HitPower = 13, HitWeather = 14, HitDivider = 16, HitKeyboard = 17, HitActiveWindow = 18, HitTools = 15, HitUpdates = 19, HitBluetooth = 24, HitDrives = 26, HitPrivacy = 27, HitIsland = 25, HitSpecialWs = 28, HitSpecialWsCompact = 29, HitSpecialWsClosed = 30, HitLayout = 31, kHitAi = 50, kHitViz = 60, kHitStatus = 20, kHitRes = 40, kHitWs = 100, kHitQuick = 300, kHitTray = 600, kHitDtp = 800, kHitDiv = 1200;
 
 std::string widgetStyle(const App& app, const std::string& mod);
 double roundBtnW(const App& app, const char* mod) { return kQuickBox + (!sideBar(app) && widgetStyle(app, mod) == "m3" ? kM3Box - kQuickBox : 0); }
@@ -2382,8 +2386,49 @@ int wsActiveId(const Bar& bar) {
     return it != app.monitorWorkspaces.active.end() && it->second > 0 ? it->second : app.workspace;
 }
 int wsBaseOf(const Bar& bar) { return wsmon::groupBase(wsActiveId(bar), wsShown(*bar.app)); }
-int wsIdOf(const Bar& bar, int slot) { return wsBaseOf(bar) + slot - 1; }
-int wsSlotOf(const Bar& bar, int id) { return id - wsBaseOf(bar) + 1; }
+std::vector<int> wsIds(const Bar& bar) {
+    const App& app = *bar.app;
+    const int shown = wsShown(app), base = wsBaseOf(bar), active = wsActiveId(bar);
+    std::vector<int> ids; ids.reserve(shown);
+    for (int i = 1; i <= shown; i++) {
+        const int id = base + i - 1;
+        if (!app.cfg.hideEmptyWorkspaces || app.occupied.count(id) || id == active) ids.push_back(id);
+    }
+    if (ids.empty()) ids.push_back(active > 0 ? active : base);
+    return ids;
+}
+int wsVisibleCount(const Bar& bar) { return static_cast<int>(wsIds(bar).size()); }
+inline std::string barLayoutSymbol(const Bar& bar) {
+    auto it = bar.app->monitorLayout.find(bar.connector);
+    return (it != bar.app->monitorLayout.end()) ? it->second : std::string{};
+}
+// MangoWC's layout symbol -> the icon of the Layout widget (an asset of ours, never a new icon set). Unknown symbols get a fallback.
+inline const char* layoutSymbolIcon(const std::string& sym) {
+    if (sym == "T") return "sidebar-minimalistic";
+    if (sym == "S") return "posts-carousel-horizontal";
+    if (sym == "G") return "widget";
+    if (sym == "M") return "maximize-square";
+    if (sym == "K") return "list";
+    if (sym == "CT") return "align-horizontal-center";
+    if (sym == "RT") return "siderbar";
+    if (sym == "VS") return "posts-carousel-vertical";
+    if (sym == "VT") return "widget-4";
+    if (sym == "VG") return "widget-2";
+    if (sym == "VK") return "hamburger-menu";
+    if (sym == "DW") return "branching-paths-down";
+    if (sym == "F") return "three-squares";
+    if (sym == "VF") return "sort-vertical";
+    return "layers";
+}
+int wsIdOf(const Bar& bar, int slot) {
+    const auto ids = wsIds(bar);
+    return (slot >= 1 && slot <= static_cast<int>(ids.size())) ? ids[slot - 1] : wsBaseOf(bar) + slot - 1;
+}
+int wsSlotOf(const Bar& bar, int id) {
+    const auto ids = wsIds(bar);
+    for (size_t i = 0; i < ids.size(); i++) if (ids[i] == id) return static_cast<int>(i) + 1;
+    return id - wsBaseOf(bar) + 1;
+}
 bool wsIsActive(const Bar& bar, int slot) { return wsIdOf(bar, slot) == wsActiveId(bar); }
 double wsWidth(const App& app, int slot, bool active) {
     if (m3Ws(app)) return kM3Cell;
@@ -2405,8 +2450,9 @@ double wsInset(const App& app) {
     return 0;
 }
 double wsTotalW(const App& app, const Bar& bar) {
+    const int n = wsVisibleCount(bar);
     double w = 0;
-    for (int i = 1; i <= wsShown(app); i++) w += wsWidth(app, i, wsIsActive(bar, i)) + (i > 1 ? wsGap(app) : 0);
+    for (int i = 1; i <= n; i++) w += wsWidth(app, i, wsIsActive(bar, i)) + (i > 1 ? wsGap(app) : 0);
     return w + 2 * wsInset(app);
 }
 constexpr double kSpecialWsGap = 5, kSpecialWsHeight = 26, kSpecialWsPadding = 8, kSpecialWsMaxLabel = 102;

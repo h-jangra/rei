@@ -19,20 +19,29 @@ void discButton(cairo_t* cr, const Rect& r, int id, const char* ic, bool active 
 
 // ---- the view --------------------------------------------------------------------------------------------------------------------------
 im::Pt imageSize() { return g.image ? im::Pt{double(cairo_image_surface_get_width(g.image)), double(cairo_image_surface_get_height(g.image))} : im::Pt{1, 1}; }
-im::Pt shownSize() { const im::Pt s = imageSize(); return im::displaySize(s.x, s.y, g.edits.rot); }
+im::Pt shownSize() { const im::Pt s = imageSize(); return im::croppedSize(s.x, s.y, g.edits.crop, g.edits.rot); }
 double fitZoom() {
     const im::Pt d = shownSize();
     return std::max(0.01, std::min(1.0, std::min(g.canvas.w / d.x, g.canvas.h / d.y)));
 }
+// Point of the cropped, turned picture -> point of the window.
+im::Aff viewTransform() {
+    const im::Pt d = shownSize();
+    return {g.zoom, 0, 0, g.zoom, g.canvas.x + g.canvas.w / 2 - g.zoom * d.x / 2 + g.panX, g.canvas.y + g.canvas.h / 2 - g.zoom * d.y / 2 + g.panY};
+}
 // Picture point -> point of the window.
 im::Aff viewMatrix() {
-    const im::Pt s = imageSize(), d = shownSize();
-    const im::Aff o = im::orientation(s.x, s.y, g.edits.rot, g.edits.flip);
-    return o.then({g.zoom, 0, 0, g.zoom, g.canvas.x + g.canvas.w / 2 - g.zoom * d.x / 2 + g.panX, g.canvas.y + g.canvas.h / 2 - g.zoom * d.y / 2 + g.panY});
+    const im::Pt s = imageSize();
+    return im::pictureMatrix(s.x, s.y, g.edits.crop, g.edits.rot, g.edits.flip).then(viewTransform());
 }
 im::Pt toImage(double x, double y) {
     im::Aff inv;
     if (!viewMatrix().invert(inv)) return {0, 0};
+    return inv.apply({x, y});
+}
+im::Pt toDisplay(double x, double y) {
+    im::Aff inv;
+    if (!viewTransform().invert(inv)) return {0, 0};
     return inv.apply({x, y});
 }
 // Keeps some of the picture inside the window when it is dragged far away.
@@ -95,10 +104,14 @@ void drawCanvas(cairo_t* cr, const Rect& r) {
     else { cairo_rectangle(cr, r.x, r.y, r.w, r.h); cairo_clip(cr); }
     const im::Aff v = viewMatrix();
     const cairo_matrix_t mtx = {v.a, v.b, v.c, v.d, v.e, v.f};
-    cairo_set_matrix(cr, &mtx);
     const im::Pt s = imageSize();
+    const im::Box kept = g.edits.bounds(s.x, s.y);
+    cairo_save(cr);
+    cairo_set_matrix(cr, &mtx);
+    cairo_rectangle(cr, kept.x, kept.y, kept.w, kept.h);
+    cairo_clip(cr);
     src(cr, color("surface_container_highest"));  // (what shows through a transparent picture)
-    cairo_rectangle(cr, 0, 0, s.x, s.y);
+    cairo_rectangle(cr, kept.x, kept.y, kept.w, kept.h);
     cairo_fill(cr);
     cairo_set_source_surface(cr, g.image, 0, 0);
     cairo_pattern_set_filter(cairo_get_source(cr), g.zoom >= 2 ? CAIRO_FILTER_NEAREST : CAIRO_FILTER_GOOD);
@@ -112,6 +125,33 @@ void drawCanvas(cairo_t* cr, const Rect& r) {
         cairo_set_source_rgb(cr, m.rgb[0], m.rgb[1], m.rgb[2]);
         cairo_rectangle(cr, cx, cy, std::max(1.5 / g.zoom, 1.0), ch);
         cairo_fill(cr);
+    }
+    cairo_restore(cr);
+    if (g.cropping) {  // the dimmed part outside the chosen rectangle, and its border
+        const im::Pt d = shownSize();
+        const im::Aff vt = viewTransform();
+        const cairo_matrix_t cm = {vt.a, vt.b, vt.c, vt.d, vt.e, vt.f};
+        cairo_save(cr);
+        cairo_set_matrix(cr, &cm);
+        if (g.cropHasSel || g.cropDragging) {
+            const im::Box sel = g.cropSel;
+            cairo_save(cr);
+            cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
+            cairo_rectangle(cr, 0, 0, d.x, d.y);
+            cairo_rectangle(cr, sel.x, sel.y, sel.w, sel.h);
+            cairo_set_source_rgba(cr, 0, 0, 0, 0.52);
+            cairo_fill(cr);
+            cairo_restore(cr);
+            cairo_set_line_width(cr, 4.0 / g.zoom);
+            cairo_rectangle(cr, sel.x, sel.y, sel.w, sel.h);
+            cairo_set_source_rgba(cr, 0, 0, 0, 0.55);
+            cairo_stroke(cr);
+            cairo_set_line_width(cr, 2.0 / g.zoom);
+            cairo_rectangle(cr, sel.x, sel.y, sel.w, sel.h);
+            cairo_set_source_rgb(cr, 1, 1, 1);
+            cairo_stroke(cr);
+        }
+        cairo_restore(cr);
     }
     cairo_restore(cr);
 
@@ -145,6 +185,16 @@ void drawCanvas(cairo_t* cr, const Rect& r) {
             cairo_fill(cr);
             icon(cr, g.animPlaying ? "pause" : "play", b.x + 6, b.y + 6, 20, color("on_surface"));
         }
+    }
+    if (g.cropping) {  // cancel and apply, top right
+        const double bs = 36, gap = 6, pad = 6, w = 2 * bs + gap + 2 * pad, h = bs + 2 * pad;
+        const Rect bar{r.x + r.w - 16 - w, r.y + 16, w, h};
+        src(cr, color("surface_container_high"), 0.97);
+        rrect(cr, bar.x, bar.y, bar.w, bar.h, h / 2);
+        cairo_fill(cr);
+        hot(bar, Scrim, 2);
+        discButton(cr, {bar.x + pad, bar.y + pad, bs, bs}, BtnCropCancel, "close-circle");
+        discButton(cr, {bar.x + pad + bs + gap, bar.y + pad, bs, bs}, BtnCropApply, "check-circle", false, false, 0, g.cropHasSel);
     }
 }
 
@@ -205,7 +255,7 @@ void drawToolGlyph(cairo_t* cr, im::Tool t, double cx, double cy, const Color& f
 
 constexpr double kToolBtn = 40, kToolGap = 4, kSep = 16, kSwatch = 28;
 constexpr im::Tool kTools[] = {im::Tool::Pen, im::Tool::Marker, im::Tool::Arrow, im::Tool::Rect, im::Tool::Ellipse, im::Tool::Text, im::Tool::Pixelate};
-constexpr double kToolsRowW = 10 * kToolBtn + 9 * kToolGap + kSep;
+constexpr double kToolsRowW = 11 * kToolBtn + 10 * kToolGap + kSep;
 constexpr double kOptionsRowW = kColors * kSwatch + (kColors - 1) * 6 + kSep + 3 * kToolBtn + 2 * kToolGap;
 
 void sepLine(cairo_t* cr, double x, double cy) {
@@ -222,14 +272,15 @@ void roundBtn(cairo_t* cr, const Rect& b, int id, int arg, bool active, bool ena
 
 void drawToolsRow(cairo_t* cr, double x, double y) {
     const double cy = y + kToolBtn / 2;
-    auto step = [&](int id, const char* ic, bool enabled) {
+    auto step = [&](int id, const char* ic, bool enabled, bool active = false) {
         const Rect b{x, y, kToolBtn, kToolBtn};
-        roundBtn(cr, b, id, 0, false, enabled, [&](const Color& fg) { icon(cr, ic, b.x + 9, b.y + 9, 22, fg); });
+        roundBtn(cr, b, id, 0, active, enabled, [&](const Color& fg) { icon(cr, ic, b.x + 9, b.y + 9, 22, fg); });
         x += kToolBtn + kToolGap;
     };
     step(BtnUndo, "undo-left", !g.edits.marks.empty());
     step(BtnRedo, "undo-right", !g.edits.undone.empty());
     step(BtnFlip, "flip-horizontal", true);
+    step(BtnCrop, "crop", true, g.cropping);
     x += kSep - kToolGap;
     sepLine(cr, x - kSep + kToolGap, cy);
     for (const im::Tool t : kTools) {
@@ -328,8 +379,9 @@ void drawHeader(cairo_t* cr, int W) {
     const double room = rx - x;
     if (room > 60 && g.image) {
         const im::Pt s = imageSize();
+        const im::Box kept = g.edits.bounds(s.x, s.y);
         gchar* size = g_format_size(g.bytes);
-        std::string meta = std::to_string(static_cast<int>(s.x)) + " × " + std::to_string(static_cast<int>(s.y)) + "  ·  " + size;
+        std::string meta = std::to_string(static_cast<int>(kept.w)) + " × " + std::to_string(static_cast<int>(kept.h)) + "  ·  " + size;
         if (g.siblings.size() > 1 && g.index >= 0) meta += "  ·  " + std::to_string(g.index + 1) + " / " + std::to_string(g.siblings.size());
         g_free(size);
         const std::string name = shortName() + (g.edits.dirty() ? "  •" : "");

@@ -77,15 +77,75 @@ static std::string kbTrim(const std::string& s) {
     return s.substr(a, b - a);
 }
 
-static std::string kbUnquote(const std::string& s) {
-    std::string t = kbTrim(s);
-    if (t.size() >= 2 && ((t.front() == '"' && t.back() == '"') || (t.front() == '\'' && t.back() == '\''))) t = t.substr(1, t.size() - 2);
+static std::string kbTomlUnescape(const std::string& s) {
+    std::string out;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] != '\\' || i + 1 >= s.size()) { out += s[i]; continue; }
+        const char c = s[++i];
+        switch (c) {
+            case 'b': out += '\b'; break;
+            case 't': out += '\t'; break;
+            case 'n': out += '\n'; break;
+            case 'f': out += '\f'; break;
+            case 'r': out += '\r'; break;
+            case '"': out += '"'; break;
+            case '\\': out += '\\'; break;
+            case 'u': case 'U': {
+                const size_t n = c == 'u' ? 4 : 8;
+                uint32_t cp = 0;
+                bool ok = i + n < s.size();
+                for (size_t k = 0; ok && k < n; k++) {
+                    const char h = s[i + 1 + k];
+                    const int d = h >= '0' && h <= '9' ? h - '0' : h >= 'a' && h <= 'f' ? h - 'a' + 10 : h >= 'A' && h <= 'F' ? h - 'A' + 10 : -1;
+                    if (d < 0) ok = false;
+                    else cp = (cp << 4) | static_cast<uint32_t>(d);
+                }
+                if (ok && cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF)) {
+                    i += n;
+                    if (cp < 0x80) out += static_cast<char>(cp);
+                    else if (cp < 0x800) {
+                        out += static_cast<char>(0xC0 | (cp >> 6));
+                        out += static_cast<char>(0x80 | (cp & 0x3F));
+                    } else if (cp < 0x10000) {
+                        out += static_cast<char>(0xE0 | (cp >> 12));
+                        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+                        out += static_cast<char>(0x80 | (cp & 0x3F));
+                    } else {
+                        out += static_cast<char>(0xF0 | (cp >> 18));
+                        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+                        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+                        out += static_cast<char>(0x80 | (cp & 0x3F));
+                    }
+                    break;
+                }
+                out += '\\'; out += c;
+                break;
+            }
+            default: out += '\\'; out += c; break;
+        }
+    }
+    return out;
+}
+
+static std::string kbTomlString(const std::string& s) {  // the text of a TOML string value (quotes stripped, escapes decoded)
+    const std::string t = kbTrim(s);
+    if (t.size() >= 2 && t.front() == '\'' && t.back() == '\'') return t.substr(1, t.size() - 2);
+    if (t.size() >= 2 && t.front() == '"' && t.back() == '"') return kbTomlUnescape(t.substr(1, t.size() - 2));
     return t;
 }
 
 static std::string kbQuote(const std::string& s) {
     std::string o = "\"";
-    for (char c : s) { if (c == '\\' || c == '"') o += '\\'; o += c; }
+    for (char c : s) {
+        if (c == '\\') o += "\\\\";
+        else if (c == '"') o += "\\\"";
+        else if (c == '\n') o += "\\n";
+        else if (c == '\t') o += "\\t";
+        else if (c == '\r') o += "\\r";
+        else if (c == '\b') o += "\\b";
+        else if (c == '\f') o += "\\f";
+        else o += c;
+    }
     o += '"';
     return o;
 }
@@ -185,22 +245,31 @@ static std::string kbBindHeader(const std::string& mode, const std::string& flag
 static std::vector<std::string> kbSplitTomlArray(const std::string& v) {
     std::vector<std::string> out;
     std::string t = kbTrim(v);
-    if (t.size() < 2 || t.front() != '[' || t.back() != ']') { out.push_back(kbUnquote(t)); return out; }
+    if (t.size() < 2 || t.front() != '[' || t.back() != ']') { out.push_back(kbTomlString(t)); return out; }
     std::string inner = t.substr(1, t.size() - 2);
     size_t i = 0;
     while (i < inner.size()) {
         while (i < inner.size() && (inner[i] == ' ' || inner[i] == '\t' || inner[i] == ',' || inner[i] == '\n' || inner[i] == '\r')) i++;
         if (i >= inner.size()) break;
         if (inner[i] == '"' || inner[i] == '\'') {
-            char q = inner[i++]; std::string item; bool esc = false;
-            while (i < inner.size()) {
-                char c = inner[i++];
-                if (esc) { item += c; esc = false; continue; }
-                if (c == '\\') { esc = true; continue; }
-                if (c == q) break;
-                item += c;
+            const char q = inner[i++];
+            std::string raw;
+            if (q == '\'') {
+                while (i < inner.size() && inner[i] != q) raw += inner[i++];
+                if (i < inner.size()) i++;
+                out.push_back(raw);
+            } else {
+                bool esc = false;
+                while (i < inner.size()) {
+                    const char c = inner[i++];
+                    if (esc) { raw += '\\'; raw += c; esc = false; continue; }
+                    if (c == '\\') { esc = true; continue; }
+                    if (c == q) break;
+                    raw += c;
+                }
+                if (esc) raw += '\\';
+                out.push_back(kbTomlUnescape(raw));
             }
-            out.push_back(item);
         } else {
             size_t j = i; while (j < inner.size() && inner[j] != ',') j++; out.push_back(kbTrim(inner.substr(i, j - i))); i = j;
         }

@@ -57,7 +57,7 @@ constexpr double kPad = 16, kRadius = 28, kHead = 44;
 constexpr double kMaxPixels = 100e6;  // a picture bigger than this is not opened (4 bytes per pixel in memory)
 
 enum Id { None, BtnOpen, BtnPrev, BtnNext, BtnEdit, BtnRotate, BtnCopy, BtnTrash, BtnSave, BtnClose, Canvas, NavLeft, NavRight, ZoomChip, ToolBtn, ColorBtn, WidthBtn, BtnUndo, BtnRedo,
-          BtnFlip, AnimBtn, DlgSave, DlgDiscard, DlgCancel, Scrim };
+          BtnFlip, BtnCrop, BtnCropApply, BtnCropCancel, AnimBtn, DlgSave, DlgDiscard, DlgCancel, Scrim };
 struct Hit { Rect r; int id, arg; };
 enum class After { Nothing, Quit, Load };
 
@@ -158,6 +158,10 @@ struct App {
     im::Mark current;
     bool caretOn = true;
     Clock::time_point caretReset = Clock::now();
+    // Choosing the part to keep: the selection is in the coordinates of the shown (turned) picture.
+    bool cropping = false, cropDragging = false, cropHasSel = false, cropPrevHas = false;
+    im::Box cropSel, cropPrevSel;
+    im::Pt cropStart;
 
     // Asking before losing the edits.
     bool dialog = false;

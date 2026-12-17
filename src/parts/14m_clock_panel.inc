@@ -1350,9 +1350,13 @@ constexpr double kStyleHeadH = 64, kStyleChipH = 48, kStyleChipGap = 8;
 constexpr double kDivSliderH = 58;
 bool clkIsDividerPick(const ClockPanel& P) { return P.styleMod.rfind("divider#", 0) == 0; }
 int clkDividerOf(const ClockPanel& P) { return std::atoi(P.styleMod.c_str() + 8); }
+// The Layout widget's picker: the same popup as the style picker (kind 6), with MangoWC's layouts as its choices. The bar's
+// connector rides in styleMod ("layout#<connector>") so the popup marks the layout of the screen it was opened on.
+bool clkIsLayoutPick(const ClockPanel& P) { return P.styleMod.rfind("layout#", 0) == 0; }
+std::string clkLayoutConnector(const ClockPanel& P) { return P.styleMod.substr(std::strlen("layout#")); }
 double clkStyleH(const App& app, const ClockPanel& P) {
     if (clkIsDividerPick(P)) return kClkPad + kStyleHeadH + kClkGap + 3 * (kStyleChipH + kStyleChipGap) + kDivSliderH + kClkPad - kStyleChipGap;
-    const int n = static_cast<int>(styleChoices(app, P.styleMod).size()), rows = (n + 1) / 2;
+    const int n = clkIsLayoutPick(P) ? static_cast<int>(P.layouts.size()) : static_cast<int>(styleChoices(app, P.styleMod).size()), rows = (n + 1) / 2;
     return kClkPad + kStyleHeadH + kClkGap + rows * (kStyleChipH + kStyleChipGap) - kStyleChipGap + kClkPad;
 }
 
@@ -1510,8 +1514,42 @@ void clkDividerPaint(ClkCtx& X) {
     cairo_fill(cr);
 }
 
+void clkLayoutPaint(ClkCtx& X) {
+    cairo_t* cr = X.cr;
+    const App& app = X.app;
+    const double w = kClkW - 2 * kClkPad;
+    roundedRect(cr, kClkPad, kClkPad, w, kStyleHeadH, 24);
+    setSource(cr, app.color("primary_container"));
+    cairo_fill(cr);
+    const Color ink = app.color("on_primary_container");
+    constexpr double kBadge = 46;
+    const double bx = kClkPad + 10, by = kClkPad + (kStyleHeadH - kBadge) / 2;
+    shapePath(cr, kM3IconShape, bx, by, kBadge);
+    setSource(cr, app.color("primary"));
+    cairo_fill(cr);
+    drawIcon(cr, "layers", bx + (kBadge - 24) / 2, by + (kBadge - 24) / 2, 24, app.color("on_primary"), true);
+    X.text("Layout", 17, true, kClkPad + 68, kClkPad + 22, ink);
+    X.text("Pick a tiling layout", 12, false, kClkPad + 68, kClkPad + 44, ink, 0.78);
+    const auto cur = app.monitorLayout.find(clkLayoutConnector(X.P));
+    const std::string current = cur == app.monitorLayout.end() ? "" : cur->second;
+    const double colW = (w - kStyleChipGap) / 2, top = kClkPad + kStyleHeadH + kClkGap;
+    for (size_t i = 0; i < X.P.layouts.size(); i++) {
+        const double cx = kClkPad + (i % 2) * (colW + kStyleChipGap), cy = top + (i / 2) * (kStyleChipH + kStyleChipGap);
+        const int id = ClkStyle + static_cast<int>(i);
+        const bool on = X.P.layouts[i].first == current, hot = X.hot(id);
+        X.hit(id, cx, cy, colW, kStyleChipH);
+        roundedRect(cr, cx, cy, colW, kStyleChipH, kStyleChipH / 2);
+        setSource(cr, app.color(on ? "primary" : hot ? "surface_container_highest" : "surface_container_high"));
+        cairo_fill(cr);
+        const Color tc = app.color(on ? "on_primary" : "on_surface");
+        drawIcon(cr, layoutSymbolIcon(X.P.layouts[i].first), cx + 14, cy + (kStyleChipH - 20) / 2, 20, tc, on);
+        X.text(X.P.layouts[i].second, 12, on, cx + 42, cy + kStyleChipH / 2, tc);
+    }
+}
+
 void clkStylePaint(ClkCtx& X) {
     if (clkIsDividerPick(X.P)) { clkDividerPaint(X); return; }
+    if (clkIsLayoutPick(X.P)) { clkLayoutPaint(X); return; }
     cairo_t* cr = X.cr;
     const App& app = X.app;
     const WidgetStyleSet* set = widgetStyleSet(X.P.styleMod);
@@ -1768,6 +1806,10 @@ void openClockPanel(App& app, Bar* bar, int kind = 0, int provider = 0, const st
     P = ClockPanel{};
     P.kind = kind;
     P.styleMod = styleMod;
+    if (clkIsLayoutPick(P)) {
+        P.layouts = wmLayouts();
+        if (P.layouts.empty()) return;  // no layouts to pick: leave the popup closed
+    }
     P.tab = kind == 2 ? provider : kind == 3 ? clkResTab(provider) : 0;
     P.cardH = clkWantedH(app, P);
     P.ta.snap(P.tab);
@@ -1837,6 +1879,17 @@ void toggleStylePicker(App& app, Bar* bar, const std::string& mod) {
     ClockPanel& P = app.clockP;
     if (!widgetStyleSet(mod)) return;
     if (groupActive(app.cfg) && !groupSeparated(app.cfg) && !groupFreeWidget(app.cfg, mod) && mod != "workspaces" && mod != "resources" && mod != "visualizer" && mod != "notifications" && mod != "media") return;  // (in the group styles the cell gives the look; workspaces keep Dots / M3, resources all of theirs)
+    if (P.open() && (P.kind != 6 || P.styleMod != mod)) closeClockPanel(app);
+    if (!P.open()) { openClockPanel(app, bar, 6, 0, mod); return; }
+    if (P.phase >= 2) { P.phase = 1; P.from = P.reveal; P.animStart = std::chrono::steady_clock::now(); }
+    else retractClockPanel(app);
+}
+
+// Middle click on the Layout widget: the style picker popup, filled with MangoWC's layouts instead of looks.
+void toggleLayoutPicker(App& app, Bar* bar) {
+    if (wmKind() != Wm::Mango) return;
+    ClockPanel& P = app.clockP;
+    const std::string mod = "layout#" + (bar ? bar->connector : std::string());
     if (P.open() && (P.kind != 6 || P.styleMod != mod)) closeClockPanel(app);
     if (!P.open()) { openClockPanel(app, bar, 6, 0, mod); return; }
     if (P.phase >= 2) { P.phase = 1; P.from = P.reveal; P.animStart = std::chrono::steady_clock::now(); }
@@ -1994,9 +2047,17 @@ void clockPanelClick(App& app) {
         if (setConfig(app, "dividerLook", value).empty()) { applyConfig(app); drawAll(app); }
     }
     else if (id >= ClkStyle && id < ClkStyle + 32) {
-        const std::vector<WidgetStyleOption> choices = styleChoices(app, P.styleMod);
         const size_t i = static_cast<size_t>(id - ClkStyle);
-        if (i < choices.size() && setConfig(app, groupSeparated(app.cfg) ? "groupLook" : "widgetStyle", P.styleMod + "=" + choices[i].id).empty()) { applyConfig(app); drawAll(app); }
+        if (clkIsLayoutPick(P)) {
+            if (i < P.layouts.size()) {
+                const std::string name = P.layouts[i].second;
+                closeClockPanel(app);
+                if (wmKind() == Wm::Mango) runDetached({"mmsg", "dispatch", ("setlayout," + name).c_str()});
+            }
+        } else {
+            const std::vector<WidgetStyleOption> choices = styleChoices(app, P.styleMod);
+            if (i < choices.size() && setConfig(app, groupSeparated(app.cfg) ? "groupLook" : "widgetStyle", P.styleMod + "=" + choices[i].id).empty()) { applyConfig(app); drawAll(app); }
+        }
     }
     else if (id >= ClkLayout && id < ClkLayout + 16) { kbdSwitch(app, id - ClkLayout); drawAll(app); }
     else if (id >= ClkLayoutRemove && id < ClkLayoutRemove + 16) { kbdRemove(app, id - ClkLayoutRemove); drawAll(app); }

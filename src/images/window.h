@@ -3,6 +3,10 @@
 #pragma once
 
 void say(const std::string& msg) { g.toast = msg; g.toastAt = Clock::now(); g.dirty = true; }
+void resetCropState() {
+    g.cropping = g.cropDragging = g.cropHasSel = g.cropPrevHas = false;
+    g.cropSel = g.cropPrevSel = {};
+}
 
 // The tool, the colour and the thickness of the drawing are kept between runs (~/.local/share/rei/images.txt).
 std::string settingsPath() { return dataDir() + "/images.txt"; }
@@ -114,6 +118,7 @@ cairo_surface_t* decodePicture(const std::string& path, uint64_t& bytes, std::st
 }
 
 void startLoad(const std::string& path) {
+    resetCropState();
     const uint64_t serial = ++g.loadSerial;
     g.loading = true;
     g.dirty = true;
@@ -183,6 +188,7 @@ void applyLoaded() {
         g.path = l.path;
         g.bytes = l.bytes;
         g.edits.clear();
+        resetCropState();
         g.drawing = g.typing = false;
         zoomFit();
         listSiblings(g.path);
@@ -282,12 +288,48 @@ void commitText() {
     if (!g.edits.marks.empty() && g.edits.marks.back().tool == im::Tool::Text && g.edits.marks.back().text.empty()) g.edits.marks.pop_back();
     g.dirty = true;
 }
+
+// ---- cropping: choosing the part of the shown picture to keep ----------------------------------------------------------
+void cancelCrop() {
+    if (!g.cropping) return;
+    resetCropState();
+    g.dirty = true;
+}
+void startCrop() {
+    if (!g.image) return;
+    commitText();
+    g.editing = true;
+    g.drawing = false;
+    resetCropState();
+    g.cropping = true;
+    say(("Drag to choose the part to keep; Enter to crop, Esc to cancel"));
+}
+void applyCrop() {
+    if (!g.cropping || !g.image) return;
+    if (!g.cropHasSel) { say(("Drag on the picture to choose the part to keep")); return; }
+    const im::Pt s = imageSize(), d = shownSize();
+    const double x0 = std::clamp(std::round(g.cropSel.x), 0.0, d.x), y0 = std::clamp(std::round(g.cropSel.y), 0.0, d.y);
+    const double x1 = std::clamp(std::round(g.cropSel.x + g.cropSel.w), 0.0, d.x), y1 = std::clamp(std::round(g.cropSel.y + g.cropSel.h), 0.0, d.y);
+    if (x1 - x0 < 1 || y1 - y0 < 1) { say(("Choose a larger part of the picture")); return; }
+    const im::Box nb = im::selectionCrop(s.x, s.y, g.edits.crop, g.edits.rot, g.edits.flip, {x0, y0, x1 - x0, y1 - y0});
+    const im::Box kept = g.edits.bounds(s.x, s.y);
+    const bool same = std::fabs(nb.x - kept.x) < 1e-6 && std::fabs(nb.y - kept.y) < 1e-6 && std::fabs(nb.w - kept.w) < 1e-6 && std::fabs(nb.h - kept.h) < 1e-6;
+    resetCropState();
+    if (!same && nb.w >= 1 && nb.h >= 1) {
+        g.edits.crop = nb;
+        say(("Cropped"));
+        if (g.fit) zoomFit(); else clampPan();
+    }
+    g.dirty = true;
+}
 void requestLoad(const std::string& path) {
+    cancelCrop();
     commitText();
     if (g.image && g.edits.dirty()) { g.dialog = true; g.after = After::Load; g.afterPath = path; g.dirty = true; return; }
     startLoad(path);
 }
 void requestQuit() {
+    cancelCrop();
     commitText();
     if (g.image && g.edits.dirty()) { g.dialog = true; g.after = After::Quit; g.dirty = true; return; }
     g.running = false;
@@ -316,6 +358,7 @@ void navigate(int delta) {
     requestLoad(g.siblings[static_cast<size_t>(((g.index + delta) % n + n) % n)]);
 }
 void trashPicture() {
+    cancelCrop();
     if (g.path.empty()) return;
     bool ok = false;
     runCapture({"gio", "trash", "--", g.path}, 8000, ok);
@@ -343,6 +386,7 @@ void toggleFullscreen() {
 }
 void setEditing(bool on) {
     commitText();
+    if (!on) cancelCrop();
     if (!on) scheduleFrame();
     g.editing = on && g.image;
     g.drawing = false;
@@ -416,8 +460,8 @@ std::string keyText(uint32_t key, xkb_keysym_t sym, bool& consumed) {
 
 void undo() { commitText(); if (g.edits.undo()) g.dirty = true; }
 void redo() { if (g.edits.redo()) g.dirty = true; }
-void turn(int q) { commitText(); g.edits.turn(q); if (g.fit) zoomFit(); else clampPan(); g.dirty = true; }
-void mirror() { commitText(); g.edits.mirror(); g.dirty = true; }
+void turn(int q) { cancelCrop(); commitText(); g.edits.turn(q); if (g.fit) zoomFit(); else clampPan(); g.dirty = true; }
+void mirror() { cancelCrop(); commitText(); g.edits.mirror(); g.dirty = true; }
 
 // While a text is being typed. True when the key can repeat.
 bool typingKey(uint32_t key, xkb_keysym_t sym, bool ctrl) {
@@ -467,6 +511,11 @@ bool handleKey(uint32_t key) {
         return false;
     }
     if (g.typing) return typingKey(key, sym, ctrl);
+    if (g.cropping && !ctrl) {
+        if (sym == XKB_KEY_Escape) { cancelCrop(); return false; }
+        if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { applyCrop(); return false; }
+        if (sym == XKB_KEY_c || sym == XKB_KEY_C) { cancelCrop(); return false; }
+    }
     if (ctrl) {
         switch (sym) {
             case XKB_KEY_z: case XKB_KEY_Z: if (shift) redo(); else undo(); return false;
@@ -506,8 +555,9 @@ bool handleKey(uint32_t key) {
         case XKB_KEY_Down: if (!g.fit) { g.panY -= 60; clampPan(); } return true;
         default: break;
     }
-    if (g.editing) {  // the tools by number
-        if (sym >= XKB_KEY_3 && sym <= XKB_KEY_9) { g.tool = kTools[sym - XKB_KEY_3]; saveSettings(); return false; }
+    if (g.editing) {  // the tools by number, and crop
+        if ((sym == XKB_KEY_c || sym == XKB_KEY_C) && !g.cropping) { startCrop(); return false; }
+        if (sym >= XKB_KEY_3 && sym <= XKB_KEY_9) { cancelCrop(); g.tool = kTools[sym - XKB_KEY_3]; saveSettings(); return false; }
     }
     return false;
 }
@@ -527,7 +577,9 @@ void updateCursor() {
     int shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
     if (g.panning) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
     else if (g.hoverId == Canvas && g.image) {
-        if (g.editing) shape = g.tool == im::Tool::Text ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR;
+        if (modActive(XKB_MOD_NAME_CTRL)) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB;
+        else if (g.cropping) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR;
+        else if (g.editing) shape = g.tool == im::Tool::Text ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR;
         else shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB;
     } else if (g.hoverId != None && g.hoverId != Scrim) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
     if (shape == g.cursorShape) return;
@@ -535,8 +587,39 @@ void updateCursor() {
     wp_cursor_shape_device_v1_set_shape(g.cursorDev, g.enterSerial, shape);
 }
 
+im::Pt clampToDisplay(im::Pt p) {
+    const im::Pt d = shownSize();
+    return {std::clamp(p.x, 0.0, d.x), std::clamp(p.y, 0.0, d.y)};
+}
+void startCropDrag(double x, double y) {
+    g.cropStart = clampToDisplay(toDisplay(x, y));
+    g.cropPrevSel = g.cropSel;
+    g.cropPrevHas = g.cropHasSel;
+    g.cropSel = {g.cropStart.x, g.cropStart.y, 0, 0};
+    g.cropHasSel = false;
+    g.cropDragging = true;
+    g.dirty = true;
+}
+void updateCropDrag(double x, double y) {
+    const im::Pt p = clampToDisplay(toDisplay(x, y));
+    const double x0 = std::min(g.cropStart.x, p.x), x1 = std::max(g.cropStart.x, p.x);
+    const double y0 = std::min(g.cropStart.y, p.y), y1 = std::max(g.cropStart.y, p.y);
+    g.cropSel = {x0, y0, x1 - x0, y1 - y0};
+    g.dirty = true;
+}
+void finishCropDrag() {
+    if (!g.cropDragging) return;
+    g.cropDragging = false;
+    if (g.cropSel.w * g.zoom < 4 || g.cropSel.h * g.zoom < 4) {  // (a click, not a drag: keep what was chosen before)
+        g.cropSel = g.cropPrevSel;
+        g.cropHasSel = g.cropPrevHas;
+    } else g.cropHasSel = true;
+    g.dirty = true;
+}
+
 void onMotion() {
     if (g.panning) { g.panX = g.panStartX + (g.px - g.panFromX); g.panY = g.panStartY + (g.py - g.panFromY); g.fit = false; clampPan(); g.dirty = true; return; }
+    if (g.cropDragging) { updateCropDrag(g.px, g.py); return; }
     if (g.drawing) { growMark(g.px, g.py); return; }
     setHover();
 }
@@ -546,7 +629,7 @@ void beginPan() {
     updateCursor();
 }
 void onRelease(uint32_t button) {
-    if (button == 0x110) finishMark();
+    if (button == 0x110) { if (g.cropDragging) finishCropDrag(); else finishMark(); }
     if (g.panning) { g.panning = false; setHover(); }
 }
 
@@ -556,14 +639,15 @@ void onClick(uint32_t button) {
     if (g.dialog) {
         if (button != 0x110) return;
         if (id == DlgSave) saveCopy();
-        else if (id == DlgDiscard) { g.edits.clear(); runAfter(""); }
+        else if (id == DlgDiscard) { resetCropState(); g.edits.clear(); runAfter(""); }
         else if (id == DlgCancel) { g.dialog = false; g.after = After::Nothing; }
         g.dirty = true;
         return;
     }
     if (id == Canvas && g.image) {
-        if (button == 0x111 || button == 0x112) { commitText(); beginPan(); return; }  // right or middle button: always drag the picture
+        if (button == 0x111 || button == 0x112 || (button == 0x110 && modActive(XKB_MOD_NAME_CTRL))) { commitText(); beginPan(); return; }  // right, middle or Ctrl+left: always drag the picture
         if (button != 0x110) return;
+        if (g.cropping) { startCropDrag(g.px, g.py); return; }
         commitText();
         if (g.editing) { startMark(g.px, g.py); return; }
         const auto now = Clock::now();
@@ -586,12 +670,15 @@ void onClick(uint32_t button) {
         case BtnClose: requestQuit(); break;
         case AnimBtn: g.animPlaying = !g.animPlaying; scheduleFrame(); break;
         case ZoomChip: if (g.fit || std::fabs(g.zoom - 1) > 0.01) zoomAt(1.0, g.canvas.x + g.canvas.w / 2, g.canvas.y + g.canvas.h / 2); else zoomFit(); break;
-        case ToolBtn: commitText(); g.tool = static_cast<im::Tool>(arg); saveSettings(); break;
+        case ToolBtn: cancelCrop(); commitText(); g.tool = static_cast<im::Tool>(arg); saveSettings(); break;
         case ColorBtn: g.colorIdx = arg; saveSettings(); break;
         case WidthBtn: g.widthStep = arg; saveSettings(); break;
         case BtnUndo: undo(); break;
         case BtnRedo: redo(); break;
         case BtnFlip: mirror(); break;
+        case BtnCrop: if (g.cropping) cancelCrop(); else startCrop(); break;
+        case BtnCropApply: applyCrop(); break;
+        case BtnCropCancel: cancelCrop(); break;
         default: return;
     }
     g.dirty = true;
@@ -694,7 +781,11 @@ void onKKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t stat
     if (handleKey(key) && g.kbRate > 0) { g.repeatKey = key; g.repeatAt = Clock::now() + std::chrono::milliseconds(g.kbDelay); }
     else g.repeatKey = 0;
 }
-void onKMods(void*, wl_keyboard*, uint32_t, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t group) { if (g.xkbState) xkb_state_update_mask(g.xkbState, dep, lat, lock, 0, 0, group); }
+void onKMods(void*, wl_keyboard*, uint32_t, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t group) {
+    if (g.xkbState) xkb_state_update_mask(g.xkbState, dep, lat, lock, 0, 0, group);
+    updateCursor();
+    g.dirty = true;
+}
 void onKRepeat(void*, wl_keyboard*, int32_t rate, int32_t delay) { g.kbRate = rate; g.kbDelay = delay; }
 const wl_keyboard_listener kKeyboardListener = {onKKeymap, [](void*, wl_keyboard*, uint32_t, wl_surface*, wl_array*) {}, [](void*, wl_keyboard*, uint32_t, wl_surface*) { g.repeatKey = 0; },
                                                 onKKey, onKMods, onKRepeat};

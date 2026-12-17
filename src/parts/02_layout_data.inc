@@ -269,6 +269,7 @@ double moduleWidth(const App& app, const Bar& bar, const std::string& m) {
     if (m == "bluetooth") return btBarW(app);
     if (m == "drives") return drivesVisible(app) ? kQuickBox + softExtra(app, "drives") : 0;
     if (m == "privacy") return privacyBarW(app);
+    if (m == "layout") return kQuickBox + softExtra(app, "layout");
     if (m == "docktopanel") return dtpWidth(app);
     if (m == "clock") return app.clockW;
     if (m == "notifications") return notifW(app);
@@ -506,6 +507,7 @@ Hit hitTestRaw(const Bar& bar, double x, double y) {
     if (hasSlot(bar, "volume") && x >= volumeX(bar) && x < volumeX(bar) + volumeW(app)) return HitVolume;
     if (hasSlot(bar, "drives") && drivesVisible(app) && x >= slotX(bar, "drives") && x < slotX(bar, "drives") + kQuickBox + softExtra(app, "drives")) return HitDrives;
     if (hasSlot(bar, "bluetooth") && x >= slotX(bar, "bluetooth") && x < slotX(bar, "bluetooth") + btBarW(app)) return HitBluetooth;
+    if (hasSlot(bar, "layout") && x >= slotX(bar, "layout") && x < slotX(bar, "layout") + kQuickBox + softExtra(app, "layout")) return HitLayout;
     if (hasSlot(bar, "network") && x >= networkX(bar) && x < networkX(bar) + netExtent(app, false)) return HitNetwork;
     if (hasSlot(bar, "settings") && x >= settingsX(bar) && x < settingsX(bar) + roundBtnWide(app, "settings")) return HitSettings;
     if (hasSlot(bar, "launcher") && x >= launcherX(bar) && x < launcherX(bar) + launcherWidth(app)) return HitLauncher;
@@ -541,7 +543,7 @@ Hit hitTestRaw(const Bar& bar, double x, double y) {
         if (x >= slotX(bar, key.c_str()) && x < slotX(bar, key.c_str()) + moduleWidth(app, bar, "visualizer")) return kHitViz + (k % 2);
     }
     if (hasSlot(bar, "workspaces"))
-        for (int id = 1; id <= wsShown(app); id++) {
+        for (int id = 1; id <= wsVisibleCount(bar); id++) {
             const double wx = wsXOf(bar, id);
             if (x >= wx - wsGap(app) / 2 && x < wx + wsWidth(app, id, wsIsActive(bar, id)) + wsGap(app) / 2) return kHitWs + id;
         }
@@ -643,15 +645,17 @@ void childSignalReset() {
 
 // Fire and forget; SIGCHLD is ignored so nothing is left as a zombie. posix_spawn, not fork: forking copies
 // the page tables of this whole process just to exec a helper.
-// shortcut: SIGCHLD stays SIG_IGN in the child (inherited across exec); harmless for fire-and-forget helpers, revisit if one needs to reap its own children.
 void runDetachedArgs(std::vector<const char*> argv) {
     argv.push_back(nullptr);
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID);
-    sigset_t none;
+    sigset_t none, dflt;
     sigemptyset(&none);
+    sigemptyset(&dflt);
+    sigaddset(&dflt, SIGCHLD);
     posix_spawnattr_setsigmask(&attr, &none);  // our SIGINT/SIGTERM block (for the signalfd) must not survive into the child
+    posix_spawnattr_setsigdefault(&attr, &dflt);  // nor our SIG_IGN on SIGCHLD: helpers like wl-copy break when they cannot reap their forks
+    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
     if (const char* home = std::getenv("HOME"); home && *home)

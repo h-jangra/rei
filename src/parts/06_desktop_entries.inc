@@ -259,7 +259,7 @@ SideWsShape sideWsShape(const Bar& bar, int slot) {
 }
 double sideWsPad(const Bar& bar) { return iconStyleWs(*bar.app) ? 0 : sideWsShape(bar, 0).gap / 2; }
 double sideWsTotal(const Bar& bar) {
-    const int n = wsShown(*bar.app);
+    const int n = wsVisibleCount(bar);
     double t = 0;
     for (int i = 1; i <= n; i++) t += sideWsShape(bar, i).h + (i > 1 ? sideWsShape(bar, i).gap : 0);
     return t + (pillStyle(*bar.app) ? 2 * kPillPad : 0);
@@ -347,7 +347,7 @@ double sideModuleH(const Bar& bar, const std::string& m) {
     if (m == "docktopanel") return dtpSideHeight(app);
     if (m == "quickactions") { const size_t n = quickShown(app).size(); return n ? n * 44 - 4.0 : 0; }
     if (m == "network") return netVisible(app) ? netExtent(app, true) : 0;
-    if (m == "volume" || m == "notifications" || m == "settings" || m == "avatar" || m == "launcher" || m == "power" || m == "tools" || m == "bluetooth") return 40;
+    if (m == "volume" || m == "notifications" || m == "settings" || m == "avatar" || m == "launcher" || m == "power" || m == "tools" || m == "bluetooth" || m == "layout") return 40;
     if (m == "drives") return drivesVisible(app) ? 40 : 0;
     if (m == "privacy") return privacySideH(app);
     if (m == "clock") return widgetStyle(app, "clock") == "m3" ? kSideClockM3H : 54;
@@ -425,7 +425,7 @@ std::vector<SideItem> sideLayout(const Bar& bar, std::vector<std::pair<double, d
                 const WsPlacement placement = wsPlacement(bar, sideWsTotal(bar), true);
                 double wy = y + placement.regular + (pillStyle(app) ? kPillPad : 0);
                 const double pad = sideWsPad(bar);
-                for (int id = 1; id <= wsShown(app); id++) {
+                for (int id = 1; id <= wsVisibleCount(bar); id++) {
                     const SideWsShape sh = sideWsShape(bar, id);
                     v.push_back({kHitWs + id, {x, wy - pad, 40, sh.h + 2 * pad}});
                     wy += sh.h + sh.gap;
@@ -449,6 +449,7 @@ std::vector<SideItem> sideLayout(const Bar& bar, std::vector<std::pair<double, d
             else if (m == "bluetooth") v.push_back({HitBluetooth, {x, y, 40, 40}});
             else if (m == "drives") { if (drivesVisible(app)) v.push_back({HitDrives, {x, y, 40, 40}}); }
             else if (m == "privacy") { if (privacyVisible(app)) v.push_back({HitPrivacy, {x, y, 40, privacySideH(app)}}); }
+            else if (m == "layout") v.push_back({HitLayout, {x, y, 40, 40}});
             else if (m == "clock") v.push_back({HitClock, {x, y, 40, widgetStyle(app, "clock") == "m3" ? kSideClockM3H : 54}});
             else if (m == "notifications") v.push_back({HitNotif, {x, y, 40, 40}});
             else if (m == "settings") v.push_back({HitSettings, {x, y, 40, 40}});
@@ -1740,7 +1741,7 @@ void measureBarModules(App& app) {
 }
 
 void sideM3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout, double x, double top, double w, Hit hit) {
-    const int n = wsShown(app);
+    const int n = wsVisibleCount(bar);
     const double W = kM3Cell, cx = x + w / 2.0;
     auto cellY = [&](int slot) { return top + (slot - 1) * W; };
     auto occupied = [&](int slot) { return slot >= 1 && slot <= n && app.occupied.count(wsIdOf(bar, slot)) > 0; };
@@ -1766,7 +1767,7 @@ void sideM3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* lay
         setSource(cr, focus, 0.227);
         cairo_fill(cr);
     }
-    const double focusY = pillY0 + (bar.wsPill - 1) * W;
+    const double focusY = pillY0 + (std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, n))) - 1) * W;
     if (activeSlot >= 1 && activeSlot <= n) {
         roundedRect(cr, pillX, focusY, kM3WsPill, kM3WsPill, kM3WsPill / 2);
         setSource(cr, focus);
@@ -1984,14 +1985,14 @@ void drawSide(Bar& bar) {
             }
             if (pillStyle(app)) {
                 const bool occ = app.occupied.count(id) > 0;
-                const int n = wsShown(app);
+                const int n = wsVisibleCount(bar);
                 if (slot == 1) {
                     const double cx = r.x + r.w / 2, top = r.y - kPillPad, len = n * kPillCell + 2 * kPillPad;
                     roundedRect(cr, cx - (kPillH + 4) / 2, top, kPillH + 4, len, (kPillH + 4) / 2);
                     setSource(cr, app.color("surface_container_high"));
                     cairo_fill(cr);
                     if (activeSlot >= 1 && activeSlot <= n) {
-                        roundedRect(cr, cx - kPillInner / 2 - 2, top + kPillPad + (bar.wsPill - 1) * kPillCell + (kPillCell - kPillInner) / 2, kPillInner + 4, kPillInner, kPillInner / 2);
+                        roundedRect(cr, cx - kPillInner / 2 - 2, top + kPillPad + (std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, n))) - 1) * kPillCell + (kPillCell - kPillInner) / 2, kPillInner + 4, kPillInner, kPillInner / 2);
                         setSource(cr, app.color("primary"));
                         cairo_fill(cr);
                     }
@@ -2116,6 +2117,12 @@ void drawSide(Bar& bar) {
                 if (netSpeedShown(app)) drawNetSpeed(cr, app, r.x, r.y + (netIconShown(app) ? 40 : 0), r.w, kNetSpeedH, false, genericFrame(frameStyle) || m3Frame ? &framed : nullptr);
             } else drawIcon(cr, ic, r.x + (r.w - 22) / 2.0, r.y + (r.h - 22) / 2.0, 22, ink, hot || rec);
             if (it.id == HitMedia && showPlayerMute && !app.musicStatus.empty()) drawPlayerMuteBadge(cr, app, r);
+        } else if (it.id == HitLayout) {
+            const std::string style = paintStyle(app, "layout");
+            Color ink = app.color("on_surface");
+            if (style != "m3") ink = styleFrame(cr, app, style, r.x, r.y, r.w, r.h, hot, true);
+            else ink = m3Circle(cr, app, r.x, r.y, r.w, hot, "primary_container", "on_primary_container", "on_surface");
+            drawIcon(cr, layoutSymbolIcon(barLayoutSymbol(bar)), r.x + (r.w - 22) / 2.0, r.y + (r.h - 22) / 2.0, 22, ink, hot);
         } else if (it.id == HitLauncher || it.id == HitPower || it.id == HitTools) {
             const std::string style = paintStyle(app, it.id == HitLauncher ? "launcher" : it.id == HitTools ? "tools" : "power");
             Color ink = app.color("on_surface");
@@ -2709,7 +2716,7 @@ Color quickM3Frame(cairo_t* cr, const App& app, const std::string& style, double
 }
 
 void m3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout, Hit hit, const PangoFontDescription* font) {
-    const int n = wsShown(app);
+    const int n = wsVisibleCount(bar);
     const double x0 = slotX(bar, "workspaces") + wsPlacement(bar, wsTotalW(app, bar), false).regular, cy = bar.height / 2.0, W = kM3Cell;
     auto cellX = [&](int slot) { return x0 + (slot - 1) * W; };
     auto occupied = [&](int slot) { return slot >= 1 && slot <= n && app.occupied.count(wsIdOf(bar, slot)) > 0; };
@@ -2729,7 +2736,8 @@ void m3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout,
     }
     cairo_pop_group_to_source(cr);
     cairo_paint_with_alpha(cr, 0.6);
-    const double pillX = cellX(1) + (bar.wsPill - 1) * W + (W - kM3WsPill) / 2, pillY = cy - kM3WsPill / 2;
+    const double pillSlot = std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, n)));
+    const double pillX = cellX(1) + (pillSlot - 1) * W + (W - kM3WsPill) / 2, pillY = cy - kM3WsPill / 2;
     for (int id = 1; id <= n; id++) {
         if (hit != kHitWs + id) continue;
         roundedRect(cr, cellX(id) + (W - kM3WsPill) / 2, pillY, kM3WsPill, kM3WsPill, kM3WsPill / 2);
@@ -2802,7 +2810,7 @@ void draw(Bar& bar) {
         const bool hov = app.hoverBar == &bar;
         const Hit hit = hov ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
         PangoFontDescription* numFont = pango_font_description_from_string("Sans Bold 11");
-        const int wsCount = wsShown(app);
+        const int wsCount = wsVisibleCount(bar);
         const double regularWidth = wsTotalW(app, bar);
         const WsPlacement placement = wsPlacement(bar, regularWidth, false);
         const double base = slotX(bar, "workspaces");
@@ -2819,13 +2827,13 @@ void draw(Bar& bar) {
             cairo_fill(cr);
             const int activeSlot = wsSlotOf(bar, wsActiveId(bar));
             if (activeSlot >= 1 && activeSlot <= wsCount) {
-                roundedRect(cr, bx + kPillPad + (bar.wsPill - 1) * kPillCell, (bar.height - kPillInner) / 2.0, kPillCell, kPillInner, kPillInner / 2);
+                roundedRect(cr, bx + kPillPad + (std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, wsCount))) - 1) * kPillCell, (bar.height - kPillInner) / 2.0, kPillCell, kPillInner, kPillInner / 2);
                 setSource(cr, app.color("primary"));
                 cairo_fill(cr);
             }
         }
         if (m3Ws(app)) m3WsPaint(cr, app, bar, layout, hit, font);
-        else for (int id = 1; id <= wsShown(app); id++) {
+        else for (int id = 1; id <= wsVisibleCount(bar); id++) {
             const double wx = wsXOf(bar, id), ww = wsWidth(app, id, wsIsActive(bar, id));
             const bool active = wsIsActive(bar, id);
             const int wid = wsIdOf(bar, id);
@@ -3193,6 +3201,12 @@ void draw(Bar& bar) {
     if (hasSlot(bar, "bluetooth")) btBarPaint(cr, app, bar);
     if (hasSlot(bar, "drives")) drivesBarPaint(cr, app, bar);
     if (hasSlot(bar, "privacy")) privacyBarPaint(cr, app, bar);
+    if (hasSlot(bar, "layout")) {
+        const double lx = slotX(bar, "layout"), ly = (bar.height - kQuickBox) / 2.0, lw = kQuickBox + softExtra(app, "layout");
+        const bool hot = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitLayout;
+        Color ink = styleFrame(cr, app, paintStyle(app, "layout"), lx, ly, lw, kQuickBox, hot);
+        drawIcon(cr, layoutSymbolIcon(barLayoutSymbol(bar)), lx + (lw - 18) / 2.0, ly + (kQuickBox - 18) / 2.0, 18, ink, hot);
+    }
     if (hasSlot(bar, "volume") && paintStyle(app, "volume") == "m3") {
         drawVolumeM3(cr, app, volumeX(bar), bar.height);
     } else if (hasSlot(bar, "volume")) {

@@ -182,11 +182,68 @@ int wmWorkspaceCount() {
         "mmsg get all-monitors 2>/dev/null | jq -r '.monitors[] | select(.active) | .tag_num // 0' 2>/dev/null"}).c_str());
 }
 
+// Keep MangoWC's tag count (its overview lists one workspace per tag) on the shell's configured count.
+void syncMangoWorkspaceCount(const App& app, bool force = false) {
+    if (wmKind() != Wm::Mango || (!force && app.tagNum == app.cfg.workspaces)) return;
+    const std::string mscript = assetsDir() + "/../scripts/mangoconf.py";
+    runDetached({"python3", mscript.c_str(), "--set", "tag_num", std::to_string(app.cfg.workspaces).c_str()});
+}
+
+// One string field of a JSON object (spaces around the colon allowed).
+std::string wmJsonField(const std::string& obj, const char* key) {
+    const std::string pat = std::string("\"") + key + "\"";
+    size_t p = obj.find(pat);
+    if (p == std::string::npos) return "";
+    p += pat.size();
+    while (p < obj.size() && std::isspace(static_cast<unsigned char>(obj[p]))) p++;
+    if (p >= obj.size() || obj[p] != ':') return "";
+    p++;
+    while (p < obj.size() && std::isspace(static_cast<unsigned char>(obj[p]))) p++;
+    if (p >= obj.size() || obj[p] != '"') return "";
+    std::string out;
+    for (p++; p < obj.size() && obj[p] != '"'; p++) {
+        if (obj[p] == '\\' && p + 1 < obj.size()) p++;
+        out += obj[p];
+    }
+    return out;
+}
+
+// MangoWC's layouts as {symbol, name} (`mmsg get layouts`: {"layouts":[{"symbol":"T","name":"tile"},...]}). The list is the
+// compositor's, never a fixed set of the shell: new layouts of a newer MangoWC show up on their own.
+std::vector<std::pair<std::string, std::string>> wmLayouts() {
+    std::vector<std::pair<std::string, std::string>> v;
+    if (wmKind() != Wm::Mango) return v;
+    const std::string out = captureArgv({"mmsg", "get", "layouts"});
+    const size_t list = out.find("\"layouts\"");
+    for (size_t b = out.find('{', list == std::string::npos ? 0 : list); b != std::string::npos;) {
+        const size_t e = out.find('}', b);
+        if (e == std::string::npos) break;
+        const std::string obj = out.substr(b, e - b + 1);
+        const std::string sym = wmJsonField(obj, "symbol"), name = wmJsonField(obj, "name");
+        if (!sym.empty() || !name.empty()) v.push_back({sym.empty() ? name : sym, name.empty() ? sym : name});
+        b = out.find('{', e);
+    }
+    return v;
+}
+
 void refreshOccupied(App& app) {
     app.occupied = wmOccupiedWorkspaces();
     app.tagNum = wmWorkspaceCount();
-    app.wsCount = app.tagNum;
-    if (wmKind() == Wm::Mango && app.wsCount > app.cfg.workspaces) app.wsCount = app.cfg.workspaces;  // the bar shows the configured number of tags (of tag_num)
+    app.wsCount = std::clamp(app.cfg.workspaces, 1, 20);
+    if (wmKind() == Wm::Mango) {
+        const std::string out = captureArgv({"bash", "-c", "mmsg get all-monitors 2>/dev/null"});
+        for (size_t p = 0; (p = out.find("\"name\":\"", p)) != std::string::npos; p++) {
+            const size_t vs = p + 8, ve = out.find('"', vs);
+            if (ve == std::string::npos) break;
+            const std::string name = out.substr(vs, ve - vs);
+            const size_t lim = out.find("\"name\":\"", ve);
+            const size_t ls = out.find("\"layout_symbol\":\"", ve);
+            if (ls != std::string::npos && (lim == std::string::npos || ls < lim)) {
+                const size_t lvs = ls + 17, lve = out.find('"', lvs);
+                if (lve != std::string::npos) app.monitorLayout[name] = out.substr(lvs, lve - lvs);
+            }
+        }
+    }
 }
 
 void refreshActiveWorkspace(App& app) {
@@ -260,6 +317,8 @@ struct WmEvents {
     std::set<int> occupiedSet;
     int tagNum = 0;
     std::string keyboardName;
+    std::map<std::string, std::string> monitorLayout;  // connector -> layout symbol
+    bool layout = false;
 };
 
 // One `"key":"value"` string in a JSON line, with the small escapes undone. False when the value uses a \u escape (the caller then asks the tool, which prints the real text).
@@ -298,6 +357,19 @@ int mangoJsonInt(const std::string& s, const char* key, size_t from = 0) {
 
 // The focused monitor's tags, active tag, tag count, active window and keyboard layout, out of one `mmsg watch all-monitors` line.
 void mangoParseWatch(const std::string& line, WmEvents& e) {
+    for (size_t p = 0; (p = line.find("\"name\":\"", p)) != std::string::npos; p++) {
+        const size_t vs = p + 8, ve = line.find('"', vs);
+        if (ve == std::string::npos) break;
+        const std::string name = line.substr(vs, ve - vs);
+        const size_t nextName = line.find("\"name\":\"", ve);
+        const size_t lim = nextName == std::string::npos ? line.size() : nextName;
+        const std::string pat = "\"layout_symbol\":\"";
+        const size_t ls = line.find(pat, ve);
+        if (ls != std::string::npos && ls < lim) {
+            const size_t lvs = ls + pat.size(), lve = line.find('"', lvs);
+            if (lve != std::string::npos) { e.monitorLayout[name] = line.substr(lvs, lve - lvs); e.layout = true; }
+        }
+    }
     const size_t act = line.find("\"active\":true");
     if (act == std::string::npos) return;
     if (const int tag = mangoJsonInt(line, "tag_num", act); tag > 0) e.tagNum = tag;

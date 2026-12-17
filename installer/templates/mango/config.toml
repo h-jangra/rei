@@ -67,6 +67,7 @@ exec_once = [
   "sh -c 'pgrep -x wireplumber >/dev/null || wireplumber &'",
   "sh -c 'pgrep -x pipewire-pulse >/dev/null || pipewire-pulse &'",
   "sh -c 'wl-paste --watch cliphist store'",
+  "sh -c 'wl-paste --type image --watch cliphist store'",
   "sh -c 'sleep 2; bluetoothctl power on'"
 ]
 
@@ -153,8 +154,9 @@ apps = "rei"
 "ALT+Tab" = "toggleoverview,"
 "SUPER+Tab" = "toggleworkspaceoverview,"
 
-"SUPER+S" = "minimized"
-"SUPER+SHIFT+S" = "restore_minimized"
+"SUPER+I" = "minimized"
+"SUPER+SHIFT+I" = "restore_minimized"
+"SUPER+SHIFT+S" = "spawn,rei screenshot"
 
 "SUPER+SHIFT+Return" = "toggle_named_scratchpad,foot-scratch,none,foot --app-id=foot-scratch"
 

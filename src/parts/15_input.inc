@@ -435,6 +435,7 @@ const char* hitModule(Hit h) {
     case HitUpdates: return "updates";
     case HitBluetooth: return "bluetooth";
     case HitDrives: return "drives";
+    case HitLayout: return "layout";
     case HitTools: return "tools";
     case HitKeyboard: return "keyboard";
     case HitActiveWindow: return "activewindow";
@@ -514,6 +515,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
         else if (mh == HitUpdates) startUpdatesNow(*app);
         else if (mh == HitVolume) runDetached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"});
         else if (mh == HitBluetooth) btTogglePower(*app);
+        else if (mh == HitLayout && app->hoverBar) toggleLayoutPicker(*app, app->hoverBar);
         else if (mh == HitMedia && musicProgress(*app)) mediaSend(*app, {"play-pause"});
         else if (mh >= kHitTray && mh < kHitTray + 100 && mh - kHitTray < static_cast<int>(app->tray.size())) trayTogglePin(*app, app->tray[mh - kHitTray].id);
         return;
@@ -549,6 +551,8 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
         toggleClockPanel(*app, app->hoverBar, 5);
     } else if (hit == HitUpdates) {
         runUpdatesTerminal(*app);
+    } else if (hit == HitLayout) {
+        if (wmKind() == Wm::Mango) runDetached({"mmsg", "dispatch", "switch_layout"});
     } else if (hit == HitWeather) {
         toggleClockPanel(*app, app->hoverBar, 1);
     } else if (hit >= kHitRes && hit < kHitRes + 5) {

@@ -11,6 +11,7 @@ namespace im {
 enum class Tool { Pen, Marker, Arrow, Rect, Ellipse, Text, Pixelate };
 
 struct Pt { double x = 0, y = 0; };
+struct Box { double x = 0, y = 0, w = 0, h = 0; };
 
 // x' = a x + c y + e,  y' = b x + d y + f   (the same order as cairo_matrix_t: xx, yx, xy, yy, x0, y0)
 struct Aff {
@@ -45,6 +46,28 @@ inline Aff orientation(double w, double h, int rot, bool flip) {
     }
 }
 
+// The part of a w x h picture that is kept (an empty crop is the whole picture).
+inline Box visibleBox(const Box& crop, double w, double h) { return crop.w > 0 && crop.h > 0 ? crop : Box{0, 0, w, h}; }
+// Picture point -> point of the cropped, turned picture.
+inline Aff pictureMatrix(double w, double h, const Box& crop, int rot, bool flip) {
+    const Box b = visibleBox(crop, w, h);
+    return Aff{1, 0, 0, 1, -b.x, -b.y}.then(orientation(b.w, b.h, rot, flip));
+}
+inline Pt croppedSize(double w, double h, const Box& crop, int rot) {
+    const Box b = visibleBox(crop, w, h);
+    return displaySize(b.w, b.h, rot);
+}
+// The part of the picture (in the untouched picture's pixels) chosen by `sel` in the shown picture.
+inline Box selectionCrop(double w, double h, const Box& crop, int rot, bool flip, const Box& sel) {
+    const Box b = visibleBox(crop, w, h);
+    Aff inv;
+    if (!orientation(b.w, b.h, rot, flip).invert(inv)) return b;
+    const Pt p = inv.apply({sel.x, sel.y}), q = inv.apply({sel.x + sel.w, sel.y + sel.h});
+    const double x0 = std::clamp(std::min(p.x, q.x), 0.0, b.w), x1 = std::clamp(std::max(p.x, q.x), 0.0, b.w);
+    const double y0 = std::clamp(std::min(p.y, q.y), 0.0, b.h), y1 = std::clamp(std::max(p.y, q.y), 0.0, b.h);
+    return {b.x + x0, b.y + y0, x1 - x0, y1 - y0};
+}
+
 struct Mark {
     Tool tool = Tool::Pen;
     double rgb[3] = {1, 0, 0};
@@ -57,14 +80,16 @@ struct Edits {
     std::vector<Mark> marks, undone;
     int rot = 0;
     bool flip = false;
+    Box crop;  // in the untouched picture's pixels; empty = the whole picture
 
+    Box bounds(double w, double h) const { return visibleBox(crop, w, h); }
     void add(Mark m) { marks.push_back(std::move(m)); undone.clear(); }
     bool undo() { if (marks.empty()) return false; undone.push_back(std::move(marks.back())); marks.pop_back(); return true; }
     bool redo() { if (undone.empty()) return false; marks.push_back(std::move(undone.back())); undone.pop_back(); return true; }
     void turn(int quarters) { rot = ((rot + quarters) % 4 + 4) % 4; }
     void mirror() { flip = !flip; rot = (4 - rot) % 4; }  // (mirroring a turned picture: the turn goes the other way round)
-    bool dirty() const { return !marks.empty() || rot != 0 || flip; }
-    void clear() { marks.clear(); undone.clear(); rot = 0; flip = false; }
+    bool dirty() const { return !marks.empty() || rot != 0 || flip || (crop.w > 0 && crop.h > 0); }
+    void clear() { marks.clear(); undone.clear(); rot = 0; flip = false; crop = {}; }
 };
 
 // How thick a stroke of `step` (1 thin, 2 medium, 3 thick) is on a picture of this size: the same look on a thumbnail and on a 40 MP photo.

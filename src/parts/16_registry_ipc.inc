@@ -572,6 +572,12 @@ void handleClient(App& app, int listenFd) {
                               : (key == "selectorShape" || key == "notificationShape" || key == "centeredWallpaperShape") && !materialShapes().count(val) ? "unknown shape (try: shapes)"
                                                                                        : setConfig(app, key, val);
         if (err.empty()) applyConfig(app);
+        if (err.empty() && key == "workspaces") {
+            app.wsCount = app.cfg.workspaces;
+            syncMangoWorkspaceCount(app, true);
+            drawAll(app);
+        }
+        if (err.empty() && key == "hideEmptyWorkspaces") drawAll(app);
         if (err.empty() && key.compare(0, 6, "border") == 0) applyBorders(app);
         if (err.empty() && (key == "colorMode" || key == "colorScheme" || key == "accent" || key == "theme" || key.compare(0, 5, "theme") == 0))
             runPalette(app, app.wallpaper);
@@ -714,8 +720,7 @@ bool readWmEvents(App& app, int fd, std::string& pending) {
         if (ev.hasOccupied) {  // MangoWC: the watch line listed the occupied tags and the tag count: no `mmsg` round trips
             app.occupied = ev.occupiedSet;
             if (ev.tagNum > 0) app.tagNum = ev.tagNum;
-            app.wsCount = app.tagNum > 0 ? app.tagNum : wmWorkspaceCount();
-            if (app.wsCount > app.cfg.workspaces) app.wsCount = app.cfg.workspaces;
+            app.wsCount = std::clamp(app.cfg.workspaces, 1, 20);
         } else refreshOccupied(app);
         changed = changed || before != app.occupied || countBefore != app.wsCount || closedBefore != app.closedSpecial;
         // The per-workspace apps can only change when the occupied tags did, or the focused app did (its title alone does not matter).
@@ -742,6 +747,7 @@ bool readWmEvents(App& app, int fd, std::string& pending) {
                 A.titleDue = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
         }
     }
+    if (ev.layout && ev.monitorLayout != app.monitorLayout) { app.monitorLayout = ev.monitorLayout; changed = true; }
     if (ev.keyboard && kbdRead(app, ev.keyboardName)) {
         oskSync(app);
         changed = true;

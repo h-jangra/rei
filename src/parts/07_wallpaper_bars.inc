@@ -792,6 +792,7 @@ void applyConfig(App& app) {
         }
     }
     refreshWsApps(app);
+    if (wmKind() == Wm::Mango) app.wsCount = std::clamp(app.cfg.workspaces, 1, 20);
     collageSync(app);
     syncWallpaperPalette(app);
     static bool perMonitorWallpapers = app.cfg.perMonitorWallpapers;

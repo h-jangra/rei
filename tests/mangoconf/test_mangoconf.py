@@ -50,6 +50,9 @@ os.makedirs(BIN)
 with open(os.path.join(BIN, "mango"), "w", encoding="utf-8") as f:
     f.write('#!/bin/sh\n[ "$MANGOCONF_STUB_FAIL" = 1 ] && echo "[ERROR]: stub refusal"\nexit 0\n')
 os.chmod(os.path.join(BIN, "mango"), os.stat(os.path.join(BIN, "mango")).st_mode | stat.S_IXUSR)
+with open(os.path.join(BIN, "mmsg"), "w", encoding="utf-8") as f:
+    f.write('#!/bin/sh\necho "$@" >> "$MANGOCONF_MMSG_LOG"\nexit 0\n')
+os.chmod(os.path.join(BIN, "mmsg"), os.stat(os.path.join(BIN, "mmsg")).st_mode | stat.S_IXUSR)
 
 
 class MangoConfCase(unittest.TestCase):
@@ -142,6 +145,33 @@ class SetResetRestoreTests(MangoConfCase):
         self.assertIn("stub refusal", out)
         self.assertEqual(self.read("config.toml"), "[global]\ncursor_size = 24\n")
         self.assertTrue(mc.read(mc.STATUS).startswith("error: "))
+
+    def test_tag_num_sets_and_clamps_and_reloads(self):
+        code, out = call_main("--dump", "tag_num")
+        self.assertEqual((code, out.strip()), (0, "tag_num=9"))
+        self.write("config.toml", "[global]\ntag_num = 8\n")
+        code, out = call_main("--dump", "tag_num")
+        self.assertEqual((code, out.strip()), (0, "tag_num=8"))
+        log = os.path.join(self.dir, "mmsg.log")
+        os.environ["MANGO_INSTANCE_SIGNATURE"] = "test"
+        os.environ["MANGOCONF_MMSG_LOG"] = log
+        try:
+            code, _ = call_main("--set", "tag_num", "10")
+            self.assertEqual(code, 0)
+            self.assertIn("tag_num = 10", self.read("config.toml"))
+            with open(log, encoding="utf-8") as f:
+                self.assertEqual(f.read().strip(), "dispatch reload_config")
+            code, _ = call_main("--set", "tag_num", "99")
+            self.assertEqual(code, 0)
+            self.assertIn("tag_num = 31", self.read("config.toml"))
+            os.remove(os.path.join(self.cfgdir, "config.toml"))
+            self.write("config.conf", "tag_num=8\n")
+            code, _ = call_main("--set", "tag_num", "0")
+            self.assertEqual(code, 0)
+            self.assertIn("tag_num=1", self.read("config.conf"))
+        finally:
+            os.environ.pop("MANGO_INSTANCE_SIGNATURE", None)
+            os.environ.pop("MANGOCONF_MMSG_LOG", None)
 
 
 class FootThemeTests(unittest.TestCase):

@@ -113,13 +113,13 @@ void textExtent(const im::Mark& m, double& w, double& h, double& caretX, double&
     g_object_unref(l);
 }
 
-// The picture with its marks, turned and mirrored as it was left: what is saved and copied.
+// The picture with its marks, cropped, turned and mirrored as it was left: what is saved and copied.
 cairo_surface_t* flatten(cairo_surface_t* base, const im::Edits& e) {
     const double w = cairo_image_surface_get_width(base), h = cairo_image_surface_get_height(base);
-    const im::Pt size = im::displaySize(w, h, e.rot);
+    const im::Pt size = im::croppedSize(w, h, e.crop, e.rot);
     cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, static_cast<int>(size.x), static_cast<int>(size.y));
     cairo_t* cr = cairo_create(out);
-    const im::Aff o = im::orientation(w, h, e.rot, e.flip);
+    const im::Aff o = im::pictureMatrix(w, h, e.crop, e.rot, e.flip);
     const cairo_matrix_t mtx = {o.a, o.b, o.c, o.d, o.e, o.f};
     cairo_set_matrix(cr, &mtx);
     cairo_set_source_surface(cr, base, 0, 0);

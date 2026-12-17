@@ -482,6 +482,7 @@ int main(int argc, char** argv) {
     std::string musicPending;
     refreshActiveWorkspace(app);
     refreshOccupied(app);
+    syncMangoWorkspaceCount(app);
     syncWallpaperPalette(app);
     refreshWsApps(app);
     timersLoad();
@@ -1119,7 +1120,7 @@ int main(int argc, char** argv) {
                 if (app.launcher.open()) drawLauncher(app);
                 if (app.dock.open() && app.dock.configured) dockRedraw(app);
             }
-            if (cfgTouched && loadConfig(app)) applyConfig(app);
+            if (cfgTouched && loadConfig(app)) { applyConfig(app); syncMangoWorkspaceCount(app); }
         }
         if (fds[3].revents & POLLIN) handleClient(app, ipcFd);
         if (fds[4].revents & (POLLIN | POLLHUP) && !readWmEvents(app, wmFd, wmPending)) {

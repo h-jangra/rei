@@ -58,6 +58,7 @@ KEYS = {
     "masterFactor": ("percent", 5, 95, ("default_master_factor",)),
     "masterCount": ("int", 0, 4, ("default_master_count",)),
     "newIsMaster": ("bool", ("new_is_master",)),
+    "tag_num": ("int", 1, 31, ("tag_num",)),
     "scrollerProportion": ("percent", 10, 100, ("scroller_default_proportion",)),
     "radius": ("int", 0, 40, ("border_radius",)),
     "borderPx": ("int", 0, 10, ("border_px",)),
@@ -92,7 +93,7 @@ ANIM_PRESETS = {
 DEFAULTS = {
     "gap_inner_horizontal": 5, "gap_inner_vertical": 5, "gap_outer_horizontal": 10, "gap_outer_vertical": 10,
     "smart_gaps": 0, "default_master_factor": 0.55, "default_master_count": 1, "new_is_master": 1,
-    "scroller_default_proportion": 0.8,
+    "tag_num": 9, "scroller_default_proportion": 0.8,
     "border_radius": 6, "border_px": 4, "shadows": 0, "layer_shadows": 0, "shadows_blur": 15, "blur": 0,
     "sloppy_focus": 1, "warp_cursor": 1, "focus_on_activate": 1, "no_border_when_single": 0, "no_radius_when_single": 0,
     "animations": 1, "animation_duration_move": 500, "animation_duration_open": 400,

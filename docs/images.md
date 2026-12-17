@@ -14,17 +14,18 @@ A light image viewer, a program of its own (`rei-images`, or `rei images [pictur
 - **Moving pictures:** a GIF or an animated WebP plays at the pace its file says; the small button beside the zoom chip pauses and plays it. While you draw on it (or after it has edits) it stops on the frame that was showing, and the saved copy is that frame.
 
 - **Folder:** the arrows (or Left / Right, Page Up / Page Down, Space / Backspace, Home / End) go through the pictures of the same folder in natural order (`img2` before `img10`).
-- **Zoom:** mouse wheel (towards the pointer), `+` / `-`, `0` fits the window, `1` is 100%, `2` is 200%; the chip at the top left goes between "fit" and 100%. Drag the picture to move it (right or middle button always drags, even while drawing).
+- **Zoom:** mouse wheel (towards the pointer), `+` / `-`, `0` fits the window, `1` is 100%, `2` is 200%; the chip at the top left goes between "fit" and 100%. Drag the picture to move it (right or middle button, or Ctrl+drag, always drags, even while drawing or cropping).
 - **Turn and mirror:** `R` turns clockwise (Shift+R the other way), `H` mirrors. They are part of the edit: Save writes the turned picture.
 - **Full screen:** `F` / `F11` or a double click on the picture; Esc leaves it.
 - **Copy:** Ctrl+C puts the picture (with what you drew) on the clipboard as a PNG (needs `wl-clipboard`). **Trash:** the Delete key or the button (`gio trash`: it can be restored).
 
 ## Drawing
 
-Press `E` (or the pencil button) to open the tools: undo, redo, mirror, then pen, marker (translucent), arrow, rectangle, ellipse, text and pixelate; seven colours (the first is the primary colour of your shell) and three thicknesses. The thickness is relative to the size of the picture, so it looks the same on a thumbnail and on a 40 MP photo. In edit mode the keys `3` to `9` pick the tools.
+Press `E` (or the pencil button) to open the tools: undo, redo, mirror, crop, then pen, marker (translucent), arrow, rectangle, ellipse, text and pixelate; seven colours (the first is the primary colour of your shell) and three thicknesses. The thickness is relative to the size of the picture, so it looks the same on a thumbnail and on a 40 MP photo. In edit mode the keys `3` to `9` pick the tools.
 
 - **Text:** click where it goes and type; Enter makes a new line, Esc or Ctrl+Enter finishes (a click elsewhere too). Ctrl+V pastes.
 - **Pixelate:** drag a rectangle over what you want to hide; the area becomes coarse blocks in the saved file.
+- **Crop:** press `C` (or the crop button) and drag over the part to keep; Enter or the check button crops, Esc or the cross cancels. It is part of the edit, so Save writes the cropped picture.
 - Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo and redo.
 
 ## Saving
