@@ -4,7 +4,7 @@
 #include <chrono>
 #include <cmath>
 
-constexpr double kTabSpringK = 180, kTabSpringC = 14, kTabSubStep = 1.0 / 240, kTabFadeSeconds = 0.2, kTabSlide = 14;
+constexpr double kTabSpringK = 280, kTabSpringC = 20, kTabSubStep = 1.0 / 240, kTabFadeSeconds = 0.13, kTabSlide = 14;
 
 struct TabAnim {
     double pos = 0, vel = 0;

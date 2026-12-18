@@ -488,9 +488,10 @@ void amCommit(App& app, PopupFrame& f, double rev, double h) {
     const double room = kTmRoom;
     wl_buffer* buffer = popupFrameBuffer(app, f);
     if (!buffer) return;
-    updateBlurRegion(app, A.surface, A.blur, f.W, f.H, [&](cairo_t* m) {
+    const std::string blurSig = rev >= 1.0 ? ("am:" + std::to_string(f.W) + "x" + std::to_string(f.H) + ":" + std::to_string(static_cast<int>(A.cardTop)) + ":" + std::to_string(static_cast<int>(h))) : "";
+    updateBlurRegionCached(app, A.surface, A.blur, blurSig, f.W, f.H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
-        popPaintGrown(m, rev, A.ox + room, A.oy + room, 1.0, [&] {
+        popPaintMask(m, rev, A.ox + room, A.oy + room, room + A.cardW / 2.0, room + A.cardTop + h / 2.0, [&] {
             cairo_translate(m, room, room + A.cardTop);
             roundedRect(m, 0, 0, A.cardW, h, kAmRadius);
             cairo_fill(m);
@@ -674,16 +675,17 @@ bool audioIconPressed(const App& app) {
 void tickAudioMenu(App& app, std::chrono::steady_clock::time_point now) {
     AudioMenu& A = app.amenu;
     if (!A.open() || !A.configured) return;
+    if (A.anim.phase != kPopGone && A.rendering.waiting()) return;
     bool moving = false;
     if (popTick(A.anim, now, moving)) { closeAudioMenu(app); return; }
-    if (A.band.step() || moving || (A.layoutMoving && now - A.stepLast >= std::chrono::milliseconds(8))) drawAudioMenu(app);
+    if (A.band.step() || moving || A.layoutMoving) drawAudioMenu(app);
 }
 
 std::chrono::steady_clock::time_point audioWake(const App& app) {
-    if (!app.amenu.open() || !app.amenu.configured) return std::chrono::steady_clock::time_point::max();
-    const auto now = std::chrono::steady_clock::now();
-    const auto wake = popWake(app.amenu.anim.phase, app.amenu.anim.settleAt, now);
-    return app.amenu.layoutMoving || app.amenu.band.over != 0 ? std::min(wake, now + std::chrono::milliseconds(16)) : wake;
+    const AudioMenu& A = app.amenu;
+    if (!A.open() || !A.configured) return std::chrono::steady_clock::time_point::max();
+    const bool extra = A.layoutMoving || A.band.over != 0;
+    return popupAnimWake(A.rendering, A.anim.phase, A.anim.settleAt, extra, app, std::chrono::steady_clock::now());
 }
 
 void amRefresh(App& app) {

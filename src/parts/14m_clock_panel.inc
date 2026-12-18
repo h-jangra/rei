@@ -1674,7 +1674,7 @@ void drawClockPanel(App& app) {
     }
     const int W = kClkSurfW, H = kClkSurfH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "rei-clock")) return;
+    if (!frame.begin(&P.rendering, true, app.shm, W, H, P.scale.factor(), "rei-clock")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
 
     const double rev = std::max(0.0, P.reveal);
@@ -1700,9 +1700,10 @@ void drawClockPanel(App& app) {
     cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    updateBlurRegion(app, P.surface, P.blur, W, H, [&](cairo_t* m) {
+    const std::string blurSig = (rev >= 1.0 && P.phase == kPopOpen) ? ("clk:" + std::to_string(P.cardX) + "," + std::to_string(P.cardY) + ":" + std::to_string(static_cast<int>(clkCardH(P)))) : "";
+    updateBlurRegionCached(app, P.surface, P.blur, blurSig, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
-        popPaintGrown(m, rev, ox, oy, 1.0, [&] {
+        popPaintMask(m, rev, ox, oy, P.cardX + kClkW / 2.0, P.cardY + clkCardH(P) / 2.0, [&] {
             cairo_translate(m, P.cardX, P.cardY);
             roundedRect(m, 0, 0, kClkW, clkCardH(P), kClkRadius);
             cairo_fill(m);
@@ -2101,6 +2102,8 @@ void tickClockPanel(App& app, std::chrono::steady_clock::time_point now) {
     ClockPanel& P = app.clockP;
     if (!P.open() || !P.configured) return;
     bool redraw = false;
+    const bool animating = P.phase == kPopIn || P.phase == kPopOut || P.ta.moving();
+    if (P.phase != kPopGone && animating && P.rendering.waiting()) return;
     if (P.phase == kPopIn || P.phase == kPopOut) redraw = true;
     if (popStep(P.phase, P.reveal, P.from, P.animStart, P.settleAt, now)) { closeClockPanel(app); return; }
 
@@ -2134,11 +2137,12 @@ std::chrono::steady_clock::time_point clockWake(const App& app) {
     const auto now = std::chrono::steady_clock::now();
     if (app.timer.running) when = std::min(when, app.timer.end);
     if (app.clockP.open()) {
-        if (app.clockP.ta.moving()) when = std::min(when, now + std::chrono::milliseconds(16));
-        if (app.clockP.phase != kPopOpen) when = std::min(when, popWake(app.clockP.phase, app.clockP.settleAt, now));
-        else if (app.clockP.kind == 1 && app.clockP.wxRefreshing) when = std::min(when, now + std::chrono::milliseconds(33));
-        else if (app.clockP.kind == 0 && app.clockP.tab == 2 && app.timer.running) when = std::min(when, now + std::chrono::milliseconds(200));
-        else if (app.clockP.kind == 2 || app.clockP.kind == 3) when = std::min(when, now + std::chrono::milliseconds(1030 - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() % 1000)));
+        const ClockPanel& P = app.clockP;
+        const auto animWake = popupAnimWake(P.rendering, P.phase, P.settleAt, P.ta.moving(), app, now);
+        if (animWake != std::chrono::steady_clock::time_point::max()) when = std::min(when, animWake);
+        else if (P.kind == 1 && P.wxRefreshing) when = std::min(when, now + std::chrono::milliseconds(33));
+        else if (P.kind == 0 && P.tab == 2 && app.timer.running) when = std::min(when, now + std::chrono::milliseconds(200));
+        else if (P.kind == 2 || P.kind == 3) when = std::min(when, now + std::chrono::milliseconds(1030 - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() % 1000)));
         else when = std::min(when, now + std::chrono::seconds(60 - clkLocalTm().tm_sec) + std::chrono::milliseconds(30));
     }
     return when;

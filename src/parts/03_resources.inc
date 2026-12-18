@@ -30,15 +30,17 @@ bool updateResources(App& app) {
         std::ifstream f("/proc/meminfo");
         std::string line;
         double memTotal = 0, memAvail = 0, swapTotal = 0, swapFree = 0;
-        while (std::getline(f, line)) {
-            std::istringstream ss(line);
-            std::string k;
-            double v = 0;
-            ss >> k >> v;
-            if (k == "MemTotal:") memTotal = v;
-            else if (k == "MemAvailable:") memAvail = v;
-            else if (k == "SwapTotal:") swapTotal = v;
-            else if (k == "SwapFree:") swapFree = v;
+        int seen = 0;
+        while (seen < 4 && std::getline(f, line)) {
+            const char* p = line.c_str();
+            auto match = [&](const char* key, size_t len, double& dst) {
+                if (std::strncmp(p, key, len) != 0) return false;
+                dst = std::strtod(p + len, nullptr);
+                seen++;
+                return true;
+            };
+            match("MemTotal:", 9, memTotal) || match("MemAvailable:", 13, memAvail) ||
+                match("SwapTotal:", 10, swapTotal) || match("SwapFree:", 9, swapFree);
         }
         R.ram = memTotal > 0 ? 1.0 - memAvail / memTotal : 0;
         R.ramTotalGb = memTotal / 1048576.0;
@@ -54,7 +56,10 @@ bool updateResources(App& app) {
         }
     }
     if (app.cfg.resTemp || wide) {
-        if (R.tempPath.empty()) R.tempPath = findCpuTempPath();
+        if (!R.tempPathChecked) {
+            R.tempPathChecked = true;
+            R.tempPath = findCpuTempPath();
+        }
         if (!R.tempPath.empty()) {
             std::ifstream f(R.tempPath);
             double milli = 0;

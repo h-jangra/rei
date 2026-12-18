@@ -138,8 +138,8 @@ inline Layout computeLayout(int W, int H) {
 
     l.badgeH = std::round(40.0 * l.scale);
     l.badgeCorner = std::round(14.0 * l.scale);
-    const double sideTabW = std::round(46.0 * l.scale);
-    const double sideTabH = std::round(72.0 * l.scale);
+    const double sideTabW = std::round(1.5 * l.hexR);
+    const double sideTabH = std::round(l.hexH);
     l.sleepBtn = {0.0, std::round(l.cy - sideTabH * 0.5), sideTabW, sideTabH};
     l.powerBtn = {W - sideTabW, std::round(l.cy - sideTabH * 0.5), sideTabW, sideTabH};
 

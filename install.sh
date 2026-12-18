@@ -559,7 +559,7 @@ verify_tools() {
            playerctl brightnessctl matugen python3 magick ffmpeg fd zenity udisksctl; do
     if command -v "$t" >/dev/null 2>&1; then pass "program $t"; else fail "program missing: $t"; fi
   done
-  for t in satty wf-recorder qrencode tesseract-ocr; do
+  for t in wf-recorder qrencode tesseract-ocr; do
     if command -v "$t" >/dev/null 2>&1; then pass "program $t"; else warn "optional program missing: $t (the feature that uses it stays off)"; fi
   done
   if command -v tesseract-ocr >/dev/null 2>&1; then
@@ -616,10 +616,12 @@ verify_dbus() {
 
 verify_elogind() {
   info "Verification: elogind"
-  if [ -d /run/elogind ]; then
-    pass "elogind runtime directory (/run/elogind)"
+  if [ -d /run/elogind ] || [ -d /run/systemd/seats ]; then
+    pass "elogind runtime directory present"
+  elif pgrep -x elogind >/dev/null 2>&1; then
+    pass "elogind is running"
   elif runit_live; then
-    fail "elogind is enabled but /run/elogind is missing"
+    fail "elogind is enabled but no elogind runtime directory was found"
   else
     warn "elogind runtime directory absent (not booted here)"
   fi
@@ -680,12 +682,26 @@ verify_bluetooth() {
 
 audio_probe() {
   info "Verification: audio"
-  local tmp out rc
-  tmp="$(mktemp -d "$TMPDIR_INSTALL/audio.XXXXXX")" || { fail "could not create a temporary directory"; return; }
-  chmod 700 "$tmp"
   if [ "$DRY" = 1 ]; then
-    note "would start a temporary PipeWire session and check wpctl/pactl"
+    note "would check the PipeWire session (live, or a temporary probe)"
+  elif timeout 5 wpctl status >/dev/null 2>&1; then
+    pass "PipeWire session responds (wpctl)"
+    if timeout 5 pactl info >/dev/null 2>&1; then
+      pass "pactl connects to PipeWire ($(pactl info 2>/dev/null | awk -F: '/^Server Name:/{print $2; exit}'))"
+    else
+      fail "pactl cannot connect to PipeWire"
+    fi
+    if timeout 5 wpctl status 2>/dev/null | sed -n "/Sinks:/,/Sources:/p" | grep -q "[0-9]"; then
+      pass "audio device detected by wpctl"
+    elif [ -d /dev/snd ] || grep -qs '[^ ]' /proc/asound/cards; then
+      fail "a sound card exists but wpctl lists no sink or source"
+    else
+      warn "no audio device detected (no sound card in this environment)"
+    fi
   else
+    local tmp out rc
+    tmp="$(mktemp -d "$TMPDIR_INSTALL/audio.XXXXXX")" || { fail "could not create a temporary directory"; return; }
+    chmod 700 "$tmp"
     # A private bus and runtime dir: the running session is never touched.
     # The output goes to a file: a daemon left holding a pipe must not block us.
     rc=0

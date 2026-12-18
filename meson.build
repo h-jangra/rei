@@ -157,6 +157,13 @@ test('media', executable('media-test', 'tests/media/test_media.cpp',
   dependencies: [wlproto_dep, common_deps, sdbus, threads],
   install: false))
 
+# Application lifecycle, session D-Bus discovery, SNI tray watcher and window restoration.
+test('lifecycle', executable('lifecycle-test', 'tests/lifecycle/test_lifecycle.cpp',
+  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c',
+  cpp_args: ['-O0', '-g0'],
+  dependencies: [wlproto_dep, common_deps, sdbus, threads],
+  install: false), timeout: 60)
+
 # The separate programs of the shell are optional (meson_options.txt): `apps` says which ones are built.
 apps = get_option('apps')
 

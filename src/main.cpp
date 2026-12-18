@@ -100,6 +100,7 @@
 #include "monitor_wallpapers.h"
 #include "notify_dbus.h"
 #include "polkit_dbus.h"
+#include "session_bus.h"
 #include "tray_dbus.h"
 #ifdef REI_HAVE_WALLPAPER_EGL
 #include "wallpaper_egl.h"
@@ -410,6 +411,7 @@ int main(int argc, char** argv) {
     app.ready = true;
     app.conflictCheckAt = std::chrono::steady_clock::now() + std::chrono::seconds(5);
     notifsLoad(app);
+    if (rei_open_session_bus(&app.bus) < 0) app.bus = nullptr;
     startNotifications(app);
     startPolkit(app);
     {  // the apps of Tools > Autostart: once per login, not each time the shell restarts (scripts/autostart.py waits for each app's window)
@@ -454,6 +456,7 @@ int main(int argc, char** argv) {
     int ipcFd = listenSocket(sockPath);
     if (ipcFd < 0) std::fprintf(stderr, "warning: could not open %s\n", sockPath.c_str());
     int wmFd = wmEventSocket();  // -1 when MangoWC's watch pipe could not be opened
+    app.wmWatching = wmFd >= 0;
     kbdRead(app);
     awinRead(app);
     std::string wmPending;
@@ -521,7 +524,123 @@ int main(int argc, char** argv) {
         {-1, POLLIN, 0},           // block device changes
         {-1, POLLPRI, 0},          // mount table changes
     };
+    auto barAnyWaiting = [&] {
+        for (const auto& b : app.bars) if (b->rendering.waiting()) return true;
+        return false;
+    };
+    auto flushReadyRenders = [&] {
+        for (auto& b : app.bars) b->rendering.flush();
+        app.dock.rendering.flush();
+        app.sel.rendering.flush();
+        app.panel.rendering.flush();
+        app.media.rendering.flush();
+        app.clockP.rendering.flush();
+        app.amenu.rendering.flush();
+        app.power.rendering.flush();
+        app.dmenu.rendering.flush();
+        app.np.rendering.flush();
+        app.ic.rendering.flush();
+    };
+    auto stepBarAnims = [&](std::chrono::steady_clock::time_point now) -> bool {
+        const bool waiting = barAnyWaiting();
+        bool active = false;
+        const bool want[4] = {app.recording, app.muted, app.netKind == "none", app.batPresent || lowPeripheral(app) != nullptr};
+        for (int i = 0; i < 4; i++) {
+            const double target = want[i] ? 1.0 : 0.0;
+            if (app.statusT[i] != target) {
+                if (!sideBar(app)) app.statusT[i] = target;
+                else active = true;
+            }
+        }
+        const double recTarget = islandActive(app) && islandShowsRec(app) ? 1.0 : 0.0;
+        static double recV = 0;
+        static std::chrono::steady_clock::time_point recLast{};
+        const bool recActive = g_islandRecT != recTarget || recV != 0;
+        const double musicTarget = islandActive(app) && islandShowsMusic(app) ? 1.0 : 0.0;
+        static double musicV = 0;
+        const bool musicActive = app.islandMusicT != musicTarget || musicV != 0;
+        const double trayTarget = app.trayOpen && !app.tray.empty() ? 1.0 : 0.0;
+        const bool trayActive = app.trayT != trayTarget;
+        const bool m3q = !sideBar(app) && widgetStyle(app, "quickactions") == "m3" && inBarLayout(app, "quickactions");
+        const Hit over = m3q && app.hoverBar ? hitTest(*app.hoverBar, app.pointerX, app.pointerY) : HitNone;
+        bool quickActive = false;
+        for (int id = 0; id < 8; id++) {
+            const double target = m3q && (over == kHitQuick + id || (id == kQaRecord && app.recording)) ? 1.0 : 0.0;
+            if (app.quickGrow[id] != target) quickActive = true;
+        }
+        bool wsActive = false;
+        for (auto& bp : app.bars) {
+            Bar& b = *bp;
+            const double target = std::clamp<double>(wsSlotOf(b, wsActiveId(b)), 1, std::max(1, wsShown(app)));
+            if (!(pillStyle(app) || m3Ws(app)) || !b.wsPillSeen || !inBarLayout(app, "workspaces")) { b.wsPill = target; b.wsPillSeen = true; b.wsPillLast = {}; }
+            else if (std::abs(b.wsPill - target) > 0.01) wsActive = true;
+            else { b.wsPill = target; b.wsPillLast = {}; }
+        }
+        if (!(active || recActive || musicActive || trayActive || quickActive || wsActive)) {
+            app.statusLast = {};
+            recLast = {};
+            app.islandLast = {};
+            app.trayLast = {};
+            app.quickGrowLast = {};
+            return false;
+        }
+        if (waiting) return true;
+        bool drew = false;
+        if (active) {
+            const double dt = app.statusLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(now - app.statusLast).count());
+            for (int i = 0; i < 4; i++) {
+                const double target = want[i] ? 1.0 : 0.0;
+                if (app.statusT[i] != target && sideBar(app))
+                    app.statusT[i] = target > app.statusT[i] ? std::min(target, app.statusT[i] + dt / 0.22) : std::max(target, app.statusT[i] - dt / 0.22);
+            }
+            app.statusLast = now;
+            drew = true;
+        } else app.statusLast = {};
+        if (recActive) {
+            const double dt = recLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(now - recLast).count());
+            islandSpring(g_islandRecT, recV, recTarget, dt);
+            recLast = now;
+            drew = true;
+        } else recLast = {};
+        if (musicActive) {
+            const double dt = app.islandLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(now - app.islandLast).count());
+            islandSpring(app.islandMusicT, musicV, musicTarget, dt);
+            app.islandLast = now;
+            drew = true;
+        } else app.islandLast = {};
+        if (trayActive) {
+            const double dt = app.trayLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(now - app.trayLast).count());
+            app.trayT = trayTarget > app.trayT ? std::min(trayTarget, app.trayT + dt / 0.22) : std::max(trayTarget, app.trayT - dt / 0.22);
+            app.trayLast = now;
+            drew = true;
+        } else app.trayLast = {};
+        if (quickActive) {
+            const double dt = app.quickGrowLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(now - app.quickGrowLast).count());
+            for (int id = 0; id < 8; id++) {
+                const double target = m3q && (over == kHitQuick + id || (id == kQaRecord && app.recording)) ? 1.0 : 0.0;
+                if (std::abs(app.quickGrow[id] - target) < 0.004) app.quickGrow[id] = target;
+                else app.quickGrow[id] += (target - app.quickGrow[id]) * (1 - std::exp(-dt * 18));
+            }
+            app.quickGrowLast = now;
+            drew = true;
+        } else app.quickGrowLast = {};
+        if (wsActive) {
+            for (auto& bp : app.bars) {
+                Bar& b = *bp;
+                const double target = std::clamp<double>(wsSlotOf(b, wsActiveId(b)), 1, std::max(1, wsShown(app)));
+                if (std::abs(b.wsPill - target) > 0.01) {
+                    const double dt = b.wsPillLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(now - b.wsPillLast).count());
+                    b.wsPill += (target - b.wsPill) * (1 - std::exp(-dt * 16));
+                    b.wsPillLast = now;
+                    drew = true;
+                } else { b.wsPill = target; b.wsPillLast = {}; }
+            }
+        }
+        if (drew) drawAll(app);
+        return active || recActive || musicActive || trayActive || quickActive || wsActive;
+    };
     auto lastTick = std::chrono::steady_clock::now();
+    hidpi::g_deferQueueMode = true;
 
     while (app.running) {
         while (wl_display_prepare_read(app.display) != 0) wl_display_dispatch_pending(app.display);
@@ -649,129 +768,64 @@ int main(int argc, char** argv) {
             else wakeIn(L.trDue);
         }
         if ((app.cfg.keepAwake != 0) != (app.idler != nullptr)) setKeepAwake(app, app.cfg.keepAwake != 0);
-        {
-            const bool want[4] = {app.recording, app.muted, app.netKind == "none", app.batPresent || lowPeripheral(app) != nullptr};
-            const double dt = app.statusLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(before - app.statusLast).count());
-            bool moving = false;
-            for (int i = 0; i < 4; i++) {
-                const double target = want[i] ? 1.0 : 0.0;
-                if (app.statusT[i] == target) continue;
-                if (!sideBar(app)) { app.statusT[i] = target; continue; }
-                moving = true;
-                app.statusT[i] = target > app.statusT[i] ? std::min(target, app.statusT[i] + dt / 0.22) : std::max(target, app.statusT[i] - dt / 0.22);
-            }
-            app.statusLast = moving ? before : std::chrono::steady_clock::time_point{};
-            if (moving) { timeoutMs = 16; drawAll(app); }
+        if (stepBarAnims(before)) {
+            wakeIn(before + std::chrono::milliseconds(barAnyWaiting() ? 100 : frameStepMs(app)));
+        } else if (islandActive(app) && islandShowsRec(app)) {
+            static long lastSec = -1;
+            const long sec = static_cast<long>(std::chrono::duration<double>(before - g_recStartAt).count());
+            if (sec != lastSec) { lastSec = sec; drawAll(app); }
+            timeoutMs = timeoutMs < 0 ? 500 : std::min(timeoutMs, 500);
         }
-        {
-            const double target = islandActive(app) && islandShowsRec(app) ? 1.0 : 0.0;
-            static double recV = 0;
-            static std::chrono::steady_clock::time_point recLast{};
-            if (g_islandRecT != target || recV != 0) {
-                const double dt = recLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(before - recLast).count());
-                islandSpring(g_islandRecT, recV, target, dt);
-                recLast = before;
-                timeoutMs = 16;
-                drawAll(app);
-            } else {
-                recLast = {};
-                if (target > 0) {
-                    static long lastSec = -1;
-                    const long sec = static_cast<long>(std::chrono::duration<double>(before - g_recStartAt).count());
-                    if (sec != lastSec) { lastSec = sec; drawAll(app); }
-                    timeoutMs = timeoutMs < 0 ? 500 : std::min(timeoutMs, 500);
-                }
-            }
-        }
-        {
-            const double target = islandActive(app) && islandShowsMusic(app) ? 1.0 : 0.0;
-            static double musicV = 0;
-            if (app.islandMusicT != target || musicV != 0) {
-                const double dt = app.islandLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(before - app.islandLast).count());
-                islandSpring(app.islandMusicT, musicV, target, dt);
-                app.islandLast = before;
-                timeoutMs = 16;
-                drawAll(app);
-            } else app.islandLast = std::chrono::steady_clock::time_point{};
-        }
-        {
-            const double target = app.trayOpen && !app.tray.empty() ? 1.0 : 0.0;
-            if (app.trayT != target) {
-                const double dt = app.trayLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(before - app.trayLast).count());
-                app.trayT = target > app.trayT ? std::min(target, app.trayT + dt / 0.22) : std::max(target, app.trayT - dt / 0.22);
-                app.trayLast = before;
-                timeoutMs = 16;
-                drawAll(app);
-            } else app.trayLast = std::chrono::steady_clock::time_point{};
-        }
-        {
-            const bool m3q = !sideBar(app) && widgetStyle(app, "quickactions") == "m3" && inBarLayout(app, "quickactions");
-            const Hit over = m3q && app.hoverBar ? hitTest(*app.hoverBar, app.pointerX, app.pointerY) : HitNone;
-            const double dt = app.quickGrowLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(before - app.quickGrowLast).count());
-            bool moving = false;
-            for (int id = 0; id < 8; id++) {
-                const double target = m3q && (over == kHitQuick + id || (id == kQaRecord && app.recording)) ? 1.0 : 0.0;
-                if (std::abs(app.quickGrow[id] - target) < 0.004) { app.quickGrow[id] = target; continue; }
-                app.quickGrow[id] += (target - app.quickGrow[id]) * (1 - std::exp(-dt * 18));
-                moving = true;
-            }
-            app.quickGrowLast = moving ? before : std::chrono::steady_clock::time_point{};
-            if (moving) { timeoutMs = 16; drawAll(app); }
-        }
-        {
-            bool moving = false;
-            for (auto& bp : app.bars) {
-                Bar& b = *bp;
-                const double target = std::clamp<double>(wsSlotOf(b, wsActiveId(b)), 1, std::max(1, wsShown(app)));
-                if (!(pillStyle(app) || m3Ws(app)) || !b.wsPillSeen || !inBarLayout(app, "workspaces")) { b.wsPill = target; b.wsPillSeen = true; b.wsPillLast = {}; }
-                else if (std::abs(b.wsPill - target) > 0.01) {
-                    const double dt = b.wsPillLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(before - b.wsPillLast).count());
-                    b.wsPill += (target - b.wsPill) * (1 - std::exp(-dt * 16));
-                    b.wsPillLast = before;
-                    moving = true;
-                } else { b.wsPill = target; b.wsPillLast = {}; }
-            }
-            if (moving) { timeoutMs = 16; drawAll(app); }
-        }
-        if (app.trayDirty) timeoutMs = timeoutMs < 0 ? 300 : std::min(timeoutMs, 300);
+        if (app.trayDirty) timeoutMs = timeoutMs < 0 ? 50 : std::min(timeoutMs, 50);
         if (app.cc.open()) {
             ControlCenter& C = app.cc;
             if (before >= C.nextPoll) { ccRunScript("status"); C.nextPoll = before + std::chrono::seconds(12); }
             ccReadStatus(app);
             ccRadioTick(app, before, timeoutMs);
             if (C.configured && ccSignature(app) != C.signature) drawControlCenter(app);
-            timeoutMs = timeoutMs < 0 ? 400 : std::min(timeoutMs, 400);
-            if (C.ticking) { drawControlCenter(app); timeoutMs = 33; }
+            timeoutMs = timeoutMs < 0 ? 1000 : std::min(timeoutMs, 1000);
+            if (C.ticking) {
+                if (!C.frameCallback) drawControlCenter(app);
+                const int ms = C.frameCallback ? 100 : frameStepMs(app);
+                timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
+            }
         }
-        if (app.sel.open() && app.sel.configured && app.sel.bubbleMoving) { drawSelector(app); timeoutMs = 16; }
         if (app.sel.open() && app.sel.configured && !app.sel.msgShown.empty()) {
             const double age = std::chrono::duration<double>(before - app.sel.msgAt).count();
             if (age >= 3.4) { drawSelector(app); timeoutMs = timeoutMs < 0 ? 40 : std::min(timeoutMs, 40); }
             else { const int ms = static_cast<int>((3.4 - age) * 1000) + 5; timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms); }
         }
-        if (app.dmenu.open() && app.dmenu.configured && (dmStep(app) || app.dmenu.animating)) { drawDesktopMenu(app); timeoutMs = 16; }
         mediaWTick(app, before, timeoutMs);
         barMediaTick(app, before, timeoutMs);
         resWTick(app, before, timeoutMs);
         calWTick(app, before, timeoutMs);
         clockWTick(app, before, timeoutMs);
+        dockStepTick(app, before);
         dockWTick(app, before, timeoutMs);
         deskGlideTick(app, before, timeoutMs);
         userWTick(app, before, timeoutMs);
         identifyTick(before, timeoutMs);
-        if (app.launcher.sliding) timeoutMs = 16;
-        if ((app.sel.open() && (app.sel.modeT != app.sel.modeTarget || app.sel.navAnim.moving())) || (app.osd.open() && std::abs(app.osd.shown - app.osd.target) > 0.003)) timeoutMs = 16;
+        if (app.osd.open() && std::abs(app.osd.shown - app.osd.target) > 0.003) {
+            const int ms = frameStepMs(app);
+            timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
+        }
         if (app.osd.open()) {
             if (!popIsOut(app.osd.anim)) wakeIn(app.osd.hideAt);
             if (const auto ow = popWake(app.osd.anim.phase, app.osd.anim.settleAt, std::chrono::steady_clock::now()); ow != std::chrono::steady_clock::time_point::max()) wakeIn(ow);
         }
         if (app.brightDirty && app.brightFd < 0) wakeIn(app.brightSetAt);
-        if (app.cwpA.active) timeoutMs = timeoutMs < 0 ? 16 : std::min(timeoutMs, 16);
+        if (app.cwpA.active) {
+            const int ms = frameStepMs(app);
+            timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
+        }
         for (const auto& b : app.bars)
             if (b->animTo) wakeIn(std::min(b->animNext, b->animStart + std::chrono::milliseconds(b->animMs)));
         for (const auto& n : app.notifs)
             if (n.popup && !n.sticky && !n.leaving) wakeIn(n.hideAt);
-        if (app.np.open() && notifPopupAnimating(app, before)) timeoutMs = timeoutMs < 0 ? 16 : std::min(timeoutMs, 16);
+        if (app.np.open() && notifPopupAnimating(app, before)) {
+            const int ms = app.np.rendering.waiting() ? 100 : frameStepMs(app);
+            timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
+        }
         if (app.repeatKey) {
             const int ms = std::max<int>(1, std::chrono::duration_cast<std::chrono::milliseconds>(app.repeatAt - before).count());
             timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
@@ -825,7 +879,8 @@ int main(int argc, char** argv) {
         fds[22].fd = app.amenu.job.fd;
         fds[26].fd = app.cap.windowFd;
         fds[27].fd = app.privacy.fd;
-        if (timeoutMs == 16 && app.refreshHz > 16) timeoutMs = std::max(1, 1000 / app.refreshHz);  // an animation tick: aim it at the panel's own rate (a flat 16 ms lands between vsyncs on a 120/144 Hz screen and judders)
+        if (timeoutMs == 16 && app.refreshHz > 16) timeoutMs = frameStepMs(app);
+        wl_display_flush(app.display);
         if (poll(fds, std::size(fds), timeoutMs) < 0 && errno != EINTR) {
             wl_display_cancel_read(app.display);
             break;
@@ -872,7 +927,7 @@ int main(int argc, char** argv) {
         }
         syncCatcher(app);
         dockSync(app);
-        if (app.trayDirty && std::chrono::steady_clock::now() - app.trayRead > std::chrono::milliseconds(300)) {
+        if (app.trayDirty && std::chrono::steady_clock::now() - app.trayRead > std::chrono::milliseconds(50)) {
             app.trayDirty = false;
             app.trayRead = std::chrono::steady_clock::now();
             refreshTray(app);
@@ -970,10 +1025,17 @@ int main(int argc, char** argv) {
             if (n == 0 || (n < 0 && errno != EAGAIN)) {  // recorder exited (stopped, crashed, or never started)
                 close(app.recFd);
                 app.recFd = -1;
+                const bool ok = app.recording;
                 app.recording = false;
                 app.recPid = 0;
                 islandLiveRecording(app, false);
                 recAudioCleanup();
+                if (ok && !app.recFile.empty()) {
+                    std::string quoted;
+                    for (const char ch : app.recFile) quoted += ch == '\'' ? "'\\''" : std::string(1, ch);
+                    runDetached({"notify-send", "-a", "rei", "-i", app.recFile.c_str(), "Recording saved", app.recFile.c_str()});
+                }
+                app.recFile.clear();
                 drawAll(app);
             }
         }
@@ -1035,16 +1097,9 @@ int main(int argc, char** argv) {
                 if (std::abs(app.osd.shown - app.osd.target) <= 0.003) app.osd.shown = app.osd.target;
                 drawOsd(app);
             }
-            if (app.sel.open() && app.sel.navAnim.moving()) {
-                app.sel.navAnim.stepNow(std::chrono::steady_clock::now());
-                drawSelector(app);
-            }
-            if (app.sel.open() && app.sel.modeT != app.sel.modeTarget) {
-                const double step = dt / kModeSeconds;
-                app.sel.modeT = app.sel.modeT < app.sel.modeTarget ? std::min(app.sel.modeTarget, app.sel.modeT + step)
-                                                                   : std::max(app.sel.modeTarget, app.sel.modeT - step);
-                drawSelector(app);
-            }
+            dockStepTick(app, now);
+            stepBarAnims(now);
+            flushReadyRenders();
         }
         if (fds[19].revents & POLLIN) onlineDrain(app);
         if (fds[21].revents & (POLLIN | POLLHUP | POLLERR)) pkRead(app);
@@ -1127,11 +1182,13 @@ int main(int argc, char** argv) {
             close(wmFd);
             wmFd = -1;
             fds[4].fd = -1;
+            app.wmWatching = false;
         }
         if (fds[26].fd == app.cap.windowFd && fds[26].revents & (POLLIN | POLLHUP | POLLERR)) capReadWindow(app);
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
     }
 
+    hidpi::g_deferQueueMode = false;
     if (app.recording) stopRecording(app);
     closeDock(app);
     closeControlCenter(app);

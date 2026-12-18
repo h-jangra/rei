@@ -502,13 +502,32 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
         if (dockHit >= kHitDtp && dockHit < kHitDtp + 100) { dtpPress(*app, dockHit - kHitDtp, button); drawAll(*app); return; }
     }
     if (button == kBtnRight) {
+        if (app->onCc && !popIsOut(app->cc.anim) && app->cc.page == CcPageNone) {
+            const int id = ccAt(app->pointerX - app->cc.cardX, app->pointerY - app->cc.cardY);
+            if (id == CcRec) {
+                if (app->recording) stopRecording(*app);
+                else startRecording(*app);
+                drawControlCenter(*app);
+                return;
+            }
+        }
         const Hit rh = app->hoverBar ? hitTest(*app->hoverBar, app->pointerX, app->pointerY) : HitNone;
         if (rh >= kHitTray && rh < kHitTray + 100) trayClick(*app, rh - kHitTray, true);
         else if (rh >= kHitDiv && rh < kHitDiv + 32) toggleDividerPicker(*app, app->hoverBar, rh - kHitDiv);
+        else if (rh >= kHitQuick && rh < kHitTray) {
+            const int qi = rh - kHitQuick;
+            if (qi == kQaRecord) {
+                if (app->recording) stopRecording(*app);
+                else startRecording(*app);
+                drawAll(*app);
+                return;
+            }
+            pickAccent();
+            return;
+        }
         else if (rh == HitNone && app->hoverBar)  // the empty part of the bar: the control center opens where it was clicked
             toggleControlCenter(*app, false, app->hoverBar->connector, sideBar(*app) ? app->pointerY : app->pointerX);
         else if (rh == HitNotif) setDoNotDisturb(*app, !app->cfg.doNotDisturb);  // the alternate action of each widget
-        else if (rh == kHitQuick) pickAccent();
         else if (rh == HitUpdates) startUpdatesNow(*app);
         else if (rh == HitVolume) runDetached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"});
         else if (rh == HitBluetooth) btTogglePower(*app);

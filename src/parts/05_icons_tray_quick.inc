@@ -230,6 +230,13 @@ void refreshTray(App& app) {
         sd_bus_error err = SD_BUS_ERROR_NULL;
         sd_bus_message* rep = nullptr;
         int r = sd_bus_call_method(app.bus, t.bus.c_str(), t.path.c_str(), "org.freedesktop.DBus.Properties", "GetAll", &err, &rep, "s", "org.kde.StatusNotifierItem");
+        if (r < 0) {
+            sd_bus_error_free(&err);
+            err = SD_BUS_ERROR_NULL;
+            rep = nullptr;
+            r = sd_bus_call_method(app.bus, t.bus.c_str(), t.path.c_str(), "org.freedesktop.DBus.Properties", "GetAll", &err, &rep, "s", "org.freedesktop.StatusNotifierItem");
+            if (r >= 0) t.iface = "org.freedesktop.StatusNotifierItem";
+        }
         if (r < 0) { sd_bus_error_free(&err); continue; }
         if (sd_bus_message_enter_container(rep, 'a', "{sv}") >= 0) {
             while (sd_bus_message_enter_container(rep, 'e', "sv") > 0) {
@@ -291,7 +298,8 @@ void trayClick(App& app, int idx, bool right) {
     if (!right && !t.isMenu && trayFocusWindow(app, t)) return;
     const char* method = right || t.isMenu ? "ContextMenu" : "Activate";
     sd_bus_message* m = nullptr;
-    if (sd_bus_message_new_method_call(app.bus, &m, t.bus.c_str(), t.path.c_str(), "org.kde.StatusNotifierItem", method) < 0) return;
+    const char* iface = t.iface.empty() ? "org.kde.StatusNotifierItem" : t.iface.c_str();
+    if (sd_bus_message_new_method_call(app.bus, &m, t.bus.c_str(), t.path.c_str(), iface, method) < 0) return;
     sd_bus_message_append(m, "ii", static_cast<int>(app.pointerX), static_cast<int>(app.pointerY));
     sd_bus_message_set_expect_reply(m, 0);
     sd_bus_send(app.bus, m, nullptr);
@@ -899,6 +907,7 @@ void startRecording(App& app, const std::string& geometry = "", const std::strin
     if (pid < 0) { close(p[0]); return; }
     app.recPid = pid;
     app.recFd = p[0];
+    app.recFile = file;
     app.recording = true;
     islandLiveRecording(app, true);
 }

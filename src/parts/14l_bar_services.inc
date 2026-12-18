@@ -157,6 +157,8 @@ void barModulesSync(App& app) {
 }
 
 bool kbdRead(App& app, const std::string& layoutName = "") {  // layoutName: MangoWC's name from a watch line, so no `mmsg` round trip is needed
+    const long long cfgSig = mangoConfigSig();
+    if (!layoutName.empty() && layoutName == app.kbd.lastInput && cfgSig == app.kbd.lastCfgSig && app.kbd.barW > 0) return false;
     const std::string out = layoutName.empty() ? wmKeyboardsTsv() : wmKeyboardsTsvFromName(layoutName);
     std::vector<std::string> f;
     {
@@ -195,11 +197,8 @@ bool kbdRead(App& app, const std::string& layoutName = "") {  // layoutName: Man
     }
     int width = 0, codeW = 0, m3W = 0;
     if (!list.empty()) {
-        cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
-        cairo_t* cr = mkcr(surf);
-        PangoLayout* layout = pango_cairo_create_layout(cr);
-        PangoFontDescription* fd = pango_font_description_from_string("Sans Bold 10");
-        pango_layout_set_font_description(layout, fd);
+        PangoLayout* layout = measureLayout();
+        pango_layout_set_font_description(layout, cachedFontDesc("Sans Bold 10"));
         std::string code = list[active].code;
         for (char& ch : code) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
         pango_layout_set_text(layout, code.c_str(), -1);
@@ -207,17 +206,15 @@ bool kbdRead(App& app, const std::string& layoutName = "") {  // layoutName: Man
         pango_layout_get_pixel_size(layout, &tw, &th);
         width = 4 + 18 + 4 + tw + 6;
         codeW = tw;
-        PangoFontDescription* m3f = pango_font_description_from_string("Sans");
-        pango_font_description_set_absolute_size(m3f, 15 * PANGO_SCALE);  // (as the updates widget)
+        static PangoFontDescription* m3f = [] {
+            PangoFontDescription* d = pango_font_description_from_string("Sans");
+            pango_font_description_set_absolute_size(d, 15 * PANGO_SCALE);
+            return d;
+        }();
         pango_layout_set_font_description(layout, m3f);
         pango_layout_set_text(layout, list[active].code.c_str(), -1);
         pango_layout_get_pixel_size(layout, &tw, &th);
         m3W = tw;
-        pango_font_description_free(m3f);
-        pango_font_description_free(fd);
-        g_object_unref(layout);
-        cairo_destroy(cr);
-        cairo_surface_destroy(surf);
     }
     bool changed = list.size() != app.kbd.list.size() || active != app.kbd.active || device != app.kbd.device || width != app.kbd.barW || m3W != app.kbd.m3W;
     for (size_t i = 0; !changed && i < list.size(); i++) changed = list[i].code != app.kbd.list[i].code || list[i].name != app.kbd.list[i].name;
@@ -227,6 +224,8 @@ bool kbdRead(App& app, const std::string& layoutName = "") {  // layoutName: Man
     app.kbd.barW = width;
     app.kbd.codeW = codeW;
     app.kbd.m3W = m3W;
+    app.kbd.lastInput = layoutName;
+    app.kbd.lastCfgSig = cfgSig;
     return changed;
 }
 

@@ -16,26 +16,41 @@ void dockPillPath(cairo_t* cr, const App& app, const Rect& p) {
 
 // The soft shadow: a few rounded layers, each a little wider and lower, at a small alpha that adds up to the shadow's 0.3. They are
 // drawn outside the pill only (the card is see-through, so the shadow must not show through it). None for the hug style: it sits on the edge.
-void dockPaintShadow(cairo_t* cr, const App& app, const Rect& p) {
-    if (app.cfg.dockHug) return;
-    constexpr int kLayers = 6;
-    const double r = dockPillRadius(app, p);
-    cairo_save(cr);
-    cairo_rectangle(cr, -1000, -1000, dockLW(app.dock) + 2000.0, dockLH(app.dock) + 2000.0);
-    roundedRect(cr, p.x, p.y, p.w, p.h, r);
-    cairo_set_fill_rule(cr, CAIRO_FILL_RULE_EVEN_ODD);
-    cairo_clip(cr);
-    cairo_matrix_t inv = dockFrame(app.dock);
-    cairo_matrix_invert(&inv);
-    double sx = 0, sy = 3;
-    cairo_matrix_transform_distance(&inv, &sx, &sy);
-    for (int k = 1; k <= kLayers; k++) {
-        const double grow = 2.5 * k;
-        roundedRect(cr, p.x - grow + sx, p.y - grow + sy, p.w + 2 * grow, p.h + 2 * grow, r + grow);
-        setSource(cr, app.color("shadow"), 0.3 / kLayers);
-        cairo_fill(cr);
+void dockPaintShadow(cairo_t* cr, const App& constApp, const Rect& p) {
+    if (constApp.cfg.dockHug) return;
+    DockState& D = const_cast<App&>(constApp).dock;
+    constexpr int kLayers = 6, kPad = 24;
+    const double r = dockPillRadius(constApp, p);
+    const int pw = std::max(1, static_cast<int>(std::ceil(p.w)));
+    const int ph = std::max(1, static_cast<int>(std::ceil(p.h)));
+    const std::string sig = std::to_string(pw) + "x" + std::to_string(ph) + ":" + std::to_string(static_cast<int>(std::llround(r * 10))) + ":" + std::to_string(D.pos);
+    if (!D.shadowMask || D.shadowSig != sig) {
+        if (D.shadowMask) cairo_surface_destroy(D.shadowMask);
+        const int mw = pw + 2 * kPad, mh = ph + 2 * kPad;
+        D.shadowMask = cairo_image_surface_create(CAIRO_FORMAT_A8, mw, mh);
+        cairo_t* mc = mkcr(D.shadowMask);
+        cairo_set_operator(mc, CAIRO_OPERATOR_SOURCE);
+        cairo_set_source_rgba(mc, 0, 0, 0, 0);
+        cairo_paint(mc);
+        cairo_set_operator(mc, CAIRO_OPERATOR_OVER);
+        cairo_matrix_t inv = dockFrame(D);
+        cairo_matrix_invert(&inv);
+        double sx = 0, sy = 3;
+        cairo_matrix_transform_distance(&inv, &sx, &sy);
+        for (int k = 1; k <= kLayers; k++) {
+            const double grow = 2.5 * k;
+            roundedRect(mc, kPad - grow + sx, kPad - grow + sy, p.w + 2 * grow, p.h + 2 * grow, r + grow);
+            cairo_set_source_rgba(mc, 0, 0, 0, 0.3 / kLayers);
+            cairo_fill(mc);
+        }
+        roundedRect(mc, kPad, kPad, p.w, p.h, r);
+        cairo_set_operator(mc, CAIRO_OPERATOR_CLEAR);
+        cairo_fill(mc);
+        cairo_destroy(mc);
+        D.shadowSig = sig;
     }
-    cairo_restore(cr);
+    setSource(cr, constApp.color("shadow"), 1.0);
+    cairo_mask_surface(cr, D.shadowMask, p.x - kPad, p.y - kPad);
 }
 
 void dockPaintPill(cairo_t* cr, const App& app) {
@@ -332,10 +347,11 @@ void dockSetInput(App& app) {
 void dockRedraw(App& app) {
     DockState& D = app.dock;
     if (!D.open() || !D.configured || D.w <= 0 || D.h <= 0) return;
+    if (D.rendering.defer([&app] { dockRedraw(app); })) return;
     const int W = D.w, H = D.h;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, D.scale.factor(), "rei-dock")) return;
-    cairo_surface_t* surface = hf.surface;
+    hidpi::PopupBuffer hf;
+    if (!hf.begin(&D.rendering, true, app.shm, W, H, D.scale.factor(), "rei-dock")) return;
+    cairo_surface_t* surface = hf.pixels().surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
@@ -343,11 +359,17 @@ void dockRedraw(App& app) {
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
     dockPaint(app, cr);
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
+    wl_buffer* buffer = hf.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
     dockSetInput(app);
-    updateBlurRegion(app, D.surface, D.blur, W, H, [&](cairo_t* m) {
+    const std::string blurSig = (D.menuOpen || D.gridOpen || D.gridClosing || D.gridT > 0.001)
+                                    ? std::string{}
+                                    : (std::to_string(W) + "x" + std::to_string(H) + ":" + std::to_string(D.pos) + ":" +
+                                       std::to_string(app.cfg.dockBackground) + ":" + std::to_string(app.cfg.dockHug) + ":" +
+                                       std::to_string(app.cfg.dockRounding) + ":" + std::to_string(static_cast<int>(std::llround(D.pill.x))) + "," +
+                                       std::to_string(static_cast<int>(std::llround(D.pill.y))) + "," + std::to_string(static_cast<int>(std::llround(D.pill.w))) + ":" +
+                                       std::to_string(static_cast<int>(std::llround(D.slide * 1000))));
+    updateBlurRegionCached(app, D.surface, D.blur, blurSig, W, H, [&](cairo_t* m) {
         cairo_save(m);
         const cairo_matrix_t frame = dockFrame(D);
         cairo_transform(m, &frame);
@@ -362,5 +384,5 @@ void dockRedraw(App& app) {
         if (D.menuOpen) dockPaintMenu(m, app);
         dockPaintGrid(m, app);
     });
-    hidpi::present(D.surface, buffer, hf, D.scale);
+    hf.present(&D.rendering, D.surface, buffer, D.scale);
 }

@@ -5,6 +5,7 @@ bool awinUpdate(App& app, std::string cls, std::string title) {
         cls = ("Desktop");
         title = std::string(("Workspace")) + " " + std::to_string(app.workspace);
     }
+    if (app.awin.barW > 0 && cls == app.awin.cls && title == app.awin.title) return false;
     std::string iconFor;
     if (hasWindow) {
         ensureApps(app);
@@ -19,33 +20,24 @@ bool awinUpdate(App& app, std::string cls, std::string title) {
         }
         app.awin.iconFor = iconFor;
     }
-    cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
-    cairo_t* cr = mkcr(surf);
-    PangoLayout* layout = pango_cairo_create_layout(cr);
+    PangoLayout* layout = measureLayout();
     int widest = 0, widths[2] = {0, 0}, idx = 0;
     for (const auto& [font, text] : {std::pair<const char*, const std::string*>{"Sans 8", &cls}, {"Sans 10", &title}}) {
-        PangoFontDescription* fd = pango_font_description_from_string(font);
-        pango_layout_set_font_description(layout, fd);
+        pango_layout_set_font_description(layout, cachedFontDesc(font));
         pango_layout_set_text(layout, text->c_str(), -1);
         int tw = 0, th = 0;
         pango_layout_get_pixel_size(layout, &tw, &th);
         widest = std::max(widest, tw);
         widths[idx++] = std::min(tw, 280);
-        pango_font_description_free(fd);
     }
     int m3Widest = 0;
     for (const auto& [font, text] : {std::pair<const char*, const std::string*>{"Sans 9", &cls}, {"Sans 11", &title}}) {
-        PangoFontDescription* fd = pango_font_description_from_string(font);
-        pango_layout_set_font_description(layout, fd);
+        pango_layout_set_font_description(layout, cachedFontDesc(font));
         pango_layout_set_text(layout, text->c_str(), -1);
         int tw = 0, th = 0;
         pango_layout_get_pixel_size(layout, &tw, &th);
         m3Widest = std::max(m3Widest, tw);
-        pango_font_description_free(fd);
     }
-    g_object_unref(layout);
-    cairo_destroy(cr);
-    cairo_surface_destroy(surf);
     const int width = std::min(widest + 12, 280), m3 = std::min(m3Widest + 12, 280);
     const bool changed = cls != app.awin.cls || title != app.awin.title || width != app.awin.barW || m3 != app.awin.m3W;
     app.awin.cls = cls;

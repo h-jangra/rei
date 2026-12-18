@@ -32,8 +32,8 @@ bool blurAvailable(const App& app) {
     return app.bgEffectManager != nullptr && app.blurCapable;
 }
 
-std::vector<std::pair<int, int>> blurRowRuns(const unsigned char* row, int width) {
-    std::vector<std::pair<int, int>> runs;
+void blurRowRuns(const unsigned char* row, int width, std::vector<std::pair<int, int>>& runs) {
+    runs.clear();
     int x = 0;
     while (x < width) {
         while (x < width && row[x] < kBlurCoverage) x++;
@@ -41,30 +41,61 @@ std::vector<std::pair<int, int>> blurRowRuns(const unsigned char* row, int width
         while (x < width && row[x] >= kBlurCoverage) x++;
         if (x > start) runs.emplace_back(start, x);
     }
-    return runs;
 }
 
 std::vector<BlurRect> blurRectsOf(cairo_surface_t* mask, int width, int height) {
+    if (width <= 0 || height <= 0) return {};
     cairo_surface_flush(mask);
     const unsigned char* px = cairo_image_surface_get_data(mask);
     const int stride = cairo_image_surface_get_stride(mask);
     struct OpenRun { int x0, x1, y0; };
-    std::vector<OpenRun> open;
+    std::vector<OpenRun> open, next;
+    std::vector<std::pair<int, int>> runs, prevRuns;
     std::vector<BlurRect> done;
+    const unsigned char* prevRow = nullptr;
     for (int y = 0; y <= height; y++) {
-        const auto runs = y < height ? blurRowRuns(px + y * stride, width) : std::vector<std::pair<int, int>>{};
-        std::vector<OpenRun> next;
-        for (const auto& [x0, x1] : runs) {
-            const auto same = std::find_if(open.begin(), open.end(), [&](const OpenRun& o) { return o.x0 == x0 && o.x1 == x1; });
-            if (same != open.end()) {
-                next.push_back(*same);
-                open.erase(same);
+        if (y < height) {
+            const unsigned char* row = px + y * stride;
+            if (prevRow && std::memcmp(row, prevRow, static_cast<size_t>(width)) == 0) {
+                prevRow = row;
+                continue;
+            }
+            blurRowRuns(row, width, runs);
+            if (prevRow && runs == prevRuns) {
+                prevRow = row;
+                continue;
+            }
+            prevRow = row;
+            prevRuns = runs;
+        } else {
+            runs.clear();
+        }
+        next.clear();
+        size_t oi = 0, ri = 0;
+        while (ri < runs.size() && oi < open.size()) {
+            const auto [rx0, rx1] = runs[ri];
+            const OpenRun& o = open[oi];
+            if (o.x0 == rx0 && o.x1 == rx1) {
+                next.push_back(o);
+                oi++;
+                ri++;
+            } else if (o.x0 < rx0 || (o.x0 == rx0 && o.x1 < rx1)) {
+                done.push_back({o.x0, o.y0, o.x1 - o.x0, y - o.y0});
+                oi++;
             } else {
-                next.push_back({x0, x1, y});
+                next.push_back({rx0, rx1, y});
+                ri++;
             }
         }
-        for (const OpenRun& o : open) done.push_back({o.x0, o.y0, o.x1 - o.x0, y - o.y0});
-        open = std::move(next);
+        while (oi < open.size()) {
+            const OpenRun& o = open[oi++];
+            done.push_back({o.x0, o.y0, o.x1 - o.x0, y - o.y0});
+        }
+        while (ri < runs.size()) {
+            const auto [rx0, rx1] = runs[ri++];
+            next.push_back({rx0, rx1, y});
+        }
+        open.swap(next);
     }
     if (done.size() <= kBlurMaxRects) return done;
     int left = width, top = height, right = 0, bottom = 0;
@@ -111,9 +142,17 @@ void updateBlurRegion(App& app, wl_surface* surface, BlurSurface& blur, int w, i
     sendBlurRegion(app, surface, blur, rects);
 }
 
+void updateBlurRegionCached(App& app, wl_surface* surface, BlurSurface& blur, const std::string& sig, int w, int h, const std::function<void(cairo_t*)>& paintShape) {
+    if (!blurAvailable(app) || surface == nullptr || w <= 0 || h <= 0) return;
+    if (!sig.empty() && sig == blur.lastSig) return;
+    updateBlurRegion(app, surface, blur, w, h, paintShape);
+    blur.lastSig = sig;
+}
+
 // Destroys the blur object of a surface. Call it before the surface's wl_surface is destroyed (the protocol forbids the other order).
 void releaseBlurSurface(BlurSurface& blur) {
     if (blur.object) ext_background_effect_surface_v1_destroy(blur.object);
     blur.object = nullptr;
     blur.sent.clear();
+    blur.lastSig.clear();
 }

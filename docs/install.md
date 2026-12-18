@@ -38,7 +38,7 @@ sudo pacman -S --needed \
   wayland wayland-protocols wlroots0.19 xorg-xwayland libxkbcommon \
   cairo pango gdk-pixbuf2 librsvg libwebp libjxl libheif lcms2 \
   pipewire wireplumber playerctl polkit \
-  grim slurp satty wf-recorder jq \
+  grim slurp wf-recorder jq \
   libqalculate \
   noto-fonts ttf-jetbrains-mono ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols-mono \
   ttf-material-symbols-variable-git papirus-icon-theme
@@ -54,7 +54,7 @@ sudo xbps-install -S \
   wayland-devel wayland-protocols wlroots0.19-devel xorg-server-xwayland libxkbcommon-devel \
   cairo-devel pango-devel gdk-pixbuf-devel librsvg-devel libwebp-devel libjxl-devel libheif-devel lcms2-devel \
   pipewire wireplumber playerctl polkit \
-  grim slurp satty wf-recorder jq \
+  grim slurp wf-recorder jq \
   libqalculate libqalculate-devel \
   noto-fonts-ttf font-material-design-icons-ttf papirus-icon-theme
 ```

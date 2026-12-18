@@ -54,7 +54,6 @@ python3-Pillow
 grim
 slurp
 wf-recorder
-satty
 wl-clipboard
 cliphist
 qrencode

@@ -407,8 +407,12 @@ void mediaStepLyricSpring(MediaPanel& M, std::chrono::steady_clock::time_point n
     const double dt = M.lyricLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(now - M.lyricLast).count());
     M.lyricLast = now;
     constexpr double kStiffness = 180, kDamping = 12;
-    M.lyricV += (kStiffness * (target - M.lyricT) - kDamping * M.lyricV) * dt;
-    M.lyricT += M.lyricV * dt;
+    const int n = std::max(1, static_cast<int>(std::ceil(dt / 0.004)));
+    const double h = dt / n;
+    for (int i = 0; i < n; i++) {
+        M.lyricV += (kStiffness * (target - M.lyricT) - kDamping * M.lyricV) * h;
+        M.lyricT += M.lyricV * h;
+    }
     M.lyricMoving = std::fabs(target - M.lyricT) > 0.001 || std::fabs(M.lyricV) > 0.01;
     if (!M.lyricMoving) { M.lyricT = target; M.lyricV = 0; }
 }
@@ -418,8 +422,12 @@ void mediaStepEqSpring(MediaPanel& M, std::chrono::steady_clock::time_point now)
     const double dt = M.eqLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(now - M.eqLast).count());
     M.eqLast = now;
     constexpr double kStiffness = 180, kDamping = 12;
-    M.eqV += (kStiffness * (target - M.eqT) - kDamping * M.eqV) * dt;
-    M.eqT += M.eqV * dt;
+    const int n = std::max(1, static_cast<int>(std::ceil(dt / 0.004)));
+    const double h = dt / n;
+    for (int i = 0; i < n; i++) {
+        M.eqV += (kStiffness * (target - M.eqT) - kDamping * M.eqV) * h;
+        M.eqT += M.eqV * h;
+    }
     M.eqMoving = std::fabs(target - M.eqT) > 0.001 || std::fabs(M.eqV) > 0.01;
     if (!M.eqMoving) { M.eqT = target; M.eqV = 0; }
 }
@@ -648,7 +656,7 @@ void drawMediaPanel(App& app) {
     const auto lerp = [&](double a, double b) { return a + (b - a) * t; };
     const int W = kMediaSurfW, H = kMediaSurfH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&M.rendering, app.cfg.renderOptimizations, app.shm, W, H, M.scale.factor(), "rei-media")) return;
+    if (!frame.begin(&M.rendering, true, app.shm, W, H, M.scale.factor(), "rei-media")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
     popGroupBegin(cr);
 
@@ -1287,26 +1295,36 @@ bool mediaAnimating(const App& app) {
 }
 
 std::chrono::steady_clock::time_point mediaWake(const App& app) {
-    const auto base = mediaAnimating(app) ? app.media.nextFrame : app.media.nextPoll;
-    if (!app.media.configured) return base;
-    return std::min(base, popWake(app.media.anim.phase, app.media.anim.settleAt, std::chrono::steady_clock::now()));
+    const MediaPanel& M = app.media;
+    const auto now = std::chrono::steady_clock::now();
+    if (!M.configured) return mediaAnimating(app) ? M.nextFrame : M.nextPoll;
+    const bool smooth = M.lyricMoving || M.eqMoving || M.drag != 0;
+    auto wake = popupAnimWake(M.rendering, M.anim.phase, M.anim.settleAt, smooth, app, now);
+    if (wake != std::chrono::steady_clock::time_point::max()) return std::min(wake, M.nextPoll);
+    if (mediaAnimating(app)) {
+        return std::min(M.nextPoll, M.rendering.waiting() ? now + std::chrono::milliseconds(100) : M.nextFrame);
+    }
+    return M.nextPoll;
 }
 
 void tickMediaPanel(App& app, std::chrono::steady_clock::time_point now) {
     MediaPanel& M = app.media;
     if (!M.open()) return;
-    if (M.configured) {
-        bool moving = false;
-        if (popTick(M.anim, now, moving)) { closeMediaPanel(app); return; }
-        if (moving) { drawMediaPanel(app); M.nextFrame = now + std::chrono::milliseconds(kMediaFrameMs); }
-    }
     if (now >= M.nextPoll && M.drag == 0) {
         const std::string before = M.status;
         pollMedia(app);
         if (M.status == "Playing") startCava(app); else if (before == "Playing") stopCava(app);
-        if (M.configured && !mediaAnimating(app)) drawMediaPanel(app);
+        if (M.configured && !mediaAnimating(app) && M.anim.phase == kPopOpen && !M.rendering.waiting()) drawMediaPanel(app);
     }
-    if (mediaAnimating(app) && now >= M.nextFrame) {
+    if (!M.configured) return;
+    if (M.anim.phase != kPopGone && M.rendering.waiting()) return;
+    bool moving = false;
+    if (popTick(M.anim, now, moving)) { closeMediaPanel(app); return; }
+    const bool smooth = moving || M.lyricMoving || M.eqMoving || M.drag != 0;
+    if (smooth) {
+        drawMediaPanel(app);
+        M.nextFrame = now + std::chrono::milliseconds(kMediaFrameMs);
+    } else if (mediaAnimating(app) && now >= M.nextFrame) {
         M.nextFrame = now + std::chrono::milliseconds(kMediaFrameMs);
         drawMediaPanel(app);
     }

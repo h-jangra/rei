@@ -11,6 +11,7 @@
 #include <string>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <unordered_map>
 #include <vector>
 
 namespace icon_theme {
@@ -116,20 +117,43 @@ inline std::string findInTheme(const IconTheme& t, const std::string& name, int 
 
 inline std::string currentIconTheme(const std::string& home) {
     static std::string kept;
+    static std::string keptHome;
     static struct timespec keptStamp = {};
     static std::chrono::steady_clock::time_point keptAt{};
     static bool have = false;
     struct stat st = {};
     const bool statOk = stat((home + "/.config/dconf/user").c_str(), &st) == 0;
     const auto now = std::chrono::steady_clock::now();
-    if (have && (statOk ? (st.st_mtim.tv_sec == keptStamp.tv_sec && st.st_mtim.tv_nsec == keptStamp.tv_nsec) : now - keptAt < std::chrono::seconds(5))) return kept;
-    FILE* f = popen("gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null", "r");
-    char buf[128] = {};
-    const char* got = f ? std::fgets(buf, sizeof buf, f) : nullptr;
-    if (f) pclose(f);
-    std::string v = got ? buf : "";
+    if (have && home == keptHome &&
+        (statOk ? (st.st_mtim.tv_sec == keptStamp.tv_sec && st.st_mtim.tv_nsec == keptStamp.tv_nsec)
+                : now - keptAt < std::chrono::seconds(30)))
+        return kept;
+    std::string v;
+    if (!statOk) {
+        for (const char* rel : {"/.config/gtk-4.0/settings.ini", "/.config/gtk-3.0/settings.ini"}) {
+            std::ifstream gf(home + rel);
+            std::string line;
+            while (std::getline(gf, line)) {
+                if (line.rfind("gtk-icon-theme-name", 0) != 0) continue;
+                const size_t eq = line.find('=');
+                if (eq == std::string::npos) continue;
+                const size_t b = line.find_first_not_of(" \t", eq + 1);
+                const size_t e = line.find_last_not_of(" \t\r\n");
+                if (b != std::string::npos && e != std::string::npos && e >= b) { v = line.substr(b, e - b + 1); break; }
+            }
+            if (!v.empty()) break;
+        }
+    }
+    if (v.empty()) {
+        FILE* f = popen("gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null", "r");
+        char buf[128] = {};
+        const char* got = f ? std::fgets(buf, sizeof buf, f) : nullptr;
+        if (f) pclose(f);
+        v = got ? buf : "";
+    }
     v.erase(std::remove_if(v.begin(), v.end(), [](char c) { return c == '\'' || c == '\n' || c == '"'; }), v.end());
     kept = v.empty() ? "hicolor" : v;
+    keptHome = home;
     keptStamp = st.st_mtim;
     keptAt = now;
     have = true;
@@ -140,33 +164,60 @@ inline std::string lookup(const std::string& name, int size, const std::string& 
     if (name.empty()) return "";
     if (name[0] == '/') return access(name.c_str(), R_OK) == 0 ? name : "";
     static std::map<std::string, IconTheme> cache;
-    const auto theme = [&](const std::string& key) -> const IconTheme& {
-        auto it = cache.find(key);
-        if (it == cache.end()) it = cache.emplace(key, loadTheme(key, home)).first;
+    static std::string cachedTheme, cachedHome;
+    struct LookupEntry {
+        std::string path;
+        std::chrono::steady_clock::time_point checkedAt{};
+    };
+    static std::unordered_map<std::string, LookupEntry> lookupCache;
+    const std::string curTheme = currentIconTheme(home);
+    if (curTheme != cachedTheme || home != cachedHome) {
+        lookupCache.clear();
+        cachedTheme = curTheme;
+        cachedHome = home;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    const std::string key = std::to_string(size) + "\n" + name;
+    if (auto it = lookupCache.find(key); it != lookupCache.end()) {
+        if (!it->second.path.empty()) {
+            if (now - it->second.checkedAt < std::chrono::seconds(10) || access(it->second.path.c_str(), R_OK) == 0) {
+                it->second.checkedAt = now;
+                return it->second.path;
+            }
+        } else if (now - it->second.checkedAt < std::chrono::seconds(30)) {
+            return "";
+        }
+    }
+    const auto theme = [&](const std::string& k) -> const IconTheme& {
+        auto it = cache.find(k);
+        if (it == cache.end()) it = cache.emplace(k, loadTheme(k, home)).first;
         return it->second;
     };
-    std::vector<std::string> todo = {currentIconTheme(home)}, seen;
+    std::string found;
+    std::vector<std::string> todo = {curTheme}, seen;
     for (size_t i = 0; i < todo.size(); i++) {
         const std::string th = todo[i];
         if (std::find(seen.begin(), seen.end(), th) != seen.end()) continue;
         seen.push_back(th);
         const IconTheme& entry = theme(th);
-        const std::string hit = findInTheme(entry, name, size);
-        if (!hit.empty()) return hit;
+        found = findInTheme(entry, name, size);
+        if (!found.empty()) break;
         for (const auto& parent : entry.inherits) todo.push_back(parent);
     }
-    if (std::find(seen.begin(), seen.end(), "hicolor") == seen.end()) {
-        const std::string hit = findInTheme(theme("hicolor"), name, size);
-        if (!hit.empty()) return hit;
-    }
-    for (const char* ext : {".svg", ".png"}) {
-        const std::string path = std::string("/usr/share/pixmaps/") + name + ext;
-        if (access(path.c_str(), R_OK) == 0) return path;
+    if (found.empty() && std::find(seen.begin(), seen.end(), "hicolor") == seen.end())
+        found = findInTheme(theme("hicolor"), name, size);
+    if (found.empty()) {
+        for (const char* ext : {".svg", ".png"}) {
+            const std::string path = std::string("/usr/share/pixmaps/") + name + ext;
+            if (access(path.c_str(), R_OK) == 0) { found = path; break; }
+        }
     }
     // The installer ships Papirus, which covers applications missing from some themes.
-    if (std::find(seen.begin(), seen.end(), "Papirus") == seen.end())
-        return findInTheme(theme("Papirus"), name, size);
-    return "";
+    if (found.empty() && std::find(seen.begin(), seen.end(), "Papirus") == seen.end())
+        found = findInTheme(theme("Papirus"), name, size);
+    if (lookupCache.size() >= 4096) lookupCache.clear();
+    lookupCache[key] = LookupEntry{found, now};
+    return found;
 }
 
 }  // namespace icon_theme

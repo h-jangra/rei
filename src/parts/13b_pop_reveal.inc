@@ -1,5 +1,5 @@
 
-constexpr double kPopInSeconds = 0.34, kPopSwallowSeconds = 0.17, kPopOvershoot = 1.3, kPopSettleSeconds = 0.08;
+constexpr double kPopInSeconds = 0.24, kPopSwallowSeconds = 0.14, kPopOvershoot = 1.15, kPopSettleSeconds = 0.05;
 
 bool popStep(int& phase, double& reveal, double from, std::chrono::steady_clock::time_point animStart,
              std::chrono::steady_clock::time_point& settleAt, std::chrono::steady_clock::time_point now, double overshoot = kPopOvershoot, double inSeconds = 0, double outSeconds = 0) {
@@ -33,6 +33,13 @@ std::chrono::steady_clock::time_point popWake(int phase, std::chrono::steady_clo
     return std::chrono::steady_clock::time_point::max();
 }
 
+std::chrono::steady_clock::time_point popupAnimWake(const hidpi::PopupRender& r, int phase, std::chrono::steady_clock::time_point settleAt, bool extraMoving, const App& app, std::chrono::steady_clock::time_point now) {
+    if (phase == kPopGone) return settleAt;
+    if (phase == kPopIn || phase == kPopOut || extraMoving)
+        return now + std::chrono::milliseconds(r.waiting() ? 100 : frameStepMs(app));
+    return std::chrono::steady_clock::time_point::max();
+}
+
 void popGroupBegin(cairo_t* cr) { cairo_push_group(cr); }
 constexpr double kPopSlidePx = 36, kPopZoomFrom = 0.88;
 cairo_matrix_t popSourceMatrix(double rev, double ox, double oy, double cx, double cy) {
@@ -60,7 +67,9 @@ void popPaintSource(cairo_t* cr, double rev, double ox, double oy, double alpha)
     cairo_clip_extents(cr, &x1, &y1, &x2, &y2);
     const auto m = popSourceMatrix(rev, ox, oy, (x1 + x2) / 2, (y1 + y2) / 2);
     if (g_animStyle != "boing") alpha *= std::clamp(rev, 0.0, 1.0);
-    cairo_pattern_set_matrix(cairo_get_source(cr), &m);
+    cairo_pattern_t* pat = cairo_get_source(cr);
+    cairo_pattern_set_filter(pat, CAIRO_FILTER_BILINEAR);
+    cairo_pattern_set_matrix(pat, &m);
     cairo_paint_with_alpha(cr, alpha);
 }
 
@@ -74,6 +83,17 @@ void popPaintGrown(cairo_t* cr, double rev, double ox, double oy, double alpha, 
     popGroupBegin(cr);
     paint();
     popGroupEnd(cr, rev, ox, oy, alpha);
+}
+
+template <class Paint>
+void popPaintMask(cairo_t* cr, double rev, double ox, double oy, double cx, double cy, Paint paint) {
+    cairo_matrix_t m = popSourceMatrix(rev, ox, oy, cx, cy);
+    if (cairo_matrix_invert(&m) == CAIRO_STATUS_SUCCESS) {
+        cairo_save(cr);
+        cairo_transform(cr, &m);
+        paint();
+        cairo_restore(cr);
+    }
 }
 
 double popReach(const App& app) {

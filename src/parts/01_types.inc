@@ -74,6 +74,7 @@ struct BlurRect { int x = 0, y = 0, w = 0, h = 0; bool operator==(const BlurRect
 struct BlurSurface {
     ext_background_effect_surface_v1* object = nullptr;
     std::vector<BlurRect> sent;
+    std::string lastSig;
 };
 
 struct GroupSpan { double x0, x1, rl, rr; bool hidden = false; };  // (hidden: the widget has a look of its own in the Separated style, and the cell is not painted behind it)
@@ -520,7 +521,7 @@ struct Config {
 
 struct AppAction { std::string name, icon, exec; };
 struct AppEntry {
-    std::string id, name, generic, comment, keywords, icon, exec, wmClass;
+    std::string id, name, generic, comment, keywords, icon, exec, wmClass, desktopPath, workDir;
     bool terminal = false;
     std::vector<AppAction> actions;
 };
@@ -551,6 +552,8 @@ struct Launcher {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
     BlurSurface blur;
+    cairo_surface_t* shadowMask = nullptr;
+    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     wl_callback* frameCallback = nullptr;
@@ -631,6 +634,8 @@ struct PolkitDlg {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
     BlurSurface blur;
+    cairo_surface_t* shadowMask = nullptr;
+    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     int w = 0, h = 0;
@@ -708,6 +713,8 @@ struct ControlCenter {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
     BlurSurface blur;
+    cairo_surface_t* shadowMask = nullptr;
+    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     wl_callback* frameCallback = nullptr;
@@ -765,7 +772,10 @@ struct NotifPopup {
     };
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
+    cairo_surface_t* shadowMask = nullptr;
+    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false, bottom = false, followsWidget = false;
     wl_output* widgetOutput = nullptr;
@@ -860,6 +870,7 @@ struct Selector {
     std::deque<std::pair<std::string, std::string>> jobs;
     int inflight = 0;
     double modeT = 1, modeTarget = 1;
+    std::chrono::steady_clock::time_point modeLast{};
     TabAnim navAnim;
     int panelH = 0;
     int gridY = 0;
@@ -1029,7 +1040,7 @@ struct MediaPanel {
 
 // One item of the system tray (StatusNotifierItem): what the app told us about itself, and its icon ready to paint.
 struct TrayIcon {
-    std::string bus, path, id, title, status, iconName, themePath;
+    std::string bus, path, iface = "org.kde.StatusNotifierItem", id, title, status, iconName, themePath;
     std::string menu;
     bool isMenu = false;
     int pw = 0, ph = 0;
@@ -1047,6 +1058,8 @@ struct TrayMenu {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
     BlurSurface blur;
+    cairo_surface_t* shadowMask = nullptr;
+    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     std::string bus, path;
@@ -1072,7 +1085,10 @@ struct BtMenu {
     };
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
+    cairo_surface_t* shadowMask = nullptr;
+    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     Bar* bar = nullptr;
@@ -1121,7 +1137,10 @@ struct DrivesMenu {
     };
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
+    cairo_surface_t* shadowMask = nullptr;
+    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     Bar* bar = nullptr;
@@ -1140,7 +1159,10 @@ struct DrivesMenu {
 struct IslandCard {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
+    cairo_surface_t* shadowMask = nullptr;
+    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     Bar* bar = nullptr;
@@ -1658,7 +1680,10 @@ struct DockState {
     int gapOut = 5;  // the gap the dock keeps from the screen edge (matches the window gap)
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
+    cairo_surface_t* shadowMask = nullptr;
+    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     wl_output* output = nullptr;
     bool configured = false;
@@ -1761,7 +1786,12 @@ struct App {
         std::chrono::steady_clock::time_point titleDue{};
         std::optional<std::pair<std::string, std::string>> pendingTitle;
     } awin;
-    struct { std::vector<KbdLayout> list; std::vector<std::string> variants; int active = 0; std::string device; int barW = 0, codeW = 0, m3W = 0; } kbd;
+    struct { std::vector<KbdLayout> list; std::vector<std::string> variants; int active = 0; std::string device; int barW = 0, codeW = 0, m3W = 0;
+        std::string lastInput; long long lastCfgSig = -1;
+    } kbd;
+    bool wmWatching = false, wmHasWatch = false, wmHasActiveFullscreen = false, wmActiveFullscreen = false;
+    long long wmActiveClientId = -1;
+    std::string wmLastWatchLine, wmTagsSig, wmActiveMonitor, wmKeyboardName, wmActiveAppid;
     int cavaFps = 0;
     std::vector<double> vizShown;
     std::chrono::steady_clock::time_point vizNext{};
@@ -1801,6 +1831,7 @@ struct App {
     bool recording = false;
     pid_t recPid = 0;
     int recFd = -1;
+    std::string recFile;
     int notifCount = 0;
     bool muted = false;
     std::vector<TrayIcon> tray;
@@ -1817,6 +1848,7 @@ struct App {
     bool periphEverRead = false;
     struct Resources {
         double cpu = 0, ram = 0, swap = 0, disk = 0, temp = 0; unsigned long long idle = 0, total = 0; std::string tempPath;
+        bool tempPathChecked = false;
         double ramUsedGb = 0, ramTotalGb = 0, diskUsedGb = 0, diskTotalGb = 0, tempC = -1;
         gpuinfo::Sample gpu;                         // the graphics card (read while a card that shows it is open)
         gpuinfo::Sample gpuNvidia;                   // the last answer of nvidia-smi
@@ -1936,6 +1968,7 @@ struct App {
     bool brightJobIsGet = false;
     std::vector<AppEntry> apps;
     time_t appsStamp = 0;
+    std::chrono::steady_clock::time_point appsCheckedAt{};
     bool onLauncher = false;
     xkb_context* xkbCtx = nullptr;
     xkb_keymap* xkbMap = nullptr;
@@ -2543,4 +2576,8 @@ double wsXOf(const Bar& bar, int id) {
         x += wsPlacement(bar, wsTotalW(app, bar), false).regular;
     for (int i = 1; i < id; i++) x += wsWidth(app, i, wsIsActive(bar, i)) + wsGap(app);
     return x;
+}
+
+inline int frameStepMs(const App& app) {
+    return app.refreshHz > 16 ? std::max(1, 1000 / app.refreshHz) : 16;
 }

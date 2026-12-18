@@ -147,7 +147,7 @@ bool popupCanvasBegin(PopupFrame& f, const char* name, int cardW, int cardH, con
     f.H = cardH + 2 * room;
     f.scale = &scale;
     f.rendering = rendering;
-    if (!f.buffer.begin(rendering, app && app->cfg.renderOptimizations, app ? app->shm : nullptr, f.W, f.H, scale.factor(), name)) return false;
+    if (!f.buffer.begin(rendering, true, app ? app->shm : nullptr, f.W, f.H, scale.factor(), name)) return false;
     f.cr = mkcr(f.buffer.pixels().surface);
     cairo_translate(f.cr, room, room);
     return true;
@@ -185,7 +185,8 @@ bool popupFrameBegin(App& app, PopupFrame& f, const char* name, int cardW, int c
 void popupFrameCommit(App& app, PopupFrame& f, wl_surface* surface, BlurSurface& blur, int cardW, int cardH, double radius) {
     wl_buffer* buffer = popupFrameBuffer(app, f);
     if (!buffer) return;
-    updateBlurRegion(app, surface, blur, f.W, f.H, [&](cairo_t* m) {
+    const std::string bsig = std::to_string(f.W) + "x" + std::to_string(f.H) + ":" + std::to_string(cardW) + "x" + std::to_string(cardH) + ":" + std::to_string(static_cast<int>(std::llround(radius * 10)));
+    updateBlurRegionCached(app, surface, blur, bsig, f.W, f.H, [&](cairo_t* m) {
         cairo_translate(m, kTmRoom, kTmRoom);
         roundedRect(m, 0, 0, cardW, cardH, radius);
         cairo_fill(m);
@@ -521,7 +522,7 @@ void drawDesktopMenu(App& app) {
     dmStepSprings();
     const int W = D.surfW, H = D.surfH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&D.rendering, app.cfg.renderOptimizations, app.shm, W, H, D.scale.factor(), "rei-desktop-menu")) return;
+    if (!frame.begin(&D.rendering, true, app.shm, W, H, D.scale.factor(), "rei-desktop-menu")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
     const bool grown = D.anim.phase != kPopOpen;
     const double rev = std::max(0.0, D.anim.reveal);
@@ -839,7 +840,8 @@ void drawDesktopMenu(App& app) {
     cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    updateBlurRegion(app, D.surface, D.blur, W, H, [&](cairo_t* m) {
+    const std::string blurSig = !grown ? ("dm:" + std::to_string(W) + "x" + std::to_string(H) + ":" + std::to_string(D.subOpen) + ":" + std::to_string(static_cast<int>(D.sub.x)) + "," + std::to_string(static_cast<int>(D.sub.y))) : "";
+    updateBlurRegionCached(app, D.surface, D.blur, blurSig, W, H, [&](cairo_t* m) {
         if (grown && rev <= 0.001) return;
         const auto pieces = [&] {
             roundedRect(m, D.card.x + 8, D.card.y + 8, kDmCardW - 16, kDmCarH, kDmCarRadius);
@@ -853,7 +855,8 @@ void drawDesktopMenu(App& app) {
                 cairo_fill(m);
             }
         };
-        if (grown) popPaintGrown(m, rev, D.ox, D.oy, 1.0, pieces);
+        const double cx = D.card.x + kDmCardW / 2.0, cy = D.card.y + kDmCardH / 2.0;
+        if (grown) popPaintMask(m, rev, D.ox, D.oy, cx, cy, pieces);
         else pieces();
     });
     wl_region* region = wl_compositor_create_region(app.compositor);
@@ -941,20 +944,23 @@ void dmenuMotion(App& app);
 void tickDesktopMenu(App& app, std::chrono::steady_clock::time_point now) {
     DesktopMenu& D = app.dmenu;
     if (!D.open() || !D.configured) return;
+    if (D.anim.phase != kPopGone && D.rendering.waiting()) return;
     const int before = D.anim.phase;
     bool moving = false;
     if (popTick(D.anim, now, moving)) { closeDesktopMenu(app); return; }
     bool subMoving = false;
     if (D.subShown) popTick(D.subAnim, now, subMoving);
-    if (moving || subMoving || before != D.anim.phase || (D.subShown && D.subAnim.phase == kPopOpen && D.subAnim.reveal < 1)) drawDesktopMenu(app);
+    const bool stepped = dmStep(app);
+    if (moving || subMoving || stepped || D.animating || before != D.anim.phase || (D.subShown && D.subAnim.phase == kPopOpen && D.subAnim.reveal < 1))
+        drawDesktopMenu(app);
     if (before == kPopIn && D.anim.phase == kPopOpen) dmenuMotion(app);
 }
 std::chrono::steady_clock::time_point desktopMenuWake(const App& app) {
-    if (!app.dmenu.open() || !app.dmenu.configured) return std::chrono::steady_clock::time_point::max();
+    const DesktopMenu& D = app.dmenu;
+    if (!D.open() || !D.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
-    const auto wake = popWake(app.dmenu.anim.phase, app.dmenu.anim.settleAt, now);
-    if (app.dmenu.subShown && app.dmenu.subAnim.phase == kPopIn) return std::min(wake, now + std::chrono::milliseconds(16));
-    return wake;
+    const bool extra = D.carMoving || D.animating || (D.subShown && D.subAnim.phase == kPopIn);
+    return popupAnimWake(D.rendering, D.anim.phase, D.anim.settleAt, extra, app, now);
 }
 
 void onDmenuConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial, uint32_t, uint32_t) {

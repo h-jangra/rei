@@ -835,16 +835,19 @@ void drawSelector(App& app) {
     if (sel.rendering.defer([&app] { drawSelector(app); })) return;
     const int W = kSelW, H = kSelH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&sel.rendering, app.cfg.renderOptimizations, app.shm, W, H, sel.scale.factor(), "rei-selector")) return;
+    if (!frame.begin(&sel.rendering, true, app.shm, W, H, sel.scale.factor(), "rei-selector")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
 
     const bool grown = sel.anim.phase != kPopOpen;
     const double rev = std::max(0.0, sel.anim.reveal);
-    if (grown) popGroupBegin(cr);
     cairo_t* const windowCr = cr;
-    const bool fromPicture = grown && sel.animPicture;
-    if (grown && !sel.animPicture) {
-        sel.animPicture = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, W, H);
+    const bool fromPicture = grown && sel.animPicture &&
+                             cairo_image_surface_get_width(sel.animPicture) == frame.pixels().pw &&
+                             cairo_image_surface_get_height(sel.animPicture) == frame.pixels().ph;
+    if (grown && !fromPicture) {
+        if (sel.animPicture) cairo_surface_destroy(sel.animPicture);
+        sel.animPicture = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, frame.pixels().pw, frame.pixels().ph);
+        cairo_surface_set_device_scale(sel.animPicture, sel.scale.factor(), sel.scale.factor());
         cr = mkcr(sel.animPicture);
     }
     if (!grown && sel.animPicture) { cairo_surface_destroy(sel.animPicture); sel.animPicture = nullptr; }
@@ -1451,18 +1454,19 @@ void drawSelector(App& app) {
     }
     if (grown) {
         if (cr != windowCr) { cairo_destroy(cr); cr = windowCr; }
-        cairo_set_source_surface(cr, sel.animPicture, 0, 0);
-        cairo_paint(cr);
-        if (rev > 0.001) popGroupEnd(cr, rev, W / 2.0, H / 2.0, sel.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8));
-        else cairo_pattern_destroy(cairo_pop_group(cr));
+        if (rev > 0.001) {
+            cairo_set_source_surface(cr, sel.animPicture, 0, 0);
+            popPaintSource(cr, rev, W / 2.0, H / 2.0, sel.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8));
+        }
     }
     cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    updateBlurRegion(app, sel.surface, sel.blur, W, H, [&](cairo_t* m) {
+    const std::string blurSig = grown ? "" : ("sel:" + std::to_string(W) + "x" + std::to_string(H));
+    updateBlurRegionCached(app, sel.surface, sel.blur, blurSig, W, H, [&](cairo_t* m) {
         if (grown && rev <= 0.001) return;
         const auto panel = [&] { roundedRect(m, 0, 0, W, H, kSelRadius); cairo_fill(m); };
-        if (grown) popPaintGrown(m, rev, W / 2.0, H / 2.0, 1.0, panel);
+        if (grown) popPaintMask(m, rev, W / 2.0, H / 2.0, W / 2.0, H / 2.0, panel);
         else panel();
     });
     frame.present(&sel.rendering, sel.surface, buffer, sel.scale);
@@ -1609,15 +1613,33 @@ void selectorMotion(App& app);
 void tickSelector(App& app, std::chrono::steady_clock::time_point now) {
     Selector& sel = app.sel;
     if (!sel.open() || !sel.configured) return;
+    if (sel.anim.phase != kPopGone && sel.rendering.waiting()) return;
     const int before = sel.anim.phase;
     bool moving = false;
     if (popTick(sel.anim, now, moving)) { closeSelector(app); return; }
-    if (moving || before != sel.anim.phase) drawSelector(app);
+    bool extra = before != sel.anim.phase || sel.bubbleMoving;
+    if (sel.navAnim.moving()) {
+        sel.navAnim.stepNow(now);
+        extra = true;
+    }
+    if (sel.modeT != sel.modeTarget) {
+        const double dt = sel.modeLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(now - sel.modeLast).count());
+        sel.modeLast = now;
+        const double step = dt / kModeSeconds;
+        sel.modeT = sel.modeT < sel.modeTarget ? std::min(sel.modeTarget, sel.modeT + step)
+                                               : std::max(sel.modeTarget, sel.modeT - step);
+        extra = true;
+    } else {
+        sel.modeLast = {};
+    }
+    if (moving || extra) drawSelector(app);
     if (before == kPopIn && sel.anim.phase == kPopOpen) selectorMotion(app);
 }
 std::chrono::steady_clock::time_point selectorWake(const App& app) {
-    if (!app.sel.open() || !app.sel.configured) return std::chrono::steady_clock::time_point::max();
-    return popWake(app.sel.anim.phase, app.sel.anim.settleAt, std::chrono::steady_clock::now());
+    const Selector& sel = app.sel;
+    if (!sel.open() || !sel.configured) return std::chrono::steady_clock::time_point::max();
+    const bool extra = sel.bubbleMoving || sel.navAnim.moving() || sel.modeT != sel.modeTarget;
+    return popupAnimWake(sel.rendering, sel.anim.phase, sel.anim.settleAt, extra, app, std::chrono::steady_clock::now());
 }
 
 void rememberWallpaper(App& app, const std::string& wallpaper) {

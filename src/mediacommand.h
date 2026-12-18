@@ -1,5 +1,6 @@
 #pragma once
 #include "mediaplayer.h"
+#include "session_bus.h"
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
@@ -12,7 +13,7 @@ namespace mediaplayer {
 inline bool command(const std::string& instance, std::initializer_list<const char*> args) {
     if (instance.empty() || args.size() == 0) return false;
     sd_bus* rawBus = nullptr;
-    if (sd_bus_open_user(&rawBus) < 0) return false;
+    if (rei_open_session_bus(&rawBus) < 0) return false;
     const std::unique_ptr<sd_bus, decltype(&sd_bus_unref)> bus(rawBus, sd_bus_unref);
     sd_bus_set_method_call_timeout(bus.get(), 1500000);
     const std::string name = "org.mpris.MediaPlayer2." + instance;

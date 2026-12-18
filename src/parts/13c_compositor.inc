@@ -5,38 +5,88 @@
 // Included by main.cpp inside its anonymous namespace, after 08_shapes_selector.inc (captureArgv) and 02_layout_data.inc (runDetached,
 // wmKind: the enum is there because the parts before this one check it too).
 
-// ---- MangoWC helpers. mmsg prints one JSON object; the shell below uses jq.
+// ---- MangoWC helpers. mmsg prints JSON; parsed in C++ with zero shell/jq subprocesses.
 // The focused monitor is the one with "active": true.
-std::string mangoClientsJq(const std::string& program) {
-    return "mon=$(mmsg get all-monitors 2>/dev/null | jq -r '.monitors[] | select(.active) | .name' 2>/dev/null); "
-           "mmsg get all-clients 2>/dev/null | jq -r --arg mon \"$mon\" '" + program + "'";
+const std::vector<std::string>& mangoConfigPaths() {
+    static std::string cachedHome;
+    static std::vector<std::string> paths;
+    const std::string home = std::getenv("HOME") ? std::getenv("HOME") : "";
+    if (paths.empty() || home != cachedHome) {
+        cachedHome = home;
+        paths = {home + "/.config/mango/config.conf", home + "/.config/mango/config.toml",
+                 "/etc/mango/config.conf", "/etc/mango/config.toml"};
+    }
+    return paths;
+}
+
+struct MangoCfgFileStamp {
+    long long mtime = -1, size = -1;
+    bool operator==(const MangoCfgFileStamp&) const = default;
+};
+
+std::vector<MangoCfgFileStamp> mangoConfigStamps() {
+    std::vector<MangoCfgFileStamp> out;
+    const auto& paths = mangoConfigPaths();
+    out.reserve(paths.size());
+    for (const std::string& p : paths) {
+        struct stat st{};
+        if (stat(p.c_str(), &st) == 0) out.push_back({static_cast<long long>(st.st_mtime), static_cast<long long>(st.st_size)});
+        else out.push_back({-1, -1});
+    }
+    return out;
+}
+
+long long mangoConfigSig() {
+    const auto stamps = mangoConfigStamps();
+    uint64_t h = 14695981039346656037ULL;
+    for (const auto& s : stamps) {
+        for (uint64_t v : {static_cast<uint64_t>(s.mtime), static_cast<uint64_t>(s.size)}) {
+            h ^= v;
+            h *= 1099511628211ULL;
+        }
+    }
+    return static_cast<long long>(h & 0x7fffffffffffffffULL);
 }
 
 // A config line (`xkb_rules_layout=us,de` or `xkb_rules_layout = "us,de"`) from MangoWC's files, in the order MangoWC itself looks
 // them up (its .conf before its .toml); the first file that sets the key wins.
 std::string mangoConfigValue(const char* key) {
+    if (!key || !*key) return "";
+    static std::string cachedHome;
+    static std::vector<MangoCfgFileStamp> cachedStamps;
+    static std::unordered_map<std::string, std::string> cachedValues;
+    const auto& paths = mangoConfigPaths();
     const std::string home = std::getenv("HOME") ? std::getenv("HOME") : "";
-    const std::vector<std::string> paths = {home + "/.config/mango/config.conf", home + "/.config/mango/config.toml",
-                                            "/etc/mango/config.conf", "/etc/mango/config.toml"};
-    for (const std::string& path : paths) {
-        std::ifstream f(path);
-        std::string line, found;
-        while (std::getline(f, line)) {
-            const size_t eq = line.find('=');
-            if (eq == std::string::npos) continue;
-            std::string name = line.substr(0, eq);
-            const size_t b = name.find_first_not_of(" \t"), e = name.find_last_not_of(" \t");
-            if (b == std::string::npos || name.substr(b, e - b + 1) != key) continue;
-            std::string value = line.substr(eq + 1);
-            const size_t vb = value.find_first_not_of(" \t"), ve = value.find_last_not_of(" \t");
-            if (vb == std::string::npos) continue;
-            value = value.substr(vb, ve - vb + 1);
-            if (value.size() >= 2 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
-            if (!value.empty()) found = value;
+    const auto stamps = mangoConfigStamps();
+    if (stamps != cachedStamps || home != cachedHome) {
+        cachedHome = home;
+        cachedStamps = stamps;
+        cachedValues.clear();
+        for (const std::string& path : paths) {
+            std::ifstream f(path);
+            if (!f.good()) continue;
+            std::unordered_map<std::string, std::string> fileValues;
+            std::string line;
+            while (std::getline(f, line)) {
+                const size_t eq = line.find('=');
+                if (eq == std::string::npos) continue;
+                const size_t b = line.find_first_not_of(" \t", 0);
+                if (b == std::string::npos || b >= eq) continue;
+                size_t e = eq;
+                while (e > b && (line[e - 1] == ' ' || line[e - 1] == '\t')) e--;
+                const size_t vb = line.find_first_not_of(" \t", eq + 1);
+                if (vb == std::string::npos) continue;
+                size_t ve = line.find_last_not_of(" \t\r");
+                if (ve == std::string::npos || ve < vb) continue;
+                std::string value = line.substr(vb, ve - vb + 1);
+                if (value.size() >= 2 && value.front() == '"' && value.back() == '"') value = value.substr(1, value.size() - 2);
+                if (!value.empty()) fileValues[line.substr(b, e - b)] = std::move(value);
+            }
+            for (auto& [k, v] : fileValues) cachedValues.emplace(k, std::move(v));
         }
-        if (!found.empty()) return found;
     }
-    return "";
+    const auto it = cachedValues.find(key);
+    return it != cachedValues.end() ? it->second : "";
 }
 
 const std::map<std::string, std::string>& kbdRuleNames() {
@@ -84,43 +134,403 @@ XkbLayout xkbForName(const std::string& name) {
     return {code, ""};
 }
 
+struct MangoMonitorTag { int index = 0; int clientCount = 0; };
+
+struct MangoMonitorInfo {
+    std::string name, layoutSymbol, keyboardLayout;
+    int x = 0, y = 0, tagNum = 0;
+    bool active = false;
+    std::vector<int> activeTags;
+    std::vector<MangoMonitorTag> tags;
+    bool hasActiveClient = false;
+    long long activeClientId = -1;
+    std::string activeAppid, activeTitle;
+    bool hasActiveFullscreen = false, activeFullscreen = false;
+};
+
+struct MangoClientInfo {
+    std::string idStr, appid, title, monitor, foreignToplevelId;
+    long long idNum = 0, pid = 0;
+    int firstTag = 0, width = 0, height = 0;
+    bool focused = false, visible = false, fullscreen = false, minimized = false;
+};
+
+void mangoSkipWs(const std::string& s, size_t& i) {
+    while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) i++;
+}
+
+bool mangoReadStr(const std::string& s, size_t& i, std::string& out) {
+    size_t end = i;
+    if (jsonmini::readString(s, i, out, end)) { i = end; return true; }
+    return false;
+}
+
+void mangoSkipValue(const std::string& s, size_t& i) {
+    mangoSkipWs(s, i);
+    if (i >= s.size()) return;
+    const char c = s[i];
+    if (c == '"') {
+        std::string tmp;
+        if (mangoReadStr(s, i, tmp)) return;
+        i++;
+        while (i < s.size()) {
+            if (s[i] == '\\' && i + 1 < s.size()) { i += 2; continue; }
+            if (s[i] == '"') { i++; return; }
+            i++;
+        }
+        return;
+    }
+    if (c == '{' || c == '[') {
+        const char open = c, close = c == '{' ? '}' : ']';
+        int depth = 0;
+        bool inStr = false;
+        while (i < s.size()) {
+            const char ch = s[i++];
+            if (inStr) {
+                if (ch == '\\' && i < s.size()) { i++; continue; }
+                if (ch == '"') inStr = false;
+            } else {
+                if (ch == '"') inStr = true;
+                else if (ch == open) depth++;
+                else if (ch == close && --depth <= 0) return;
+            }
+        }
+        return;
+    }
+    while (i < s.size() && s[i] != ',' && s[i] != '}' && s[i] != ']' &&
+           s[i] != ' ' && s[i] != '\t' && s[i] != '\r' && s[i] != '\n') i++;
+}
+
+bool mangoReadInt64(const std::string& s, size_t& i, long long& out) {
+    mangoSkipWs(s, i);
+    if (i >= s.size()) return false;
+    char* end = nullptr;
+    const char* start = s.c_str() + i;
+    if (*start != '-' && (*start < '0' || *start > '9')) return false;
+    out = std::strtoll(start, &end, 10);
+    if (end == start) return false;
+    i += static_cast<size_t>(end - start);
+    while (i < s.size() && (s[i] == '.' || s[i] == 'e' || s[i] == 'E' || s[i] == '+' || s[i] == '-' || (s[i] >= '0' && s[i] <= '9'))) {
+        if (s[i] == ',' || s[i] == '}' || s[i] == ']') break;
+        i++;
+    }
+    return true;
+}
+
+bool mangoReadBool(const std::string& s, size_t& i, bool& out) {
+    mangoSkipWs(s, i);
+    if (s.compare(i, 4, "true") == 0) { out = true; i += 4; return true; }
+    if (s.compare(i, 5, "false") == 0) { out = false; i += 5; return true; }
+    return false;
+}
+
+template <class Fn>
+void mangoWalkObject(const std::string& s, size_t& i, Fn&& onField) {
+    mangoSkipWs(s, i);
+    if (i >= s.size() || s[i] != '{') { mangoSkipValue(s, i); return; }
+    i++;
+    while (i < s.size()) {
+        mangoSkipWs(s, i);
+        if (i < s.size() && s[i] == '}') { i++; return; }
+        if (i < s.size() && s[i] == ',') { i++; continue; }
+        std::string key;
+        if (i >= s.size() || s[i] != '"' || !mangoReadStr(s, i, key)) {
+            while (i < s.size() && s[i] != ',' && s[i] != '}') i++;
+            continue;
+        }
+        mangoSkipWs(s, i);
+        if (i >= s.size() || s[i] != ':') continue;
+        i++;
+        mangoSkipWs(s, i);
+        if (!onField(key, i)) mangoSkipValue(s, i);
+    }
+}
+
+template <class Fn>
+void mangoWalkArray(const std::string& s, size_t& i, Fn&& onElem) {
+    mangoSkipWs(s, i);
+    if (i >= s.size() || s[i] != '[') { mangoSkipValue(s, i); return; }
+    i++;
+    while (i < s.size()) {
+        mangoSkipWs(s, i);
+        if (i < s.size() && s[i] == ']') { i++; return; }
+        if (i < s.size() && s[i] == ',') { i++; continue; }
+        if (!onElem(i)) mangoSkipValue(s, i);
+    }
+}
+
+std::vector<MangoMonitorInfo> parseMangoMonitorsJson(const std::string& json) {
+    std::vector<MangoMonitorInfo> out;
+    size_t i = 0;
+    mangoWalkObject(json, i, [&](const std::string& key, size_t& pos) {
+        if (key != "monitors") return false;
+        mangoWalkArray(json, pos, [&](size_t& ep) {
+            MangoMonitorInfo m;
+            mangoWalkObject(json, ep, [&](const std::string& mk, size_t& vp) {
+                if (mk == "name") return mangoReadStr(json, vp, m.name);
+                if (mk == "layout_symbol") return mangoReadStr(json, vp, m.layoutSymbol);
+                if (mk == "keyboardlayout") return mangoReadStr(json, vp, m.keyboardLayout);
+                if (mk == "x") { long long v = 0; if (mangoReadInt64(json, vp, v)) { m.x = static_cast<int>(v); return true; } return false; }
+                if (mk == "y") { long long v = 0; if (mangoReadInt64(json, vp, v)) { m.y = static_cast<int>(v); return true; } return false; }
+                if (mk == "tag_num") { long long v = 0; if (mangoReadInt64(json, vp, v)) { m.tagNum = static_cast<int>(v); return true; } return false; }
+                if (mk == "active") return mangoReadBool(json, vp, m.active);
+                if (mk == "active_tags") {
+                    mangoWalkArray(json, vp, [&](size_t& tp) {
+                        long long v = 0;
+                        if (mangoReadInt64(json, tp, v)) { m.activeTags.push_back(static_cast<int>(v)); return true; }
+                        return false;
+                    });
+                    return true;
+                }
+                if (mk == "tags") {
+                    mangoWalkArray(json, vp, [&](size_t& tp) {
+                        MangoMonitorTag t;
+                        mangoWalkObject(json, tp, [&](const std::string& tk, size_t& tvp) {
+                            long long v = 0;
+                            if (tk == "index" && mangoReadInt64(json, tvp, v)) { t.index = static_cast<int>(v); return true; }
+                            if (tk == "client_count" && mangoReadInt64(json, tvp, v)) { t.clientCount = static_cast<int>(v); return true; }
+                            return false;
+                        });
+                        if (t.index > 0) m.tags.push_back(t);
+                        return true;
+                    });
+                    return true;
+                }
+                if (mk == "active_client" && vp < json.size() && json[vp] == '{') {
+                    m.hasActiveClient = true;
+                    mangoWalkObject(json, vp, [&](const std::string& ack, size_t& acp) {
+                        if (ack == "appid") return mangoReadStr(json, acp, m.activeAppid);
+                        if (ack == "title") return mangoReadStr(json, acp, m.activeTitle);
+                        if (ack == "id") {
+                            long long v = -1;
+                            std::string s;
+                            if (mangoReadInt64(json, acp, v)) { m.activeClientId = v; return true; }
+                            if (mangoReadStr(json, acp, s)) { m.activeClientId = std::strtoll(s.c_str(), nullptr, 0); return true; }
+                            return false;
+                        }
+                        if (ack == "is_fullscreen") {
+                            bool fs = false;
+                            if (mangoReadBool(json, acp, fs)) { m.hasActiveFullscreen = true; m.activeFullscreen = fs; return true; }
+                            return false;
+                        }
+                        return false;
+                    });
+                    return true;
+                }
+                return false;
+            });
+            out.push_back(std::move(m));
+            return true;
+        });
+        return true;
+    });
+    return out;
+}
+
+std::vector<MangoClientInfo> parseMangoClientsJson(const std::string& json) {
+    std::vector<MangoClientInfo> out;
+    size_t i = 0;
+    mangoWalkObject(json, i, [&](const std::string& key, size_t& pos) {
+        if (key != "clients") return false;
+        mangoWalkArray(json, pos, [&](size_t& ep) {
+            MangoClientInfo c;
+            mangoWalkObject(json, ep, [&](const std::string& ck, size_t& vp) {
+                if (ck == "id") {
+                    long long v = 0;
+                    if (vp < json.size() && json[vp] == '"' && mangoReadStr(json, vp, c.idStr)) {
+                        c.idNum = std::strtoll(c.idStr.c_str(), nullptr, 0);
+                        return true;
+                    }
+                    if (mangoReadInt64(json, vp, v)) { c.idNum = v; c.idStr = std::to_string(v); return true; }
+                    return false;
+                }
+                if (ck == "foreign_toplevel_id") {
+                    long long v = 0;
+                    if (vp < json.size() && json[vp] == '"') return mangoReadStr(json, vp, c.foreignToplevelId);
+                    if (mangoReadInt64(json, vp, v)) { c.foreignToplevelId = std::to_string(v); return true; }
+                    return false;
+                }
+                if (ck == "appid") return mangoReadStr(json, vp, c.appid);
+                if (ck == "title") return mangoReadStr(json, vp, c.title);
+                if (ck == "monitor") return mangoReadStr(json, vp, c.monitor);
+                if (ck == "is_focused") return mangoReadBool(json, vp, c.focused);
+                if (ck == "is_visible") return mangoReadBool(json, vp, c.visible);
+                if (ck == "is_fullscreen") return mangoReadBool(json, vp, c.fullscreen);
+                if (ck == "is_minimized") return mangoReadBool(json, vp, c.minimized);
+                if (ck == "width") { long long v = 0; if (mangoReadInt64(json, vp, v)) { c.width = static_cast<int>(v); return true; } return false; }
+                if (ck == "height") { long long v = 0; if (mangoReadInt64(json, vp, v)) { c.height = static_cast<int>(v); return true; } return false; }
+                if (ck == "pid") { long long v = 0; if (mangoReadInt64(json, vp, v)) { c.pid = v; return true; } return false; }
+                if (ck == "tags") {
+                    bool first = true;
+                    mangoWalkArray(json, vp, [&](size_t& tp) {
+                        long long v = 0;
+                        if (mangoReadInt64(json, tp, v)) { if (first) { c.firstTag = static_cast<int>(v); first = false; } return true; }
+                        return false;
+                    });
+                    return true;
+                }
+                return false;
+            });
+            out.push_back(std::move(c));
+            return true;
+        });
+        return true;
+    });
+    return out;
+}
+
+bool parseMangoFocusingJson(const std::string& json, std::string& appid, std::string& title) {
+    appid.clear();
+    title.clear();
+    size_t i = 0;
+    bool any = false;
+    mangoWalkObject(json, i, [&](const std::string& key, size_t& vp) {
+        if (key == "appid" && mangoReadStr(json, vp, appid)) { any = true; return true; }
+        if (key == "title" && mangoReadStr(json, vp, title)) { any = true; return true; }
+        return false;
+    });
+    return any;
+}
+
+std::string parseMangoKeyboardLayoutJson(const std::string& json) {
+    std::string layout;
+    size_t i = 0;
+    mangoWalkObject(json, i, [&](const std::string& key, size_t& vp) {
+        return key == "layout" && mangoReadStr(json, vp, layout);
+    });
+    return layout;
+}
+
+struct MangoBatchState {
+    int depth = 0;
+    bool hasMonitors = false;
+    std::vector<MangoMonitorInfo> monitors;
+    bool hasClients = false;
+    std::vector<MangoClientInfo> clients;
+};
+
+MangoBatchState& mangoBatchState() {
+    thread_local MangoBatchState s;
+    return s;
+}
+
+struct MangoBatchGuard {
+    explicit MangoBatchGuard(const std::vector<MangoMonitorInfo>* preMonitors = nullptr) {
+        auto& st = mangoBatchState();
+        if (st.depth++ == 0) {
+            st.hasClients = false;
+            st.clients.clear();
+            if (preMonitors) {
+                st.monitors = *preMonitors;
+                st.hasMonitors = true;
+            } else {
+                st.hasMonitors = false;
+                st.monitors.clear();
+            }
+        } else if (preMonitors) {
+            st.monitors = *preMonitors;
+            st.hasMonitors = true;
+        }
+    }
+    ~MangoBatchGuard() {
+        auto& st = mangoBatchState();
+        if (--st.depth <= 0) {
+            st.depth = 0;
+            st.hasMonitors = false;
+            st.hasClients = false;
+            st.monitors.clear();
+            st.clients.clear();
+        }
+    }
+};
+
+std::vector<MangoMonitorInfo> mangoMonitorsNow() {
+    auto& st = mangoBatchState();
+    if (st.depth > 0 && st.hasMonitors) return st.monitors;
+    auto parsed = parseMangoMonitorsJson(captureArgv({"mmsg", "get", "all-monitors"}));
+    if (st.depth > 0) { st.monitors = parsed; st.hasMonitors = true; }
+    return parsed;
+}
+
+std::vector<MangoClientInfo> mangoClientsNow() {
+    auto& st = mangoBatchState();
+    if (st.depth > 0 && st.hasClients) return st.clients;
+    auto parsed = parseMangoClientsJson(captureArgv({"mmsg", "get", "all-clients"}));
+    if (st.depth > 0) { st.clients = parsed; st.hasClients = true; }
+    return parsed;
+}
+
+const MangoMonitorInfo* mangoActiveMonitor(const std::vector<MangoMonitorInfo>& mons) {
+    for (const auto& m : mons) if (m.active) return &m;
+    return nullptr;
+}
+
+std::vector<MangoClientInfo> mangoSortedMonitorClients(const std::string& mon, const std::vector<MangoClientInfo>& all) {
+    std::vector<MangoClientInfo> filtered;
+    filtered.reserve(all.size());
+    for (const auto& c : all) if (mon.empty() || c.monitor == mon) filtered.push_back(c);
+    std::stable_sort(filtered.begin(), filtered.end(), [](const MangoClientInfo& a, const MangoClientInfo& b) {
+        if (a.focused != b.focused) return a.focused;
+        if (a.visible != b.visible) return a.visible;
+        if (a.idNum != b.idNum) return a.idNum < b.idNum;
+        return a.idStr < b.idStr;
+    });
+    return filtered;
+}
+
 std::string wmActiveWindowTsv() {
     if (wmKind() != Wm::Mango) return "";
-    return captureArgv({"bash", "-c", "mmsg get focusing-client 2>/dev/null | jq -r '[.appid // \"\", .title // \"\"] | @tsv'"});
+    std::string appid, title;
+    if (!parseMangoFocusingJson(captureArgv({"mmsg", "get", "focusing-client"}), appid, title)) return "";
+    return appid + "\t" + title + "\n";
 }
 
 std::string wmWindowsTsv() {
     if (wmKind() != Wm::Mango) return "";
-    return captureArgv({"bash", "-c", mangoClientsJq(
-        "(.clients | map(select($mon == \"\" or .monitor == $mon))"
-        " | sort_by([if .is_focused then 0 else 1 end, if .is_visible then 0 else 1 end, .id]) | to_entries[] | .key as $r | .value as $w"
-        " | [($w.id|tostring), ($w.appid // \"\"), ($r|tostring), ($w.foreign_toplevel_id // ($w.id|tostring)),"
-        "    (($w.tags[0] // 0)|tostring), ($w.title // \"\")] | @tsv)")});
+    const auto mons = mangoMonitorsNow();
+    const auto* act = mangoActiveMonitor(mons);
+    const std::string mon = act ? act->name : "";
+    const auto sorted = mangoSortedMonitorClients(mon, mangoClientsNow());
+    std::string out;
+    for (size_t r = 0; r < sorted.size(); r++) {
+        const auto& w = sorted[r];
+        const std::string& ft = w.foreignToplevelId.empty() ? w.idStr : w.foreignToplevelId;
+        const std::string& cls = w.appid.empty() ? w.title : w.appid;
+        out += w.idStr + "\t" + cls + "\t" + std::to_string(r) + "\t" + ft + "\t" + std::to_string(w.firstTag) + "\t" + w.title + "\n";
+    }
+    return out;
 }
 
 std::string wmWorkspaceAppsTsv() {
     if (wmKind() != Wm::Mango) return "";
-    return captureArgv({"bash", "-c", mangoClientsJq(
-        ".clients[] | select($mon == \"\" or .monitor == $mon) | . as $c"
-        " | select(($c.tags[0] // 0) > 0)"
-        " | [(($c.tags[0])|tostring), ($c.appid // \"\"),"
-        "    (if $c.is_focused then 1e15 else (($c.width // 0) * ($c.height // 0)) end)] | @tsv")});
+    const auto mons = mangoMonitorsNow();
+    const auto* act = mangoActiveMonitor(mons);
+    const std::string mon = act ? act->name : "";
+    const auto clients = mangoClientsNow();
+    std::string out;
+    for (const auto& c : clients) {
+        if ((!mon.empty() && c.monitor != mon) || c.firstTag <= 0) continue;
+        const long long area = c.focused ? 1000000000000000LL : static_cast<long long>(c.width) * c.height;
+        out += std::to_string(c.firstTag) + "\t" + c.appid + "\t" + std::to_string(area) + "\n";
+    }
+    return out;
 }
 
 std::set<int> wmOccupiedWorkspaces() {
     std::set<int> occ;
     if (wmKind() != Wm::Mango) return occ;
-    const std::string out = captureArgv({"bash", "-c",
-        "mmsg get all-monitors 2>/dev/null | jq -r '.monitors[] | select(.active) | .tags[] | select(.client_count > 0) | .index' 2>/dev/null"});
-    std::istringstream in(out);
-    for (int id; in >> id;) occ.insert(id);
+    const auto mons = mangoMonitorsNow();
+    if (const auto* act = mangoActiveMonitor(mons)) {
+        for (const auto& t : act->tags) if (t.clientCount > 0 && t.index > 0) occ.insert(t.index);
+    }
     return occ;
 }
 
 int wmActiveWorkspace() {
     if (wmKind() != Wm::Mango) return 0;
-    return std::atoi(captureArgv({"bash", "-c",
-        "mmsg get all-monitors 2>/dev/null | jq -r '.monitors[] | select(.active) | .active_tags[0] // 0' 2>/dev/null"}).c_str());
+    const auto mons = mangoMonitorsNow();
+    const auto* act = mangoActiveMonitor(mons);
+    return act && !act->activeTags.empty() ? act->activeTags[0] : 0;
 }
 
 void wmFocusWindow(const std::string& addr) {
@@ -178,8 +588,32 @@ void focusWorkspaceRelative(App& app, int dir) {
 // MangoWC's tag_num is its configured count.
 int wmWorkspaceCount() {
     if (wmKind() != Wm::Mango) return 0;
-    return std::atoi(captureArgv({"bash", "-c",
-        "mmsg get all-monitors 2>/dev/null | jq -r '.monitors[] | select(.active) | .tag_num // 0' 2>/dev/null"}).c_str());
+    const auto mons = mangoMonitorsNow();
+    const auto* act = mangoActiveMonitor(mons);
+    return act ? act->tagNum : 0;
+}
+
+bool wmAllMonitorsCoveredByFullscreen() {
+    if (wmKind() != Wm::Mango) return false;
+    const auto mons = mangoMonitorsNow();
+    if (mons.empty()) return false;
+    const auto clients = mangoClientsNow();
+    for (const auto& m : mons) {
+        bool covered = false;
+        for (const auto& c : clients) {
+            if (c.monitor == m.name && c.fullscreen && c.visible) { covered = true; break; }
+        }
+        if (!covered) return false;
+    }
+    return true;
+}
+
+bool wmMonitorCoveredByFullscreen(const std::string& conn) {
+    if (wmKind() != Wm::Mango) return false;
+    for (const auto& c : mangoClientsNow()) {
+        if ((conn.empty() || c.monitor == conn) && c.fullscreen && c.visible) return true;
+    }
+    return false;
 }
 
 // Keep MangoWC's tag count (its overview lists one workspace per tag) on the shell's configured count.
@@ -227,21 +661,20 @@ std::vector<std::pair<std::string, std::string>> wmLayouts() {
 }
 
 void refreshOccupied(App& app) {
-    app.occupied = wmOccupiedWorkspaces();
-    app.tagNum = wmWorkspaceCount();
     app.wsCount = std::clamp(app.cfg.workspaces, 1, 20);
-    if (wmKind() == Wm::Mango) {
-        const std::string out = captureArgv({"bash", "-c", "mmsg get all-monitors 2>/dev/null"});
-        for (size_t p = 0; (p = out.find("\"name\":\"", p)) != std::string::npos; p++) {
-            const size_t vs = p + 8, ve = out.find('"', vs);
-            if (ve == std::string::npos) break;
-            const std::string name = out.substr(vs, ve - vs);
-            const size_t lim = out.find("\"name\":\"", ve);
-            const size_t ls = out.find("\"layout_symbol\":\"", ve);
-            if (ls != std::string::npos && (lim == std::string::npos || ls < lim)) {
-                const size_t lvs = ls + 17, lve = out.find('"', lvs);
-                if (lve != std::string::npos) app.monitorLayout[name] = out.substr(lvs, lve - lvs);
-            }
+    if (wmKind() != Wm::Mango) {
+        app.occupied.clear();
+        app.tagNum = 0;
+        return;
+    }
+    const auto mons = mangoMonitorsNow();
+    app.occupied.clear();
+    app.tagNum = 0;
+    for (const auto& m : mons) {
+        if (!m.name.empty() && !m.layoutSymbol.empty()) app.monitorLayout[m.name] = m.layoutSymbol;
+        if (m.active) {
+            app.tagNum = m.tagNum;
+            for (const auto& t : m.tags) if (t.clientCount > 0 && t.index > 0) app.occupied.insert(t.index);
         }
     }
 }
@@ -284,8 +717,7 @@ std::string wmKeyboardsTsvFromName(const std::string& current) {
 
 std::string wmKeyboardsTsv() {
     if (wmKind() != Wm::Mango) return "";
-    std::string current = captureArgv({"bash", "-c", "mmsg get keyboardlayout 2>/dev/null | jq -r '.layout // empty' 2>/dev/null"});
-    current = current.substr(0, current.find('\n'));
+    const std::string current = parseMangoKeyboardLayoutJson(captureArgv({"mmsg", "get", "keyboardlayout"}));
     return wmKeyboardsTsvFromName(current);
 }
 
@@ -297,8 +729,10 @@ void wmSwitchKeyboard(const std::string& device, int idx) {
 
 std::string wmFocusedOutputInfo() {
     if (wmKind() != Wm::Mango) return "";
-    return captureArgv({"bash", "-c",
-        "mmsg get all-monitors 2>/dev/null | jq -r '.monitors[] | select(.active) | \"\\(.name) \\(.x) \\(.y)\"' 2>/dev/null"});
+    const auto mons = mangoMonitorsNow();
+    const auto* act = mangoActiveMonitor(mons);
+    if (!act || act->name.empty()) return "";
+    return act->name + " " + std::to_string(act->x) + " " + std::to_string(act->y) + "\n";
 }
 
 struct WmEvents {
@@ -319,81 +753,63 @@ struct WmEvents {
     std::string keyboardName;
     std::map<std::string, std::string> monitorLayout;  // connector -> layout symbol
     bool layout = false;
+    std::string activeMonitor, tagsSig;
+    long long activeClientId = -1;
+    bool hasActiveFullscreen = false, activeFullscreen = false;
+    std::vector<MangoMonitorInfo> parsedMonitors;
 };
-
-// One `"key":"value"` string in a JSON line, with the small escapes undone. False when the value uses a \u escape (the caller then asks the tool, which prints the real text).
-bool mangoJsonString(const std::string& s, const char* key, size_t from, std::string& out) {
-    std::string pat = "\"";
-    pat += key;
-    pat += "\":\"";
-    size_t p = s.find(pat, from);
-    if (p == std::string::npos) return false;
-    out.clear();
-    for (size_t i = p + pat.size(); i < s.size(); i++) {
-        const char c = s[i];
-        if (c == '"') return true;
-        if (c != '\\') { out += c; continue; }
-        if (++i >= s.size()) return false;
-        switch (s[i]) {
-            case '"': out += '"'; break;
-            case '\\': out += '\\'; break;
-            case '/': out += '/'; break;
-            case 'n': out += '\n'; break;
-            case 't': out += '\t'; break;
-            case 'r': out += '\r'; break;
-            default: return false;
-        }
-    }
-    return false;
-}
-
-int mangoJsonInt(const std::string& s, const char* key, size_t from = 0) {
-    std::string pat = "\"";
-    pat += key;
-    pat += "\":";
-    const size_t p = s.find(pat, from);
-    return p == std::string::npos ? -1 : std::atoi(s.c_str() + p + pat.size());
-}
 
 // The focused monitor's tags, active tag, tag count, active window and keyboard layout, out of one `mmsg watch all-monitors` line.
 void mangoParseWatch(const std::string& line, WmEvents& e) {
-    for (size_t p = 0; (p = line.find("\"name\":\"", p)) != std::string::npos; p++) {
-        const size_t vs = p + 8, ve = line.find('"', vs);
-        if (ve == std::string::npos) break;
-        const std::string name = line.substr(vs, ve - vs);
-        const size_t nextName = line.find("\"name\":\"", ve);
-        const size_t lim = nextName == std::string::npos ? line.size() : nextName;
-        const std::string pat = "\"layout_symbol\":\"";
-        const size_t ls = line.find(pat, ve);
-        if (ls != std::string::npos && ls < lim) {
-            const size_t lvs = ls + pat.size(), lve = line.find('"', lvs);
-            if (lve != std::string::npos) { e.monitorLayout[name] = line.substr(lvs, lve - lvs); e.layout = true; }
+    e.parsedMonitors = parseMangoMonitorsJson(line);
+    e.occupiedSet.clear();
+    e.tagsSig.clear();
+    e.activeMonitor.clear();
+    e.activeClientId = -1;
+    e.hasActiveFullscreen = false;
+    e.activeFullscreen = false;
+    for (const auto& m : e.parsedMonitors) {
+        if (!m.name.empty() && !m.layoutSymbol.empty()) {
+            e.monitorLayout[m.name] = m.layoutSymbol;
+            e.layout = true;
         }
-    }
-    const size_t act = line.find("\"active\":true");
-    if (act == std::string::npos) return;
-    if (const int tag = mangoJsonInt(line, "tag_num", act); tag > 0) e.tagNum = tag;
-    const size_t tags = line.find("\"tags\":[", act);
-    const size_t activeTags = line.find("\"active_tags\":[", act);
-    if (activeTags != std::string::npos) {
-        const int ws = std::atoi(line.c_str() + activeTags + std::strlen("\"active_tags\":["));
-        if (ws > 0) e.workspace = ws;
-    }
-    if (tags != std::string::npos && activeTags != std::string::npos && tags < activeTags) {
-        e.hasOccupied = true;
-        for (size_t p = line.find("\"index\":", tags); p != std::string::npos && p < activeTags;) {
-            const int id = std::atoi(line.c_str() + p + std::strlen("\"index\":"));
-            const size_t cnt = line.find("\"client_count\":", p);
-            if (cnt == std::string::npos || cnt >= activeTags) break;
-            if (id > 0 && std::atoi(line.c_str() + cnt + std::strlen("\"client_count\":")) > 0) e.occupiedSet.insert(id);
-            p = line.find("\"index\":", cnt);
+        e.tagsSig += m.name;
+        e.tagsSig += ':';
+        e.tagsSig += m.active ? '1' : '0';
+        e.tagsSig += ':';
+        e.tagsSig += std::to_string(m.tagNum);
+        e.tagsSig += ':';
+        for (size_t i = 0; i < m.activeTags.size(); i++) {
+            if (i) e.tagsSig += ',';
+            e.tagsSig += std::to_string(m.activeTags[i]);
         }
+        e.tagsSig += ':';
+        for (const auto& t : m.tags) {
+            if (t.clientCount <= 0) continue;
+            e.tagsSig += std::to_string(t.index);
+            e.tagsSig += '=';
+            e.tagsSig += std::to_string(t.clientCount);
+            e.tagsSig += ',';
+        }
+        e.tagsSig += '|';
+        if (!m.active) continue;
+        e.activeMonitor = m.name;
+        if (m.tagNum > 0) e.tagNum = m.tagNum;
+        if (!m.activeTags.empty() && m.activeTags[0] > 0) e.workspace = m.activeTags[0];
+        if (!m.tags.empty()) {
+            e.hasOccupied = true;
+            for (const auto& t : m.tags) if (t.clientCount > 0 && t.index > 0) e.occupiedSet.insert(t.index);
+        }
+        if (m.hasActiveClient) {
+            e.activeTitle = std::pair{m.activeAppid, m.activeTitle};
+            e.activeClientId = m.activeClientId;
+            e.hasActiveFullscreen = m.hasActiveFullscreen;
+            e.activeFullscreen = m.activeFullscreen;
+        } else {
+            e.activeTitle.reset();
+        }
+        if (!m.keyboardLayout.empty()) e.keyboardName = m.keyboardLayout;
     }
-    if (const size_t ac = line.find("\"active_client\":{", act); ac != std::string::npos) {
-        std::string appid, title;
-        if (mangoJsonString(line, "appid", ac, appid) && mangoJsonString(line, "title", ac, title)) e.activeTitle = std::pair{appid, title};
-    }
-    mangoJsonString(line, "keyboardlayout", act, e.keyboardName);
 }
 
 void wmClassifyEvent(const std::string& line, WmEvents& e) {
@@ -412,10 +828,28 @@ void wmClassifyEvent(const std::string& line, WmEvents& e) {
 
 std::string wmWindowsPidTsv() {
     if (wmKind() != Wm::Mango) return "";
-    return captureArgv({"bash", "-c", mangoClientsJq(
-        "(.clients | map(select($mon == \"\" or .monitor == $mon))"
-        " | sort_by([if .is_focused then 0 else 1 end, if .is_visible then 0 else 1 end, .id]) | to_entries[] | .key as $r | .value as $w"
-        " | [($w.id|tostring), ($w.appid // \"\"), (($w.pid // 0)|tostring), ($r|tostring), ($w.title // \"\"), ($w.appid // \"\")] | @tsv)")});
+    const auto mons = mangoMonitorsNow();
+    const auto* act = mangoActiveMonitor(mons);
+    const std::string mon = act ? act->name : "";
+    auto sorted = mangoClientsNow();
+    std::stable_sort(sorted.begin(), sorted.end(), [&](const MangoClientInfo& a, const MangoClientInfo& b) {
+        if (a.focused != b.focused) return a.focused;
+        const bool aAct = mon.empty() || a.monitor == mon;
+        const bool bAct = mon.empty() || b.monitor == mon;
+        if (aAct != bAct) return aAct;
+        if (a.visible != b.visible) return a.visible;
+        if (a.minimized != b.minimized) return !a.minimized;
+        if (a.idNum != b.idNum) return a.idNum < b.idNum;
+        return a.idStr < b.idStr;
+    });
+    std::string out;
+    for (size_t r = 0; r < sorted.size(); r++) {
+        const auto& w = sorted[r];
+        const std::string& cls = w.appid.empty() ? w.title : w.appid;
+        out += w.idStr + "\t" + cls + "\t" + std::to_string(w.pid) + "\t" + std::to_string(r) + "\t" + w.title + "\t" + w.appid +
+               "\t" + (w.focused ? "1" : "0") + "\t" + (w.visible ? "1" : "0") + "\t" + (w.minimized ? "1" : "0") + "\n";
+    }
+    return out;
 }
 
 std::string trayNorm(const std::string& s) {
@@ -476,6 +910,7 @@ struct TrayWindow {
     std::string id, cls;
     int rank = -1;
     const char* how = "none";
+    bool focused = false, visible = false, minimized = false;
 };
 
 TrayWindow trayFindWindow(App& app, const TrayIcon& t) {
@@ -496,6 +931,9 @@ TrayWindow trayFindWindow(App& app, const TrayIcon& t) {
         }
         if (f.size() < 5) continue;
         const int wpid = std::atoi(f[2].c_str()), rank = std::atoi(f[3].c_str());
+        const bool wFocused = f.size() > 6 && f[6] == "1";
+        const bool wVisible = f.size() <= 7 || f[7] == "1";
+        const bool wMinimized = f.size() > 8 && f[8] == "1";
         std::vector<std::string> keys = {trayNorm(f[1])};
         if (f.size() > 5) keys.push_back(trayNorm(f[5]));
         const size_t dot = f[1].rfind('.');
@@ -510,11 +948,11 @@ TrayWindow trayFindWindow(App& app, const TrayIcon& t) {
                 const bool same = k == w || (w.size() >= 5 && k.find(w) != std::string::npos) || (k.size() >= 5 && w.find(k) != std::string::npos);
                 if (same && score < 2) { score = 2; how = "class"; }
             }
-            if (score < 1 && w.size() >= 5 && title.find(w) != std::string::npos) { score = 1; how = "title"; }
+            if (score < 1 && (title == w || (w.size() >= 5 && title.find(w) != std::string::npos))) { score = 1; how = "title"; }
         }
         if (score > bestScore || (score == bestScore && score > 0 && rank < best.rank)) {
             bestScore = score;
-            best = {f[0], f[1], rank, how};
+            best = {f[0], f[1], rank, how, wFocused, wVisible, wMinimized};
         }
     }
     return best;
@@ -523,6 +961,8 @@ TrayWindow trayFindWindow(App& app, const TrayIcon& t) {
 bool trayFocusWindow(App& app, const TrayIcon& t) {
     const TrayWindow w = trayFindWindow(app, t);
     if (w.rank < 0) return false;
-    if (w.rank != 0) wmFocusWindow(w.id);
+    // Already focused & unminimized on screen: let StatusNotifierItem.Activate toggle/raise natively.
+    if (w.focused && w.visible && !w.minimized) return false;
+    wmFocusWindow(w.id);
     return true;
 }

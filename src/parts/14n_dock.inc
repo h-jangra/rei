@@ -4,7 +4,7 @@
 
 void dockRedraw(App& app);
 void dockAim(App& app);
-void dockRebuild(App& app);
+bool dockRebuild(App& app);
 void dockFitWidth(App& app);
 void dockPaintGrid(cairo_t* cr, App& app);
 bool dockGridTick(App& app, std::chrono::steady_clock::time_point now);
@@ -144,6 +144,8 @@ void closeDock(App& app) {
     if (!D.open()) return;
     if (D.layer) zwlr_layer_surface_v1_destroy(D.layer);
     releaseBlurSurface(D.blur);
+    if (D.shadowMask) cairo_surface_destroy(D.shadowMask);
+    D.rendering.clear();
     hidpi::detach(D.scale);
     wl_surface_destroy(D.surface);
     app.dock = DockState{};
@@ -251,6 +253,7 @@ const AppEntry* dockEntryFor(const App& app, const std::string& key) {
         if (id.size() > want.size() && id.ends_with("." + want)) return &e;
     }
     for (const AppEntry& e : app.apps) if (!e.wmClass.empty() && dockLower(e.wmClass) == want) return &e;
+    for (const AppEntry& e : app.apps) if (dockLower(e.name) == want) return &e;
     return nullptr;
 }
 
@@ -259,7 +262,9 @@ bool dockOwns(const DockItem& it, const AppEntry* e, const std::string& cls) {
     if (dockLower(it.key) == c) return true;
     if (!e) return false;
     const std::string id = dockLower(e->id);
-    return id == c || (id.size() > c.size() && id.ends_with("." + c)) || (!e->wmClass.empty() && dockLower(e->wmClass) == c);
+    return id == c || (id.size() > c.size() && id.ends_with("." + c)) ||
+           (!e->wmClass.empty() && dockLower(e->wmClass) == c) ||
+           dockLower(e->name) == c;
 }
 
 void dockFillEntry(DockItem& it, const AppEntry* e) {
@@ -358,11 +363,12 @@ std::shared_ptr<cairo_surface_t> dockIcon(App& app, const std::string& name) {
     return surf;
 }
 
-void dockRebuild(App& app) {
+bool dockRebuild(App& app) {
     DockState& D = app.dock;
-    if (D.dragging) return;
+    if (D.dragging) return false;
     ensureApps(app);
     std::vector<DockItem> items = dockBuildItems(app, dockWindows());
+    bool changed = items.size() != D.items.size();
     for (DockItem& it : items) {
         if (it.separator) continue;
         for (const DockItem& old : D.items) {
@@ -376,10 +382,17 @@ void dockRebuild(App& app) {
         }
         it.icon = dockIcon(app, it.iconName);
     }
+    for (size_t i = 0; !changed && i < items.size(); i++) {
+        const DockItem& a = items[i], &b = D.items[i];
+        changed = a.separator != b.separator || a.key != b.key || a.name != b.name || a.iconName != b.iconName ||
+                  a.focused != b.focused || a.running != b.running || a.pinned != b.pinned || a.special != b.special ||
+                  a.extra != b.extra || a.addresses != b.addresses || a.icon.get() != b.icon.get();
+    }
     D.items = std::move(items);
     if (D.hover >= static_cast<int>(D.items.size())) D.hover = -1;
     dockFitWidth(app);
     D.nextRefresh = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<long>(kDockRefreshSeconds * 1000));
+    return changed;
 }
 
 double dockRestWidth(const App& app) {
@@ -423,8 +436,12 @@ void dockLayout(App& app) {
 }
 
 bool dockSpring(double& x, double& v, double target, double dt) {
-    v += (kDockStiffness * (target - x) - kDockDamping * v) * dt;
-    x += v * dt;
+    const int n = std::max(1, static_cast<int>(std::ceil(dt / 0.004)));
+    const double h = dt / n;
+    for (int i = 0; i < n; i++) {
+        v += (kDockStiffness * (target - x) - kDockDamping * v) * h;
+        x += v * h;
+    }
     return std::abs(target - x) > 0.0005 || std::abs(v) > 0.002;
 }
 

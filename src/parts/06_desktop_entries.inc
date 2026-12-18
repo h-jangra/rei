@@ -661,29 +661,54 @@ cairo_surface_t* makeShadowMaskOf(double w, double h, const std::function<void(c
     cairo_surface_flush(surf);
     unsigned char* px = cairo_image_surface_get_data(surf);
     const int stride = cairo_image_surface_get_stride(surf);
-    constexpr int r = 5;
-    std::vector<unsigned char> line(std::max(sw, sh));
+    constexpr int r = 5, win = 2 * r + 1;
+    std::vector<unsigned char> line(sw);
+    std::vector<int> colSum(sw);
+    std::vector<unsigned char> ring(win * sw);
     for (int pass = 0; pass < 3; pass++) {
         for (int y = 0; y < sh; y++) {
             unsigned char* row = px + y * stride;
             int sum = 0;
-            for (int x = -r; x <= r; x++) sum += row[std::clamp(x, 0, sw - 1)] * (x >= 0 && x < sw);
+            for (int x = 0; x <= r && x < sw; x++) sum += row[x];
             for (int x = 0; x < sw; x++) {
-                line[x] = static_cast<unsigned char>(sum / (2 * r + 1));
+                line[x] = static_cast<unsigned char>((sum * 5958) >> 16);
                 const int add = x + r + 1, sub = x - r;
                 sum += (add < sw ? row[add] : 0) - (sub >= 0 ? row[sub] : 0);
             }
-            std::memcpy(row, line.data(), sw);
+            std::memcpy(row, line.data(), static_cast<size_t>(sw));
         }
-        for (int x = 0; x < sw; x++) {
-            int sum = 0;
-            for (int y = -r; y <= r; y++) sum += (y >= 0 && y < sh) ? px[y * stride + x] : 0;
-            for (int y = 0; y < sh; y++) {
-                line[y] = static_cast<unsigned char>(sum / (2 * r + 1));
-                const int add = y + r + 1, sub = y - r;
-                sum += (add < sh ? px[add * stride + x] : 0) - (sub >= 0 ? px[sub * stride + x] : 0);
+        std::fill(colSum.begin(), colSum.end(), 0);
+        std::fill(ring.begin(), ring.end(), 0);
+        for (int y = 0; y <= r && y < sh; y++) {
+            const unsigned char* row = px + y * stride;
+            unsigned char* slot = &ring[static_cast<size_t>(y) * sw];
+            std::memcpy(slot, row, static_cast<size_t>(sw));
+            for (int x = 0; x < sw; x++) colSum[x] += row[x];
+        }
+        for (int y = 0; y < sh; y++) {
+            unsigned char* dst = px + y * stride;
+            for (int x = 0; x < sw; x++) dst[x] = static_cast<unsigned char>((colSum[x] * 5958) >> 16);
+            const int add = y + r + 1, sub = y - r;
+            unsigned char* slot = &ring[static_cast<size_t>(add % win) * sw];
+            const unsigned char* addRow = add < sh ? px + add * stride : nullptr;
+            if (sub >= 0 && addRow) {
+                for (int x = 0; x < sw; x++) {
+                    const int v = addRow[x];
+                    colSum[x] += v - slot[x];
+                    slot[x] = static_cast<unsigned char>(v);
+                }
+            } else if (sub >= 0) {
+                for (int x = 0; x < sw; x++) {
+                    colSum[x] -= slot[x];
+                    slot[x] = 0;
+                }
+            } else if (addRow) {
+                for (int x = 0; x < sw; x++) {
+                    const int v = addRow[x];
+                    colSum[x] += v;
+                    slot[x] = static_cast<unsigned char>(v);
+                }
             }
-            for (int y = 0; y < sh; y++) px[y * stride + x] = line[y];
         }
     }
     cairo_surface_mark_dirty(surf);
@@ -693,7 +718,29 @@ cairo_surface_t* makeShadowMaskOf(double w, double h, const std::function<void(c
 // blurredLayer: kept for the callers that draw on a layer surface the compositor blurs; MangoWC's blur follows the window rules, not
 // every pixel, so the card keeps its shadow there.
 cairo_surface_t* makeShadowMask(double w, double h, double radius, bool = true) {
-    return makeShadowMaskOf(w, h, [&](cairo_t* cr, double m) { roundedRect(cr, m, m, w, h, radius); });
+    struct Entry {
+        int w = 0, h = 0, rTenths = 0;
+        cairo_surface_t* surf = nullptr;
+    };
+    static std::vector<Entry> cache;
+    const int wi = static_cast<int>(w), hi = static_cast<int>(h), rt = static_cast<int>(std::llround(radius * 10));
+    for (size_t i = 0; i < cache.size(); i++) {
+        if (cache[i].w == wi && cache[i].h == hi && cache[i].rTenths == rt) {
+            Entry e = cache[i];
+            if (i != 0) {
+                cache.erase(cache.begin() + static_cast<ptrdiff_t>(i));
+                cache.insert(cache.begin(), e);
+            }
+            return cairo_surface_reference(e.surf);
+        }
+    }
+    cairo_surface_t* surf = makeShadowMaskOf(w, h, [&](cairo_t* cr, double m) { roundedRect(cr, m, m, w, h, radius); });
+    if (cache.size() >= 8) {
+        cairo_surface_destroy(cache.back().surf);
+        cache.pop_back();
+    }
+    cache.insert(cache.begin(), {wi, hi, rt, surf});
+    return cairo_surface_reference(surf);
 }
 
 Hit hitTestSide(const Bar& bar, double x, double y) {
@@ -954,15 +1001,23 @@ void drawBarBackground(cairo_t* cr, const Bar& bar) {
     cairo_restore(cr);
 }
 
+std::string barShapeSig(const Bar& bar, int w, int h) {
+    const App& app = *bar.app;
+    std::string sig = std::to_string(w) + "x" + std::to_string(h) + ":" + std::to_string(bar.extra) + ":" + std::to_string(bar.contentY) + ":" +
+                      app.cfg.barStyle + ":" + app.cfg.barPosition + ":" + std::to_string(app.cfg.barOpacity) + ":" + std::to_string(app.cfg.barFollowsFrame) + ":" +
+                      std::to_string(app.cfg.barBackground) + ":" + std::to_string(bar.width) + ":" + std::to_string(bar.height) + ":" +
+                      std::to_string(app.cfg.frame) + ":" + std::to_string(app.cfg.barFollowsFrame) + ":" +
+                      std::to_string(islandActive(app) && hasSlot(bar, "island"));
+    for (const auto& [a, b] : bar.segs) sig += ":" + std::to_string(static_cast<int>(a)) + "-" + std::to_string(static_cast<int>(b));
+    if (app.cfg.barStyle == "island" || islandActive(app))
+        for (const Rect& r : islandRects(bar)) sig += ":" + std::to_string(static_cast<int>(r.x)) + "," + std::to_string(static_cast<int>(r.w));
+    return sig;
+}
+
 void refreshBarShadow(Bar& bar) {
     if (!bar.shLayer || bar.shW == 0 || bar.shH == 0 || !bar.configured) return;
     const App& app = *bar.app;
-    std::string sig = std::to_string(bar.shW) + "x" + std::to_string(bar.shH) + ":" + std::to_string(bar.extra) + ":" + std::to_string(bar.contentY) + ":" +
-                      app.cfg.barStyle + ":" + app.cfg.barPosition + ":" + std::to_string(app.cfg.barOpacity) + ":" + std::to_string(app.cfg.barFollowsFrame) + ":" +
-                      std::to_string(app.cfg.barBackground) + ":" + std::to_string(bar.width) + ":" + std::to_string(bar.height);
-    for (const auto& [a, b] : bar.segs) sig += ":" + std::to_string(static_cast<int>(a)) + "-" + std::to_string(static_cast<int>(b));
-    if (app.cfg.barStyle == "island")
-        for (const Rect& r : islandRects(bar)) sig += ":" + std::to_string(static_cast<int>(r.x)) + "," + std::to_string(static_cast<int>(r.w));
+    const std::string sig = barShapeSig(bar, static_cast<int>(bar.shW), static_cast<int>(bar.shH));
     if (sig == bar.shSig) return;
     bar.shSig = sig;
     const int w = static_cast<int>(bar.shW), h = static_cast<int>(bar.shH);
@@ -1015,7 +1070,7 @@ void popWithShadow(cairo_t* cr, const App& app) {
     cairo_identity_matrix(cr);
     cairo_pattern_t* content = cairo_pop_group(cr);
     if (!app.cfg.barBackground) {
-        static const double off[][3] = {{0, 1.5, 0.30}, {-1.5, 1.5, 0.18}, {1.5, 1.5, 0.18}, {0, 3, 0.16}, {-1, 0, 0.12}, {1, 0, 0.12}, {0, -1, 0.10}};
+        static const double off[][3] = {{0, 1.5, 0.36}, {0, 0, 0.22}};
         for (const auto& o : off) {
             cairo_matrix_t m;
             cairo_matrix_init_translate(&m, -o[0], -o[1]);
@@ -1841,11 +1896,12 @@ void drawPlayerMuteBadge(cairo_t* cr, const App& app, const Rect& r, int diamete
 
 void drawSide(Bar& bar) {
     App& app = *bar.app;
+    if (bar.rendering.defer([&bar] { drawSide(bar); })) return;
     BarInkScope inkScope(app);
     if (!app.avatarTried) loadAvatar(app);
     const int W = kSideBarW + static_cast<int>(bar.extra), H = static_cast<int>(bar.width);
     hidpi::PopupBuffer frameBuf;
-    if (!frameBuf.begin(&bar.rendering, app.cfg.renderOptimizations, app.shm, W, H, bar.scale.factor(), "rei-buffer")) { std::perror("shm"); std::exit(1); }
+    if (!frameBuf.begin(&bar.rendering, true, app.shm, W, H, bar.scale.factor(), "rei-buffer")) { std::perror("shm"); std::exit(1); }
     hidpi::Frame& frame = frameBuf.pixels();
     cairo_t* cr = mkcr(frame.surface);
 
@@ -1857,7 +1913,8 @@ void drawSide(Bar& bar) {
         drawBarBackground(cr, bar);
         cairo_identity_matrix(cr);
     }
-    cairo_push_group(cr);
+    if (!app.cfg.barBackground) cairo_push_group(cr);
+    else cairo_save(cr);
     cairo_translate(cr, bar.contentY, 0);
 
     const Hit hit = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
@@ -2282,12 +2339,14 @@ void drawSide(Bar& bar) {
     }
     if (underlay) finishUnderlay();
     g_object_unref(layout);
-    popWithShadow(cr, app);
+    if (!app.cfg.barBackground) popWithShadow(cr, app);
+    else cairo_restore(cr);
     cairo_destroy(cr);
 
     wl_buffer* buffer = frameBuf.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    updateBlurRegion(app, bar.surface, bar.blur, W, H, [&](cairo_t* m) {
+    const std::string bsig = "side:" + barShapeSig(bar, W, H);
+    updateBlurRegionCached(app, bar.surface, bar.blur, bsig, W, H, [&](cairo_t* m) {
         cairo_matrix_t swap;
         cairo_matrix_init(&swap, 0, 1, 1, 0, 0, 0);
         cairo_set_matrix(m, &swap);
@@ -2782,13 +2841,14 @@ void draw(Bar& bar) {
     if (!bar.configured || bar.width == 0) return;
     if (sideBar(*bar.app)) { drawSide(bar); return; }
     App& app = *bar.app;
+    if (bar.rendering.defer([&bar] { draw(bar); })) return;
     BarInkScope inkScope(app);
     layoutBar(bar);
     if (notchLike(app.cfg.barStyle)) setBarRegion(bar);
 
     const int totalH = static_cast<int>(bar.height + bar.extra);
     hidpi::PopupBuffer frameBuf;
-    if (!frameBuf.begin(&bar.rendering, app.cfg.renderOptimizations, app.shm, static_cast<int>(bar.width), totalH, bar.scale.factor(), "rei-buffer")) {
+    if (!frameBuf.begin(&bar.rendering, true, app.shm, static_cast<int>(bar.width), totalH, bar.scale.factor(), "rei-buffer")) {
         std::perror("shm");
         std::exit(1);
     }
@@ -2796,7 +2856,8 @@ void draw(Bar& bar) {
     cairo_t* cr = mkcr(frame.surface);
 
     drawBarBackground(cr, bar);
-    cairo_push_group(cr);
+    if (!app.cfg.barBackground) cairo_push_group(cr);
+    else cairo_save(cr);
     cairo_translate(cr, 0, bar.contentY);
     drawGroupCells(cr, bar);
 
@@ -3492,13 +3553,15 @@ void draw(Bar& bar) {
 
     pango_font_description_free(font);
     g_object_unref(layout);
-    popWithShadow(cr, app);
+    if (!app.cfg.barBackground) popWithShadow(cr, app);
+    else cairo_restore(cr);
     cairo_destroy(cr);
 
     wl_buffer* buffer = frameBuf.finish(app.shm, &kBufferListener);
     if (!buffer) return;
     bar.buffer = frameBuf.slot ? nullptr : buffer;  // slot buffers are released through the slot listener, not destroyed
-    updateBlurRegion(app, bar.surface, bar.blur, bar.width, totalH, [&](cairo_t* m) { drawBarBackground(m, bar); });
+    const std::string bsig = "bar:" + barShapeSig(bar, static_cast<int>(bar.width), totalH);
+    updateBlurRegionCached(app, bar.surface, bar.blur, bsig, bar.width, totalH, [&](cairo_t* m) { drawBarBackground(m, bar); });
 
     frameBuf.present(&bar.rendering, bar.surface, buffer, bar.scale);
     refreshBarShadow(bar);

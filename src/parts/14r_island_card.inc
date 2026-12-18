@@ -621,6 +621,7 @@ void icPaintBase(App& app, cairo_t* cr, int mode) {
 void drawIslandCard(App& app) {
     IslandCard& C = app.ic;
     if (!C.open() || !C.configured || !C.bar) return;
+    if (C.rendering.defer([&app] { drawIslandCard(app); })) return;
     {
         const double th = islandCardH(app), tw = islandCardW(app);
         const auto nowT = std::chrono::steady_clock::now();
@@ -642,9 +643,9 @@ void drawIslandCard(App& app) {
     if (const std::string key = app.musicTitle + "\n" + app.musicArtist; key != g_icTickKey) { g_icTickKey = key; g_icTickSince = std::chrono::steady_clock::now(); }
     g_icTicking = false;
     const int W = C.surfW, H = C.surfH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, C.scale.factor(), "rei-island")) return;
-    cairo_surface_t* surf = hf.surface;
+    hidpi::PopupBuffer hf;
+    if (!hf.begin(&C.rendering, true, app.shm, W, H, C.scale.factor(), "rei-island")) return;
+    cairo_surface_t* surf = hf.pixels().surface;
     cairo_t* cr = mkcr(surf);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
@@ -717,11 +718,11 @@ void drawIslandCard(App& app) {
     islandBodyPath(cr, C, r);
     cairo_fill(cr);
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
+    wl_buffer* buffer = hf.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
-    updateBlurRegion(app, C.surface, C.blur, W, H, [&](cairo_t* m) { islandBodyPath(m, C, r); cairo_fill(m); });
-    hidpi::present(C.surface, buffer, hf, C.scale);
+    const std::string blurSig = (C.anim.phase == kPopOpen && !g_icSizeMoving) ? ("ic:" + std::to_string(W) + "x" + std::to_string(H) + ":" + std::to_string(static_cast<int>(C.exp.w)) + "x" + std::to_string(static_cast<int>(C.exp.h))) : "";
+    updateBlurRegionCached(app, C.surface, C.blur, blurSig, W, H, [&](cairo_t* m) { islandBodyPath(m, C, r); cairo_fill(m); });
+    hf.present(&C.rendering, C.surface, buffer, C.scale);
 }
 
 void closeIslandCard(App& app) {
@@ -729,6 +730,7 @@ void closeIslandCard(App& app) {
     if (!C.open()) return;
     if (C.layer) zwlr_layer_surface_v1_destroy(C.layer);
     releaseBlurSurface(C.blur);
+    C.rendering.clear();
     hidpi::detach(C.scale);
     wl_surface_destroy(C.surface);
     C.surface = nullptr;
@@ -849,6 +851,7 @@ void islandHoverCheck(App& app) {
 void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
     IslandCard& C = app.ic;
     if (!C.open() || !C.configured) return;
+    if (C.anim.phase != kPopGone && C.rendering.waiting()) return;
     bool moving = false;
     if (popTick(C.anim, now, moving)) { closeIslandCard(app); return; }
     if (!popIsOut(C.anim)) {
@@ -879,9 +882,13 @@ void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
 std::chrono::steady_clock::time_point islandCardWake(const App& app) {
     const IslandCard& C = app.ic;
     if (!C.open()) return std::chrono::steady_clock::time_point::max();
-    auto when = std::chrono::steady_clock::now() + std::chrono::milliseconds(g_icSizeMoving || g_icSwitching ? 16 : g_icPowerMode ? (g_icPMoving ? 16 : 100) : app.musicStatus == "Playing" || g_icTicking ? 33 : 100);
-    if (C.configured) when = std::min(when, popWake(C.anim.phase, C.anim.settleAt, std::chrono::steady_clock::now()));
-    return when;
+    const auto now = std::chrono::steady_clock::now();
+    const bool smooth = g_icSizeMoving || g_icSwitching || (g_icPowerMode && g_icPMoving);
+    if (C.configured) {
+        const auto aw = popupAnimWake(C.rendering, C.anim.phase, C.anim.settleAt, smooth, app, now);
+        if (aw != std::chrono::steady_clock::time_point::max()) return aw;
+    }
+    return now + std::chrono::milliseconds(C.rendering.waiting() ? 100 : (app.musicStatus == "Playing" || g_icTicking ? 33 : 100));
 }
 
 // A click or a drag on the progress bar of the track card seeks the player (the same message the Player panel sends).

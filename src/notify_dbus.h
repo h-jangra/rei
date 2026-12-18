@@ -38,8 +38,9 @@ typedef struct {
     void* userdata;
 } NotifyHandlers;
 
-// Connects to the session bus, exports the interface and takes the well-known name. 0 on success, negative errno
-// otherwise (for instance when another notification daemon already owns the name).
+// Exports the notification service on an existing session bus, or opens one and starts it.
+// Returns 0 on success, negative errno otherwise (e.g. another notification daemon owns the name).
+int notifyd_attach(sd_bus* bus, const NotifyHandlers* handlers);
 int notifyd_start(sd_bus** bus, const NotifyHandlers* handlers);
 
 int notifyd_emit_closed(sd_bus* bus, uint32_t id, uint32_t reason);

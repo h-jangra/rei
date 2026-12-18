@@ -36,6 +36,7 @@ void dockAim(App& app) {
         const double d = over ? (dockPointer(app).x - it.baseCx) / unit : 1e9;
         it.target = 1 + peak * std::exp(-(d * d) / (2 * kDockSigma * kDockSigma));
     }
+    if (!D.moving) D.lastStep = std::chrono::steady_clock::now();
     D.moving = true;
 }
 
@@ -176,17 +177,27 @@ void dockLeave(App& app) {
 
 void dockFocus(const std::string& addr) { wmFocusWindow(addr); }
 
-void dockLaunch(const DockItem& it) {
+void dockLaunch(const App& app, const DockItem& it) {
+    const AppEntry* e = !it.entryId.empty() ? findApp(app, it.entryId) : dockEntryFor(app, it.key);
+    if (e) { launchAppEntry(app, *e); return; }
+    if (!it.exec.empty()) {
+        const std::string cmd = stripFieldCodes(it.exec);
+        if (it.terminal) runDetached({app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()});
+        else runDetached({"sh", "-c", cmd.c_str()});
+        return;
+    }
     // An id that came from an entry goes with its ".desktop": org.telegram.desktop alone is taken for the file extension.
     const std::string target = it.entryId.empty() ? it.key : it.entryId + ".desktop";
     runDetached({"gtk-launch", target.c_str()});
 }
 
 void dockNewInstance(App& app, const DockItem& it) {
-    if (it.exec.empty()) { dockLaunch(it); return; }
+    if (it.exec.empty()) { dockLaunch(app, it); return; }
+    const AppEntry* e = !it.entryId.empty() ? findApp(app, it.entryId) : dockEntryFor(app, it.key);
+    const char* cwd = (e && !e->workDir.empty()) ? e->workDir.c_str() : nullptr;
     const std::string cmd = stripFieldCodes(it.exec);
-    if (it.terminal) runDetached({app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()});
-    else runDetached({"sh", "-c", cmd.c_str()});
+    if (it.terminal) runDetachedInDir({app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()}, cwd);
+    else runDetachedInDir({"sh", "-c", cmd.c_str()}, cwd);
 }
 
 void dockActivate(App& app, int idx) {
@@ -206,7 +217,7 @@ void dockActivate(App& app, int idx) {
         if (setConfig(app, "dockAutoHide", app.cfg.dockAutoHide ? "0" : "1").empty()) applyConfig(app);
         return;
     }
-    if (it.addresses.empty()) { dockLaunch(it); return; }
+    if (it.addresses.empty()) { dockLaunch(app, it); return; }
     const bool next = it.focused && it.addresses.size() > 1;
     dockFocus(next ? it.addresses[1] : it.addresses[0]);
 }
@@ -309,7 +320,7 @@ void dockButton(App& app, uint32_t button) {
 void dockGridLaunch(App& app, int appIdx) {
     DockItem it;
     it.key = it.entryId = app.apps[appIdx].id;
-    dockLaunch(it);
+    dockLaunch(app, it);
     dockGridClose(app);
 }
 
@@ -389,6 +400,7 @@ void dockGridScroll(App& app, int dir) {
     if (next == D.gridScroll) return;
     D.gridScroll = next;
     D.gridHover = dockGridCellAt(app);
+    if (!D.moving) D.lastStep = std::chrono::steady_clock::now();
     D.moving = true;
 }
 
@@ -409,9 +421,14 @@ void dockSmartUpdate(App& app) {
 
 void dockOnWindowsChanged(App& app) {
     if (!app.dock.open() || !app.dock.configured) return;
-    dockRebuild(app);
-    dockRedraw(app);
+    if (dockRebuild(app)) dockRedraw(app);
     dockSmartUpdate(app);
+}
+
+void dockStepTick(App& app, std::chrono::steady_clock::time_point now) {
+    DockState& D = app.dock;
+    if (!D.open() || !D.configured || !D.moving || D.rendering.waiting()) return;
+    dockStep(app, now);
 }
 
 void dockWTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs) {
@@ -425,13 +442,13 @@ void dockWTick(App& app, std::chrono::steady_clock::time_point now, int& timeout
         if (now >= D.hideAt) { D.hideArmed = false; dockHide(app); }
         else wakeAt(D.hideAt);
     }
-    if (D.slideTarget < 0.5 && !app.onDock) {
-        if (now >= D.nextRefresh) { dockRebuild(app); dockRedraw(app); }
+    if (D.slideTarget < 0.5 && !app.onDock && !app.wmWatching) {
+        if (now >= D.nextRefresh) {
+            if (dockRebuild(app)) dockRedraw(app);
+        }
         wakeAt(D.nextRefresh);
     }
     if (D.moving) {
-        constexpr auto kFrame = std::chrono::milliseconds(14);
-        if (now - D.lastStep >= kFrame) dockStep(app, now);
-        if (D.moving) wakeAt(D.lastStep + kFrame);
+        wakeAt(now + std::chrono::milliseconds(D.rendering.waiting() ? 100 : frameStepMs(app)));
     }
 }

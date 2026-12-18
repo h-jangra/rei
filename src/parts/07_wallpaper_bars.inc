@@ -193,9 +193,10 @@ bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point
         malloc_trim(0);
         return false;
     }
-    // Wayland can wake the loop between animation frames.
+    // Advance by display refresh cadence without accumulating frame-render jitter.
     if (now < bar.animNext) return true;
-    bar.animNext = now + std::chrono::microseconds(16667);
+    const auto step = std::chrono::microseconds(app.refreshHz > 30 ? 1000000 / app.refreshHz : 16667);
+    bar.animNext = std::max(now, bar.animNext + step);
     const double progress = easeInOutCubic(std::max(0.0, t));
 #ifdef REI_HAVE_WALLPAPER_EGL
     if (bar.wpTransition) {

@@ -75,6 +75,7 @@ bool parseDesktopEntry(const std::string& file, const std::string& id, AppEntry&
     std::map<std::string, AppAction> actions;
     out = AppEntry{};
     out.id = id;
+    out.desktopPath = file;
     while (std::getline(f, line)) {
         if (line.empty() || line[0] == '#') continue;
         if (line[0] == '[') { group = line.substr(1, line.rfind(']') - 1); continue; }
@@ -89,6 +90,7 @@ bool parseDesktopEntry(const std::string& file, const std::string& id, AppEntry&
             else if (k == "Icon") out.icon = v;
             else if (k == "Exec") out.exec = v;
             else if (k == "StartupWMClass") out.wmClass = v;
+            else if (k == "Path") out.workDir = v;
             else if (k == "Terminal") out.terminal = v == "true";
             else if (k == "NoDisplay") noDisplay = v == "true";
             else if (k == "Hidden") hidden = v == "true";
@@ -109,6 +111,11 @@ bool parseDesktopEntry(const std::string& file, const std::string& id, AppEntry&
 }
 
 void ensureApps(App& app) {
+    const auto now = std::chrono::steady_clock::now();
+    if (!app.apps.empty() && app.appsCheckedAt != std::chrono::steady_clock::time_point{} &&
+        now - app.appsCheckedAt < std::chrono::seconds(5))
+        return;
+    app.appsCheckedAt = now;
     const time_t stamp = newestAppDirTime();
     if (!app.apps.empty() && stamp == app.appsStamp) return;
     app.appsStamp = stamp;
@@ -787,6 +794,39 @@ const AppEntry* findApp(const App& app, const std::string& id) {
     return nullptr;
 }
 
+bool hasBinaryInPath(const char* name) {
+    const char* path = std::getenv("PATH");
+    if (!path || !*path || !name || !*name) return false;
+    std::stringstream ss(path);
+    std::string dir;
+    while (std::getline(ss, dir, ':')) {
+        if (dir.empty()) continue;
+        const std::string full = dir + "/" + name;
+        if (access(full.c_str(), X_OK) == 0) return true;
+    }
+    return false;
+}
+
+void launchAppEntry(const App& app, const AppEntry& e) {
+    const char* cwd = e.workDir.empty() ? nullptr : e.workDir.c_str();
+    if (e.terminal) {
+        const std::string cmd = stripFieldCodes(e.exec);
+        runDetachedInDir({app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()}, cwd);
+        return;
+    }
+    static const bool haveGio = hasBinaryInPath("gio");
+    static const bool haveGtkLaunch = hasBinaryInPath("gtk-launch");
+    if (!e.desktopPath.empty() && haveGio) {
+        runDetachedInDir({"gio", "launch", e.desktopPath.c_str()}, cwd);
+    } else if (haveGtkLaunch) {
+        const std::string desktopFile = e.id + ".desktop";
+        runDetachedInDir({"gtk-launch", desktopFile.c_str()}, cwd);
+    } else {
+        const std::string cmd = stripFieldCodes(e.exec);
+        runDetachedInDir({"sh", "-c", cmd.c_str()}, cwd);
+    }
+}
+
 void launcherActivate(App& app, int index) {
     Launcher& L = app.launcher;
     if (translateMode(L)) {
@@ -805,15 +845,7 @@ void launcherActivate(App& app, int index) {
     switch (r.kind) {
         case ResFile: runDetached({"xdg-open", r.payload.c_str()}); break;
         case ResApp:
-            if (const AppEntry* e = findApp(app, r.payload)) {
-                if (e->terminal) {
-                    const std::string cmd = stripFieldCodes(e->exec);
-                    runDetached({app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()});
-                } else {
-                    const std::string desktopFile = e->id + ".desktop";
-                    runDetached({"gtk-launch", desktopFile.c_str()});
-                }
-            }
+            if (const AppEntry* e = findApp(app, r.payload)) launchAppEntry(app, *e);
             break;
         case ResMath: copyToClipboard(r.name); break;
         case ResEmoji: copyToClipboard(r.payload); break;
@@ -1511,9 +1543,9 @@ void presentLauncher(App& app) {
     const int W = kLaunW, H = kLaunH;
     const double scale = L.scale.factor();
     hidpi::Frame temporary;
-    const bool reuse = app.cfg.renderOptimizations;
+    constexpr bool reuse = true;
     auto* slot = reuse ? hidpi::acquire(L.frames, app.shm, W, H, scale, "rei-launcher") : nullptr;
-    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "rei-launcher")) return;
+    if (!slot && !hidpi::begin(temporary, W, H, scale, "rei-launcher")) return;
     auto& frame = slot ? slot->frame : temporary;
     {
         const LaunLayout want = launcherLayoutTarget(app);
@@ -1552,9 +1584,10 @@ void presentLauncher(App& app) {
         cairo_destroy(cr);
     }
     L.contentDirty = L.redrawPending = false;
-    updateBlurRegion(app, L.surface, L.blur, W, H, [&](cairo_t* m) {
+    const std::string blurSig = (rev == 1 && !L.sliding) ? ("laun:" + std::to_string(static_cast<int>(g.px)) + ":" + std::to_string(static_cast<int>(g.pw)) + "x" + std::to_string(static_cast<int>(g.ph))) : "";
+    updateBlurRegionCached(app, L.surface, L.blur, blurSig, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
-        popPaintGrown(m, rev, ox, oy, 1.0, [&] {
+        popPaintMask(m, rev, ox, oy, g.px + g.pw / 2.0, kLaunPadTop + g.ph / 2.0, [&] {
             cairo_translate(m, 0, kLaunPadTop);
             roundedRect(m, g.px, 0, g.pw, g.ph, kLaunRadius);
             cairo_fill(m);
@@ -1621,8 +1654,8 @@ void openLauncher(App& app) {
     ensureApps(app);
     L = Launcher{};
     L.anim.overshoot = 1.05;
-    L.anim.inSeconds = 0.26;
-    L.anim.outSeconds = 0.13;
+    L.anim.inSeconds = 0.22;
+    L.anim.outSeconds = 0.12;
     popStart(L.anim);
     L.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, L.scale, L.surface, [&app] { drawLauncher(app); });
@@ -1671,6 +1704,7 @@ void tickLauncher(App& app, std::chrono::steady_clock::time_point now) {
         updateLauncherResults(app);
         drawLauncher(app);
     }
+    if (L.anim.phase != kPopGone && L.frameCallback) return;
     bool moving = false, prevMoving = false;
     if (popTick(L.anim, now, moving)) { closeLauncher(app); return; }
     if (popTick(L.prev, now, prevMoving)) { L.prev.phase = kPopOpen; L.prev.reveal = 0; prevMoving = true; }  // (the preview faded out: idle)
@@ -1679,12 +1713,22 @@ void tickLauncher(App& app, std::chrono::steady_clock::time_point now) {
     presentLauncher(app);
 }
 std::chrono::steady_clock::time_point launcherWake(const App& app) {
-    if (!app.launcher.open() || !app.launcher.configured) return std::chrono::steady_clock::time_point::max();
+    const Launcher& L = app.launcher;
+    if (!L.open() || !L.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
-    if (app.launcher.redrawPending && !app.launcher.frameCallback) return now;
-    auto wake = std::min(popWake(app.launcher.anim.phase, app.launcher.anim.settleAt, now), popWake(app.launcher.prev.phase, app.launcher.prev.settleAt, now));
-    if (launcherWaitsForRates(app.launcher)) wake = std::min(wake, app.launcher.convPoll);
-    if (app.launcher.previewOpen && app.launcher.prevBand.busy()) wake = std::min(wake, now + std::chrono::milliseconds(16));
+    if (L.anim.phase == kPopGone) return L.anim.settleAt;
+    if (L.frameCallback) {
+        auto wake = now + std::chrono::milliseconds(100);
+        if (launcherWaitsForRates(L)) wake = std::min(wake, L.convPoll);
+        return wake;
+    }
+    if (L.redrawPending) return now;
+    const bool animating = L.anim.phase == kPopIn || L.anim.phase == kPopOut ||
+                           L.prev.phase == kPopIn || L.prev.phase == kPopOut ||
+                           L.sliding || (L.previewOpen && L.prevBand.busy());
+    auto wake = animating ? now + std::chrono::milliseconds(frameStepMs(app)) : std::chrono::steady_clock::time_point::max();
+    if (L.prev.phase == kPopGone) wake = std::min(wake, L.prev.settleAt);
+    if (launcherWaitsForRates(L)) wake = std::min(wake, L.convPoll);
     return wake;
 }
 

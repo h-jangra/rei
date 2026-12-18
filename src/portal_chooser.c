@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <systemd/sd-bus.h>
+#include "session_bus.h"
 
 #define BUS_NAME "org.freedesktop.impl.portal.desktop.rei"
 #define OBJECT "/org/freedesktop/portal/desktop"
@@ -308,7 +309,7 @@ static const sd_bus_vtable manager_vtable[] = {
 
 int main(void) {
     sd_bus* bus = NULL;
-    if (sd_bus_open_user(&bus) < 0) return 1;
+    if (rei_open_session_bus(&bus) < 0) return 1;
     g_bus = bus;
     if (sd_bus_add_object_vtable(bus, NULL, OBJECT, INTERFACE, vtable, NULL) < 0 ||
         sd_bus_add_object_vtable(bus, NULL, FM_OBJECT, FM_INTERFACE, manager_vtable, NULL) < 0) {

@@ -567,10 +567,14 @@ void onCloseRequest(void*, uint32_t id) { dismissNotif(*g_notifApp, id, 3); }
 void startNotifications(App& app) {
     g_notifApp = &app;
     static const NotifyHandlers handlers = {onNotifyRequest, onCloseRequest, nullptr};
-    const int r = notifyd_start(&app.bus, &handlers);
+    if (!app.bus && rei_open_session_bus(&app.bus) < 0) app.bus = nullptr;
+    if (!app.bus) {
+        std::fprintf(stderr, "notifications: could not connect to the session D-Bus\n");
+        return;
+    }
+    const int r = notifyd_attach(app.bus, &handlers);
     if (r < 0) {
         std::fprintf(stderr, "notifications: could not own org.freedesktop.Notifications (%s); is another daemon running?\n", std::strerror(-r));
-        app.bus = nullptr;
     }
 }
 
@@ -699,10 +703,11 @@ std::string notifSolarIcon(const Notif& n) {
 void drawNotifPopup(App& app) {
     NotifPopup& np = app.np;
     if (!np.open() || !np.configured) return;
+    if (np.rendering.defer([&app] { drawNotifPopup(app); })) return;
     const int W = kNotifCardW, H = kNotifSurfH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, np.scale.factor(), "rei-notifications")) return;
-    cairo_surface_t* surface = hf.surface;
+    hidpi::PopupBuffer hf;
+    if (!hf.begin(&np.rendering, true, app.shm, W, H, np.scale.factor(), "rei-notifications")) return;
+    cairo_surface_t* surface = hf.pixels().surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
@@ -885,10 +890,13 @@ void drawNotifPopup(App& app) {
         }
     }
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
+    wl_buffer* buffer = hf.finish(app.shm, &kBufferListener);
     if (!buffer) return;
 
-    updateBlurRegion(app, np.surface, np.blur, W, H, [&](cairo_t* m) {
+    std::string blurSig = std::to_string(W) + "x" + std::to_string(H);
+    for (const auto& c : np.cards)
+        blurSig += ":" + std::to_string(c.id) + "," + std::to_string(static_cast<int>(std::llround(c.rect.y))) + "," + std::to_string(static_cast<int>(std::llround(c.rect.h))) + "," + std::to_string(static_cast<int>(std::llround(c.reveal * 1000)));
+    updateBlurRegionCached(app, np.surface, np.blur, blurSig, W, H, [&](cairo_t* m) {
         for (const auto& c : np.cards) {
             if (c.reveal <= 0.001) continue;
             cairo_save(m);
@@ -904,8 +912,7 @@ void drawNotifPopup(App& app) {
     wl_surface_set_input_region(np.surface, region);
     wl_region_destroy(region);
 
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
-    hidpi::present(np.surface, buffer, hf, np.scale);
+    hf.present(&np.rendering, np.surface, buffer, np.scale);
 }
 
 void closeNotifPopup(App& app) {
@@ -914,6 +921,7 @@ void closeNotifPopup(App& app) {
     if (np.layer) zwlr_layer_surface_v1_destroy(np.layer);
     releaseBlurSurface(np.blur);
     hidpi::detach(np.scale);
+    np.rendering.clear();
     wl_surface_destroy(np.surface);
     for (auto& [k, surf] : np.icons)
         if (surf) cairo_surface_destroy(surf);
@@ -976,6 +984,7 @@ void expireNotifs(App& app, std::chrono::steady_clock::time_point now) {
 
 void notifPopupTick(App& app, std::chrono::steady_clock::time_point now) {
     if (!app.np.open() || !app.np.configured) return;
+    if (app.np.rendering.waiting()) return;
     bool gone = false;
     for (auto& n : app.notifs)
         if (n.popup && n.leaving && std::chrono::duration<double>(now - n.leaveAt).count() >= kNotifOutSeconds) { n.popup = false; n.leaving = false; gone = true; }

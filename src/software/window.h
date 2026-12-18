@@ -533,7 +533,7 @@ std::vector<std::string> jobArgv(const Job& j) {
     }
     if (!sw::validPackageName(p.id)) return {};
     if (p.src == Source::Xbps) {
-        if (j.kind == "install") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-S", p.id};
+        if (j.kind == "install") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", p.id};
         if (j.kind == "update") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-Su", p.id};
         if (j.kind == "remove") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-remove", "-R", p.id};
         return {};

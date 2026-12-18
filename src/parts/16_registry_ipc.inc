@@ -139,6 +139,44 @@ int listenSocket(const std::string& path) {
 }
 
 constexpr size_t kIpcRequestMax = 8192;
+
+// `rei record region|screen|window`: MangoWM only. Toggles off when already recording, otherwise starts
+// `rei record region|screen|window`: MangoWM only. `region` reuses the recording widget's own
+// region capture (openCapture with record=true); window/screen start wf-recorder directly since
+// their geometry is known. Toggles off when already recording.
+static std::string recordTrim(const std::string& s) {
+    size_t e = s.size();
+    while (e > 0 && (s[e - 1] == '\n' || s[e - 1] == '\r' || s[e - 1] == ' ' || s[e - 1] == '\t')) --e;
+    return s.substr(0, e);
+}
+
+void recordRegion(App& app) {
+    if (wmKind() != Wm::Mango) return;
+    if (app.recording) { stopRecording(app); return; }
+    // Same path as the recording bar widget: opens the capture editor; Enter/Copy starts recording.
+    openCapture(app, true);
+}
+
+void recordWindow(App& app) {
+    if (wmKind() != Wm::Mango) return;
+    if (app.recording) { stopRecording(app); return; }
+    const std::string geometry = recordTrim(captureArgv({"sh", "-c", "mmsg get focusing-client | jq -r 'select(.id != null) | \"\\(.x),\\(.y) \\(.width)x\\(.height)\"'" }));
+    if (geometry.empty()) { runDetached({"notify-send", "-a", "rei", "Recording", "No active window to record."}); return; }
+    startRecording(app, geometry);
+}
+
+void recordScreen(App& app) {
+    if (wmKind() != Wm::Mango) return;
+    if (app.recording) { stopRecording(app); return; }
+    std::string info = wmFocusedOutputInfo();
+    while (!info.empty() && (info.back() == '\n' || info.back() == ' ')) info.pop_back();
+    std::istringstream in(info);
+    std::string mon;
+    in >> mon;
+    if (mon.empty()) { runDetached({"notify-send", "-a", "rei", "Recording", "No monitor to record."}); return; }
+    startRecording(app, "", mon);
+}
+
 void handleClient(App& app, int listenFd) {
     int c = accept4(listenFd, nullptr, nullptr, SOCK_CLOEXEC);
     if (c < 0) return;
@@ -241,7 +279,9 @@ void handleClient(App& app, int listenFd) {
         if (mode == "region") { openCapture(app); reply = "ok"; }
         else if (mode == "ocr" || mode == "lens" || mode == "qr") { openCapture(app, false, mode == "ocr" ? 1 : mode == "lens" ? 2 : 3); reply = "ok"; }
         else if (mode == "qrcode") reply = "usage: qr <text>";
-        else if (mode == "screen" || mode == "window" || mode == "edit") { runScreenshot(app, mode.c_str()); reply = "ok"; }
+        else if (mode == "screen" || mode == "window") { runScreenshot(app, mode.c_str()); reply = "ok"; }
+        else if (cmd == "screenshot edit") { openCaptureClipboard(app); reply = "ok"; }
+        else if (cmd.rfind("screenshot edit ", 0) == 0) { openCaptureFile(app, cmd.substr(16)); reply = "ok"; }
         else reply = "usage: screenshot region|screen|window|edit|ocr|lens";
     }
     else if (cmd.rfind("network ", 0) == 0) {
@@ -556,6 +596,13 @@ void handleClient(App& app, int listenFd) {
         reply = app.game.surface && !app.game.closing ? "open" : "closed";
     }
     else if (cmd == "recording") reply = app.recording ? "recording" : "idle";
+    else if (cmd == "record" || cmd.rfind("record ", 0) == 0) {
+        const std::string mode = cmd.size() > 6 ? cmd.substr(7) : "";
+        if (mode == "region") { recordRegion(app); reply = "ok"; }
+        else if (mode == "window") { recordWindow(app); reply = "ok"; }
+        else if (mode == "screen") { recordScreen(app); reply = "ok"; }
+        else reply = "usage: record region|screen|window";
+    }
     else if (cmd == "config") reply = "workspaces=" + std::to_string(app.cfg.workspaces) + " frame=" + std::to_string(app.cfg.frame) + " doNotDisturb=" + std::to_string(app.cfg.doNotDisturb) + " notificationTimeout=" + std::to_string(app.cfg.notificationTimeout) + " networkAlways=" + std::to_string(app.cfg.networkAlways) + " barOpacity=" + std::to_string(app.cfg.barOpacity) + " left=" + joinQuoted(app.cfg.layoutLeft) + " center=" + joinQuoted(app.cfg.layoutCenter) + " right=" + joinQuoted(app.cfg.layoutRight) + " barPosition=" + app.cfg.barPosition + " barStyle=" + app.cfg.barStyle + " workspaceStyle=" + app.cfg.workspaceStyle + " colorScheme=" + app.cfg.colorScheme + " wallpaperTransition=" + app.cfg.wallpaperTransition + " wallpaperTransitionMs=" + std::to_string(app.cfg.wallpaperTransitionMs) + " colorMode=" + app.cfg.colorMode + " selectorShape=" + app.cfg.selectorShape + " notificationShape=" + app.cfg.notificationShape + " preferredPlayer=" + app.cfg.preferredPlayer + " iconStyle=" + app.cfg.iconStyle + " uiBackground=" + app.cfg.uiBackground;
     else if (cmd == "collage" || cmd.rfind("collage ", 0) == 0) reply = collageCommand(app, cmd.size() > 8 ? cmd.substr(8) : "");
     else if (cmd == "dock" || cmd.rfind("dock ", 0) == 0) {
@@ -655,10 +702,7 @@ void videoPauseSync(App& app, bool askCovered) {
     if (!videoWallpaperOn()) { app.videoPaused = false; return; }
     // covered: every screen has a fullscreen window (MangoWC's clients report it directly)
     if (askCovered && app.cfg.videoPauseFullscreen && wmKind() == Wm::Mango)
-        app.videoCovered = captureArgv({"bash", "-c",
-            "m=$(mmsg get all-monitors 2>/dev/null); c=$(mmsg get all-clients 2>/dev/null); "
-            "jq -n --argjson m \"${m:-null}\" --argjson c \"${c:-null}\" '($m.monitors // [] | map(.name)) as $ms"
-            " | if ($ms | length) > 0 and all($ms[]; . as $n | any(($c.clients // [])[]; .monitor == $n and .is_fullscreen and .is_visible)) then 1 else 0 end' 2>/dev/null"}).rfind("1", 0) == 0;
+        app.videoCovered = wmAllMonitorsCoveredByFullscreen();
     const bool onBattery = app.cfg.videoPauseBattery && app.batPresent && !app.batCharging;
     const bool covered = app.cfg.videoPauseFullscreen && app.videoCovered;
     const bool want = onBattery || covered || lockScreenUp();
@@ -688,20 +732,60 @@ int mangoEventFd() {
 int wmEventSocket() { return wmKind() == Wm::Mango ? mangoEventFd() : -1; }
 
 bool readWmEvents(App& app, int fd, std::string& pending) {
-    char buf[1024];
-    ssize_t n = read(fd, buf, sizeof buf);
-    if (n == 0) return false;
-    if (n < 0) return errno == EAGAIN || errno == EINTR;
-    pending.append(buf, n);
-    size_t nl;
-    bool changed = false;
-    WmEvents ev;
-    while ((nl = pending.find('\n')) != std::string::npos) {
-        std::string line = pending.substr(0, nl);
-        pending.erase(0, nl + 1);
-        wmClassifyEvent(line, ev);
+    char buf[4096];
+    bool eof = false;
+    for (;;) {
+        const ssize_t n = read(fd, buf, sizeof buf);
+        if (n > 0) {
+            pending.append(buf, static_cast<size_t>(n));
+            if (static_cast<size_t>(n) < sizeof buf) break;
+            continue;
+        }
+        if (n == 0) { eof = true; break; }
+        if (errno == EAGAIN || errno == EINTR) break;
+        return false;
     }
-    if (ev.workspace > 0 && ev.workspace != app.workspace) { app.workspace = ev.workspace; }
+    bool changed = false, sawLine = false;
+    WmEvents ev;
+    size_t pos = 0, nl;
+    while ((nl = pending.find('\n', pos)) != std::string::npos) {
+        std::string line = pending.substr(pos, nl - pos);
+        pos = nl + 1;
+        if (line.empty()) continue;
+        if (wmKind() == Wm::Mango && line == app.wmLastWatchLine) continue;
+        app.wmLastWatchLine = line;
+        wmClassifyEvent(line, ev);
+        sawLine = true;
+    }
+    if (pos > 0) pending.erase(0, pos);
+    if (!sawLine) return !eof;
+
+    MangoBatchGuard wmBatch(wmKind() == Wm::Mango && !ev.parsedMonitors.empty() ? &ev.parsedMonitors : nullptr);
+
+    if (wmKind() == Wm::Mango && app.wmHasWatch && !ev.tagsSig.empty()) {
+        const std::string activeApp = ev.activeTitle ? ev.activeTitle->first : std::string();
+        const bool clientSetChanged = ev.tagsSig != app.wmTagsSig ||
+                                      ev.activeMonitor != app.wmActiveMonitor ||
+                                      (ev.workspace > 0 && ev.workspace != app.workspace) ||
+                                      (ev.hasOccupied && ev.occupiedSet != app.occupied) ||
+                                      (app.wmActiveClientId >= 0 && ev.activeClientId >= 0 && ev.activeClientId != app.wmActiveClientId) ||
+                                      activeApp != app.wmActiveAppid;
+        const bool fullscreenChanged = ev.hasActiveFullscreen != app.wmHasActiveFullscreen ||
+                                         ev.activeFullscreen != app.wmActiveFullscreen;
+        if (!clientSetChanged && !fullscreenChanged) {
+            ev.occupied = false;
+            ev.window = false;
+            ev.focus = false;
+            ev.reread = false;
+            ev.monitors = false;
+            ev.covered = false;
+            ev.title = ev.activeTitle.has_value();
+        }
+        ev.keyboard = ev.keyboardName != app.wmKeyboardName;
+    }
+
+    const int prevWorkspace = app.workspace;
+    if (ev.workspace > 0 && ev.workspace != app.workspace) { app.workspace = ev.workspace; changed = true; }
     if (ev.covered && app.dv.surface) deskVizCheckCovered(app);
     if (ev.covered) videoPauseSync(app, true);
     if (ev.reread && ev.workspace <= 0) {  // (MangoWC's watch line already named the active tag: nothing to ask)
@@ -723,8 +807,8 @@ bool readWmEvents(App& app, int fd, std::string& pending) {
             app.wsCount = std::clamp(app.cfg.workspaces, 1, 20);
         } else refreshOccupied(app);
         changed = changed || before != app.occupied || countBefore != app.wsCount || closedBefore != app.closedSpecial;
-        // The per-workspace apps can only change when the occupied tags did, or the focused app did (its title alone does not matter).
-        const bool wsAppsStale = !ev.hasOccupied || before != app.occupied || !ev.activeTitle || app.wsMainClass[app.workspace] != ev.activeTitle->first;
+        // The per-workspace apps can only change when the occupied tags did, the active workspace did, or the focused app did.
+        const bool wsAppsStale = !ev.hasOccupied || before != app.occupied || app.workspace != prevWorkspace || !ev.activeTitle || app.wsMainClass[app.workspace] != ev.activeTitle->first;
         if (wsAppsStale && refreshWsApps(app)) changed = true;
         dockOnWindowsChanged(app);
     }
@@ -753,6 +837,17 @@ bool readWmEvents(App& app, int fd, std::string& pending) {
         changed = true;
         if (app.clockP.open() && app.clockP.kind == 5) drawClockPanel(app);
     }
+    if (wmKind() == Wm::Mango && !ev.tagsSig.empty()) {
+        app.wmHasWatch = true;
+        app.wmTagsSig = std::move(ev.tagsSig);
+        app.wmActiveMonitor = std::move(ev.activeMonitor);
+        app.wmKeyboardName = std::move(ev.keyboardName);
+        if (ev.window && ev.activeTitle) app.wmActiveAppid = ev.activeTitle->first;
+        else if (ev.window) app.wmActiveAppid.clear();
+        app.wmActiveClientId = ev.activeClientId;
+        app.wmHasActiveFullscreen = ev.hasActiveFullscreen;
+        app.wmActiveFullscreen = ev.activeFullscreen;
+    }
     if (changed) drawAll(app);
-    return true;
+    return !eof;
 }

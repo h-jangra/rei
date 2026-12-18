@@ -2,7 +2,7 @@
 # A new install gets this file as ~/.config/mango/config.toml; the shell itself is started from the
 # rei.conf it sources below (the installer writes that file, so updating the shell's start never
 # touches this config). @HOME@ is replaced with your home folder by the installer.
-# Volume and brightness keys call wpctl and brightnessctl. The terminal is foot (~/.config/foot/foot.ini).
+# Volume and brightness keys call wpctl and brightnessctl.
 
 [global]
 source = ["@HOME@/.config/mango/rei.conf"]
@@ -63,12 +63,9 @@ layer_shadows = 1
 exec_once = [
   "dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE",
   "rei run",
-  "sh -c 'pgrep -x pipewire >/dev/null || pipewire &'",
-  "sh -c 'pgrep -x wireplumber >/dev/null || wireplumber &'",
-  "sh -c 'pgrep -x pipewire-pulse >/dev/null || pipewire-pulse &'",
-  "sh -c 'wl-paste --watch cliphist store'",
-  "sh -c 'wl-paste --type image --watch cliphist store'",
-  "sh -c 'sleep 2; bluetoothctl power on'"
+  "pipewire & wireplumber & pipewire-pulse",
+  "wl-paste --watch cliphist store",
+  "wl-paste --type image --watch cliphist store",
 ]
 
 [env]
@@ -87,9 +84,6 @@ apps = "rei"
 
 [bind.default]
 
-"CTRL+Tab" = "spawn,$apps popuptab next"
-"CTRL+Shift+Tab" = "spawn,$apps popuptab prev"
-
 "SUPER+Return" = "spawn,foot"
 "SUPER+e" = "spawn,$apps-files"
 "SUPER+w" = "spawn,firefox"
@@ -97,7 +91,7 @@ apps = "rei"
 # Launcher
 "SUPER+Space" = "spawn,$apps launcher"
 "SUPER+period" = "spawn,$apps launcher emoji"
-"SUPER+v" = "spawn,$apps launcher"
+"SUPER+v" = "spawn,$apps launcher clipboard"
 
 # Shell panels
 "SUPER+Escape" = "spawn,$apps settings"
@@ -109,19 +103,17 @@ apps = "rei"
 "SUPER+SHIFT+m" = "spawn,$apps media"
 
 # Shell applications
-"SUPER+ALT+t" = "spawn,$apps text"
-"SUPER+ALT+c" = "spawn,$apps calculator"
-"SUPER+ALT+p" = "spawn,$apps disks"
-"SUPER+ALT+o" = "spawn,$apps viewer"
-"SUPER+ALT+v" = "spawn,$apps videos"
-"SUPER+ALT+s" = "spawn,$apps software"
+"SUPER+ALT+t" = "spawn,$apps-text"
+"SUPER+ALT+c" = "spawn,$apps-calculator"
+"SUPER+ALT+p" = "spawn,$apps-disks"
+"SUPER+ALT+o" = "spawn,$apps-viewer"
+"SUPER+ALT+v" = "spawn,$apps-videos"
+"SUPER+ALT+s" = "spawn,$apps-software"
 
 # Shell utilities
 "SUPER+l" = "spawn,$apps lock"
 "SUPER+ALT+n" = "spawn,$apps dnd toggle"
-"SUPER+ALT+u" = "spawn,$apps updates check"
 "SUPER+ALT+w" = "spawn,$apps applytheme"
-"SUPER+ALT+Print" = "spawn,$apps screenshot region"
 
 # Desktop widgets
 "SUPER+F1" = "spawn,$apps clock toggle"
@@ -159,7 +151,7 @@ apps = "rei"
 "SUPER+G" = "groupjoin,right"
 "SUPER+ALT+G" = "groupjoin,left"
 "SUPER+SHIFT+G" = "groupleave"
-"SUPER+Tab" = "groupfocus,next"
+"SUPER+Tab" = "switcher,next"
 
 "SUPER+I" = "minimized"
 "SUPER+SHIFT+I" = "restore_minimized"
@@ -168,10 +160,11 @@ apps = "rei"
 "SUPER+SHIFT+Return" = "toggle_named_scratchpad,foot-scratch,none,foot --app-id=foot-scratch"
 
 # OCR screenshot
-"SUPER+SHIFT+t" = "spawn,sh -c 'grim -g \"$(slurp)\" - | tesseract-ocr stdin stdout | wl-copy'"
+"SUPER+SHIFT+t" = "spawn,rei screenshot ocr"
+"SUPER+SHIFT+r" = "spawn,rei record region"
 
 # Editor
-"SUPER+n" = "spawn,sh -c 'foot nvim'"
+"SUPER+n" = "spawn,foot nvim"
 
 "SUPER+1" = "view,1,0"
 "SUPER+2" = "view,2,0"
@@ -206,7 +199,6 @@ apps = "rei"
 
 "NONE+Print" = "spawn,sh -c 'grim -g \"$(slurp)\" - | wl-copy'"
 "SUPER+Print" = "spawn,$apps screenshot"
-"ALT+Print" = "spawn,sh -c 'grim -g \"$(mmsg get focusing-client | jq -r '\\''\"\\(.x),\\(.y) \\(.width)x\\(.height)\"'\\'')\" - | satty --filename -'"
 
 "SUPER+CTRL+Up" = "resizewin,+0,-40"
 "SUPER+CTRL+Down" = "resizewin,+0,+40"
@@ -249,27 +241,21 @@ apps = "rei"
 
 [[rule.window_rule]]
 is_floating = 1
-app_id = "^(pavucontrol|imv|mpv|nm-connection-editor|blueman-manager|btop|linktui|wiremix)$"
+width = 1280
+height = 800
+app_id = "^(rei-.*|foot)$"
 
 [[rule.window_rule]]
 is_floating = 1
-app_id = "^(thunar|swayimg|rei-disks)$"
+app_id = "^(pavucontrol|imv|mpv|nm-connection-editor|blueman-manager|wiremix)$"
 
 [[rule.window_rule]]
 is_floating = 1
-title = "^(pkg installer)$"
+title = "^(Open File|Select a File|Save As|Confirm|Preferences|[Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture.*)$"
 
 [[rule.window_rule]]
 is_floating = 1
-title = "^(Settings|Files|Software|Text|Calculator|Disks|Viewer|Videos)$"
-
-[[rule.window_rule]]
-is_floating = 1
-title = "^(Open File|Select a File|Save As|Confirm|Preferences)$"
-
-[[rule.window_rule]]
-is_floating = 1
-title = "^([Pp]icture[-\\s]?[Ii]n[-\\s]?[Pp]icture)(.*)$"
+app_id = "^(btop|linktui|thunar|swayimg)$"
 
 [[rule.window_rule]]
 is_named_scratchpad = 1

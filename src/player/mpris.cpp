@@ -1,5 +1,6 @@
 // MPRIS for Player. See mpris.h.
 #include "mpris.h"
+#include "../session_bus.h"
 
 #include <poll.h>
 #include <systemd/sd-bus.h>
@@ -189,7 +190,7 @@ bool Service::start(const Control& control) {
     Impl& s = *impl_;
     s.control = control;
     g_impl = &s;
-    if (sd_bus_open_user(&s.bus) < 0) { s.bus = nullptr; return false; }
+    if (rei_open_session_bus(&s.bus) < 0) { s.bus = nullptr; return false; }
     if (sd_bus_add_object_vtable(s.bus, &s.rootSlot, kPath, kRoot, kRootVtable, nullptr) < 0 ||
         sd_bus_add_object_vtable(s.bus, &s.playerSlot, kPath, kPlayer, kPlayerVtable, nullptr) < 0) return false;
     // A second copy of the program would not own this name: the first one keeps it (the lock of the program stops a second copy anyway).

@@ -815,9 +815,9 @@ void captureRecognize(App& app, int mode) {
         return;
     }
     static const char* kScript =
-        "f=\"$1\"; want=\"$2\"; have=$(tesseract --list-langs 2>/dev/null | tail -n +2); langs=''; "
+        "f=\"$1\"; want=\"$2\"; have=$(tesseract-ocr --list-langs 2>/dev/null | tail -n +2); langs=''; "
         "for l in $want; do printf '%s\\n' \"$have\" | grep -qx \"$l\" && langs=\"${langs:+$langs+}$l\"; done; [ -n \"$langs\" ] || langs=eng; "
-        "text=$(tesseract \"$f\" stdout -l \"$langs\" 2>/dev/null | sed -e 's/[[:space:]]*$//' | cat -s); rm -f \"$f\"; "
+        "text=$(tesseract-ocr \"$f\" stdout -l \"$langs\" 2>/dev/null | sed -e 's/[[:space:]]*$//' | cat -s); rm -f \"$f\"; "
         "if [ -n \"$(printf %s \"$text\" | tr -d '[:space:]')\" ]; then printf %s \"$text\" | wl-copy; "
         "notify-send -a rei 'Text copied' \"$(printf %s \"$text\" | head -c 240)\"; "
         "else notify-send -a rei 'No text found' 'Try a larger or sharper selection'; fi";
@@ -841,44 +841,24 @@ void captureRecordStart(App& app) {
     drawAll(app);
 }
 
-void openCapture(App& app, bool record, int autoAct) {
-    Capture& c = app.cap;
-    if (c.open() || !app.compositor || !app.layerShell || !app.shm) return;
-    if (anyPopupOpen(app)) { closeAllPopups(app); syncCatcher(app); drawAll(app); usleep(120000); }
+// The output under the keyboard focus (connector name + x y). False when there is none.
+static bool capFocusedOutput(std::string& mon, int& monX, int& monY) {
     std::string info = wmFocusedOutputInfo();
     while (!info.empty() && (info.back() == '\n' || info.back() == ' ')) info.pop_back();
-    std::string mon;
-    int monX = 0, monY = 0;
-    {
-        std::istringstream in(info);
-        in >> mon >> monX >> monY;
-    }
-    if (mon.empty()) return;
-    std::filesystem::create_directories(capCacheDir());
-    const std::string shot = capCacheDir() + "/capture-shot.png";
-    unlink(shot.c_str());
-    const std::string windowMonitor = app.cfg.screenshotWindows && !record && !autoAct && wmKind() == Wm::Mango
-        ? capWindowMonitor(mon) : "";
-    captureArgv({"grim", "-o", mon, shot});
-    GdkPixbuf* pb = gdk_pixbuf_new_from_file(shot.c_str(), nullptr);
-    if (!pb) { runDetached({"notify-send", "-a", "rei", "Screenshot", "The screen could not be captured (is grim installed?)"}); return; }
-    c = Capture{};
-    c.record = record;
-    c.autoAct = autoAct;
-    c.recAudio = app.cfg.recordAudio;
-    c.recDesktop = app.cfg.recordDesktop;
-    c.recFps = app.cfg.recordFps;
-    c.monName = mon;
-    c.monX = monX;
-    c.monY = monY;
-    c.shot = surfaceFromPixbuf(pb);
-    g_object_unref(pb);
-    c.shotFile = shot;
-    capLoadWindows(c, windowMonitor);
+    std::istringstream in(info);
+    mon.clear();
+    return in >> mon >> monX >> monY && !mon.empty();
+}
+
+// Show the capture editor on the image already loaded into c.shot, on the focused output.
+// c.shotFile, when non-empty, is a temporary file deleted when the editor closes; an empty
+// shotFile means the caller owns the image and it must not be removed.
+static void captureOpenEditor(App& app) {
+    Capture& c = app.cap;
+    wl_output* output = nullptr;
+    for (const auto& bar : app.bars) if (bar->connector == c.monName) { output = bar->output; break; }
     c.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, c.scale, c.surface, [&app] { captureRedraw(app); });
-    wl_output* output = nullptr;
-    for (const auto& bar : app.bars) if (bar->connector == mon) { output = bar->output; break; }
     c.layer = zwlr_layer_shell_v1_get_layer_surface(app.layerShell, c.surface, output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "rei-capture");
     zwlr_layer_surface_v1_set_anchor(c.layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_size(c.layer, 0, 0);
@@ -896,6 +876,102 @@ void openCapture(App& app, bool record, int autoAct) {
         [](void* d, zwlr_layer_surface_v1*) { closeCapture(*static_cast<App*>(d)); }};
     zwlr_layer_surface_v1_add_listener(c.layer, &kCaptureListener, &app);
     wl_surface_commit(c.surface);
+}
+
+void openCapture(App& app, bool record, int autoAct) {
+    Capture& c = app.cap;
+    if (c.open() || !app.compositor || !app.layerShell || !app.shm) return;
+    if (anyPopupOpen(app)) { closeAllPopups(app); syncCatcher(app); drawAll(app); usleep(120000); }
+    std::string mon;
+    int monX = 0, monY = 0;
+    if (!capFocusedOutput(mon, monX, monY)) return;
+    c = Capture{};
+    c.record = record;
+    c.autoAct = autoAct;
+    c.recAudio = app.cfg.recordAudio;
+    c.recDesktop = app.cfg.recordDesktop;
+    c.recFps = app.cfg.recordFps;
+    c.monName = mon;
+    c.monX = monX;
+    c.monY = monY;
+    std::filesystem::create_directories(capCacheDir());
+    const std::string shot = capCacheDir() + "/capture-shot.png";
+    unlink(shot.c_str());
+    const std::string windowMonitor = wmKind() == Wm::Mango ? capWindowMonitor(mon) : "";
+    captureArgv({"grim", "-o", mon, shot});
+    GdkPixbuf* pb = gdk_pixbuf_new_from_file(shot.c_str(), nullptr);
+    if (!pb) { runDetached({"notify-send", "-a", "rei", "Screenshot", "The screen could not be captured (is grim installed?)"}); return; }
+    c.shot = surfaceFromPixbuf(pb);
+    g_object_unref(pb);
+    c.shotFile = shot;
+    capLoadWindows(c, windowMonitor);
+    captureOpenEditor(app);
+}
+
+// Open an existing image file in the capture editor. The original file is left untouched:
+// saving (Ctrl+S) writes a new screenshot to the screenshots folder, Enter / Ctrl+C copies
+// the result to the clipboard.
+void openCaptureFile(App& app, const std::string& path) {
+    Capture& c = app.cap;
+    if (c.open() || !app.compositor || !app.layerShell || !app.shm) return;
+    if (anyPopupOpen(app)) { closeAllPopups(app); syncCatcher(app); drawAll(app); usleep(120000); }
+    std::string mon;
+    int monX = 0, monY = 0;
+    if (!capFocusedOutput(mon, monX, monY)) return;
+    std::string file = expandHome(path);
+    int iw = 0, ih = 0;
+    if (!gdk_pixbuf_get_file_info(file.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) {
+        runDetached({"notify-send", "-a", "rei", "Screenshot", ("The image could not be opened: " + file).c_str()});
+        return;
+    }
+    GdkPixbuf* pb = gdk_pixbuf_new_from_file(file.c_str(), nullptr);
+    if (!pb) {
+        runDetached({"notify-send", "-a", "rei", "Screenshot", ("The image could not be opened: " + file).c_str()});
+        return;
+    }
+    c = Capture{};
+    c.monName = mon;
+    c.monX = monX;
+    c.monY = monY;
+    c.shot = surfaceFromPixbuf(pb);
+    g_object_unref(pb);
+    // shotFile stays empty: the caller's image is not deleted when the editor closes.
+    captureOpenEditor(app);
+}
+
+// Load the current clipboard image into the capture editor.
+void openCaptureClipboard(App& app) {
+    Capture& c = app.cap;
+    if (c.open() || !app.compositor || !app.layerShell || !app.shm) return;
+    if (anyPopupOpen(app)) { closeAllPopups(app); syncCatcher(app); drawAll(app); usleep(120000); }
+    std::string mon;
+    int monX = 0, monY = 0;
+    if (!capFocusedOutput(mon, monX, monY)) return;
+    const std::string png = captureArgv({"wl-paste", "--type", "image/png"});
+    if (png.empty()) {
+        runDetached({"notify-send", "-a", "rei", "Screenshot", "There is no image in the clipboard."});
+        return;
+    }
+    std::filesystem::create_directories(capCacheDir());
+    const std::string shot = capCacheDir() + "/capture-clipboard.png";
+    {
+        std::ofstream out(shot, std::ios::binary);
+        if (!out) { runDetached({"notify-send", "-a", "rei", "Screenshot", "The clipboard image could not be written."}); return; }
+        out.write(png.data(), static_cast<std::streamsize>(png.size()));
+    }
+    GdkPixbuf* pb = gdk_pixbuf_new_from_file(shot.c_str(), nullptr);
+    if (!pb) {
+        runDetached({"notify-send", "-a", "rei", "Screenshot", "The clipboard image could not be read."});
+        return;
+    }
+    c = Capture{};
+    c.monName = mon;
+    c.monX = monX;
+    c.monY = monY;
+    c.shot = surfaceFromPixbuf(pb);
+    g_object_unref(pb);
+    c.shotFile = shot;  // temporary: removed when the editor closes
+    captureOpenEditor(app);
 }
 
 double capInX(const Capture& c, double x) { return std::clamp(x, c.sx, c.sx + c.sw); }
@@ -1079,6 +1155,10 @@ void captureKey(App& app, uint32_t key) {
     }
     if (c.record) {
         if (key == kEsc) closeCapture(app);
+        else if (key == KEY_W && !ctrl && capWindowTargets(c)) { // W opens the window picker.
+            const Rect b = capWindowsButton(c);
+            capWindowClick(app, b.x + b.w / 2, b.y + b.h / 2);
+        }
         else if (key == kEnter || key == kKpEnter) captureRecordStart(app);
         return;
     }

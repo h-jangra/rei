@@ -59,22 +59,22 @@ constexpr double kTrayItem = 26;
 constexpr double kBatW = 48;
 constexpr double kBatRingW = 26, kBatBarW = 64, kBatTextW = 40;
 constexpr double kBatPad = 6, kBatIcon = 20, kBatGap = 4, kBatInkPad = 7;
+PangoLayout* measureLayout() {
+    thread_local cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
+    thread_local cairo_t* cr = mkcr(surf);
+    thread_local PangoLayout* layout = pango_cairo_create_layout(cr);
+    return layout;
+}
+
 double batteryTextW(int pct) {
     static std::map<int, double> cache;
     const auto hit = cache.find(pct);
     if (hit != cache.end()) return hit->second;
-    cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
-    cairo_t* cr = mkcr(surf);
-    PangoLayout* layout = pango_cairo_create_layout(cr);
-    PangoFontDescription* f = pango_font_description_from_string("Sans Bold 10");
-    pango_layout_set_font_description(layout, f);
+    PangoLayout* layout = measureLayout();
+    pango_layout_set_font_description(layout, cachedFontDesc("Sans Bold 10"));
     pango_layout_set_text(layout, (std::to_string(pct) + "%").c_str(), -1);
     int w = 0, h = 0;
     pango_layout_get_pixel_size(layout, &w, &h);
-    pango_font_description_free(f);
-    g_object_unref(layout);
-    cairo_destroy(cr);
-    cairo_surface_destroy(surf);
     return cache[pct] = w;
 }
 const App::Periph* lowPeripheral(const App& app);
@@ -645,7 +645,7 @@ void childSignalReset() {
 
 // Fire and forget; SIGCHLD is ignored so nothing is left as a zombie. posix_spawn, not fork: forking copies
 // the page tables of this whole process just to exec a helper.
-void runDetachedArgs(std::vector<const char*> argv) {
+void runDetachedInDir(std::vector<const char*> argv, const char* cwd) {
     argv.push_back(nullptr);
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);
@@ -653,18 +653,23 @@ void runDetachedArgs(std::vector<const char*> argv) {
     sigemptyset(&none);
     sigemptyset(&dflt);
     sigaddset(&dflt, SIGCHLD);
+    sigaddset(&dflt, SIGPIPE);
+    sigaddset(&dflt, SIGHUP);
     posix_spawnattr_setsigmask(&attr, &none);  // our SIGINT/SIGTERM block (for the signalfd) must not survive into the child
-    posix_spawnattr_setsigdefault(&attr, &dflt);  // nor our SIG_IGN on SIGCHLD: helpers like wl-copy break when they cannot reap their forks
+    posix_spawnattr_setsigdefault(&attr, &dflt);  // nor our SIG_IGN on SIGCHLD/SIGPIPE/SIGHUP
     posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
     posix_spawn_file_actions_t actions;
     posix_spawn_file_actions_init(&actions);
-    if (const char* home = std::getenv("HOME"); home && *home)
-        posix_spawn_file_actions_addchdir_np(&actions, home);  // programs the user starts open in the home folder, not in the shell's own (~/.config/rei)
+    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    const char* dir = (cwd && *cwd) ? cwd : std::getenv("HOME");
+    if (dir && *dir)
+        posix_spawn_file_actions_addchdir_np(&actions, dir);  // entry's Path= or the home folder, not the shell's own (~/.config/rei)
     pid_t pid = 0;
     posix_spawnp(&pid, argv[0], &actions, &attr, const_cast<char* const*>(argv.data()), environ);
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&actions);
 }
+void runDetachedArgs(std::vector<const char*> argv) { runDetachedInDir(std::move(argv), nullptr); }
 void runDetached(std::initializer_list<const char*> args) { runDetachedArgs(std::vector<const char*>(args)); }
 
 // The Files app is the file dialog of the shell (`rei-files --pick`): it sits beside this program. "" when it is not installed.

@@ -1,4 +1,5 @@
 #include "notify_dbus.h"
+#include "session_bus.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -140,20 +141,25 @@ static const sd_bus_vtable kVtable[] = {
     SD_BUS_SIGNAL("ActionInvoked", "us", 0),
     SD_BUS_VTABLE_END};
 
-int notifyd_start(sd_bus** out, const NotifyHandlers* handlers) {
+int notifyd_attach(sd_bus* bus, const NotifyHandlers* handlers) {
+    if (!bus || !handlers) return -EINVAL;
     g_handlers = *handlers;
-    sd_bus* bus = NULL;
-    int r = sd_bus_open_user(&bus);
+    int r = sd_bus_add_object_vtable(bus, NULL, NOTIFY_PATH, NOTIFY_IFACE, kVtable, NULL);
     if (r < 0) return r;
-    r = sd_bus_add_object_vtable(bus, NULL, NOTIFY_PATH, NOTIFY_IFACE, kVtable, NULL);
-    if (r < 0) goto fail;
-    r = sd_bus_request_name(bus, NOTIFY_IFACE, SD_BUS_NAME_QUEUE);
-    if (r < 0) goto fail;
+    return sd_bus_request_name(bus, NOTIFY_IFACE, SD_BUS_NAME_QUEUE);
+}
+
+int notifyd_start(sd_bus** out, const NotifyHandlers* handlers) {
+    sd_bus* bus = NULL;
+    int r = rei_open_session_bus(&bus);
+    if (r < 0) return r;
+    r = notifyd_attach(bus, handlers);
+    if (r < 0) {
+        sd_bus_unref(bus);
+        return r;
+    }
     *out = bus;
     return 0;
-fail:
-    sd_bus_unref(bus);
-    return r;
 }
 
 int notifyd_emit_closed(sd_bus* bus, uint32_t id, uint32_t reason) {

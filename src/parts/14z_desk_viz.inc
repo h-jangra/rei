@@ -380,14 +380,7 @@ void deskVizIdle(App& app) {
 bool deskVizCoveredNow(App& app) {
     const Bar* home = widgetBar(app);
     const std::string conn = home ? home->connector : "";
-    if (wmKind() == Wm::Mango) {
-        const std::string out = captureArgv({"bash", "-c",
-            "mmsg get all-clients 2>/dev/null | jq -r --arg n \"$1\" "
-            "'any(.clients[]; (.monitor == $n or $n == \"\") and .is_fullscreen and .is_visible)'",
-            "sh", conn});
-        return out.rfind("true", 0) == 0;
-    }
-    return false;
+    return wmMonitorCoveredByFullscreen(conn);
 }
 void deskVizCheckCovered(App& app) {
     DeskViz& V = app.dv;

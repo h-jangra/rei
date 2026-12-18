@@ -34,7 +34,7 @@ void drawPowerMenu(App& app) {
     if (P.rendering.defer([&app] { drawPowerMenu(app); })) return;
     const int W = P.w, H = P.h;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "rei-power")) return;
+    if (!frame.begin(&P.rendering, true, app.shm, W, H, P.scale.factor(), "rei-power")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
 
     // A scrim over everything (the compositor blurs what is behind it, see the layer rule), then the row.
@@ -78,7 +78,8 @@ void drawPowerMenu(App& app) {
     cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    updateBlurRegion(app, P.surface, P.blur, W, H, [&](cairo_t* m) {  // the whole screen: the scrim is what is blurred
+    const std::string blurSig = rev >= 1.0 ? ("pwr:" + std::to_string(W) + "x" + std::to_string(H)) : "";
+    updateBlurRegionCached(app, P.surface, P.blur, blurSig, W, H, [&](cairo_t* m) {  // the whole screen: the scrim is what is blurred
         if (rev > 0.001) cairo_paint(m);
     });
     frame.present(&P.rendering, P.surface, buffer, P.scale);
@@ -182,13 +183,15 @@ void togglePowerMenu(App& app) {
 void tickPowerMenu(App& app, std::chrono::steady_clock::time_point now) {
     PowerMenu& P = app.power;
     if (!P.open() || !P.configured) return;
+    if (P.anim.phase != kPopGone && P.rendering.waiting()) return;
     bool moving = false;
     if (popTick(P.anim, now, moving)) { closePowerMenu(app); return; }
     if (moving) drawPowerMenu(app);
 }
 std::chrono::steady_clock::time_point powerWake(const App& app) {
-    if (!app.power.open() || !app.power.configured) return std::chrono::steady_clock::time_point::max();
-    return popWake(app.power.anim.phase, app.power.anim.settleAt, std::chrono::steady_clock::now());
+    const PowerMenu& P = app.power;
+    if (!P.open() || !P.configured) return std::chrono::steady_clock::time_point::max();
+    return popupAnimWake(P.rendering, P.anim.phase, P.anim.settleAt, false, app, std::chrono::steady_clock::now());
 }
 
 void powerMotion(App& app) {
@@ -622,9 +625,10 @@ const wl_callback_listener kCcFrameListener = {ccFrameDone};
 void ccUpdateBlur(App& app, double rev, double gox, double goy) {
     ControlCenter& C = app.cc;
     const int W = kCcSurfW, H = kCcSurfH;
-    updateBlurRegion(app, C.surface, C.blur, W, H, [&](cairo_t* m) {
+    const std::string blurSig = rev == 1.0 ? ("cc:" + std::to_string(static_cast<int>(C.cardX)) + "," + std::to_string(static_cast<int>(C.cardY))) : "";
+    updateBlurRegionCached(app, C.surface, C.blur, blurSig, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
-        popPaintGrown(m, rev, gox, goy, 1.0, [&] {
+        popPaintMask(m, rev, gox, goy, C.cardX + kCcW / 2.0, C.cardY + kCcH / 2.0, [&] {
             cairo_translate(m, C.cardX, C.cardY);
             roundedRect(m, 0, 0, kCcW, kCcH, 32);
             cairo_fill(m);
@@ -688,9 +692,9 @@ void ccPresent(App& app) {
     }
 #endif
     hidpi::Frame temporary;
-    const bool reuse = app.cfg.renderOptimizations;
+    constexpr bool reuse = true;
     auto* slot = reuse ? hidpi::acquire(C.frames, app.shm, W, H, scale, "rei-control") : nullptr;
-    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "rei-control")) return;
+    if (!slot && !hidpi::begin(temporary, W, H, scale, "rei-control")) return;
     auto& frame = slot ? slot->frame : temporary;
     if (rev == 1) {
         ccPaintContent(app, frame.surface);
@@ -890,6 +894,7 @@ void toggleControlCenter(App& app, bool fromAvatar = false, const std::string& c
 void tickControlCenter(App& app, std::chrono::steady_clock::time_point now) {
     ControlCenter& C = app.cc;
     if (!C.open() || !C.configured) return;
+    if (C.anim.phase != kPopGone && C.frameCallback) return;
     bool moving = false;
     if (popTick(C.anim, now, moving)) { closeControlCenter(app); return; }
     if (moving) C.redrawPending = true;
@@ -899,8 +904,12 @@ std::chrono::steady_clock::time_point controlWake(const App& app) {
     const ControlCenter& C = app.cc;
     if (!C.open() || !C.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
-    if (C.redrawPending && !C.frameCallback) return now;
-    return popWake(C.anim.phase, C.anim.settleAt, now);
+    if (C.anim.phase == kPopGone) return C.anim.settleAt;
+    if (C.frameCallback) return now + std::chrono::milliseconds(100);
+    if (C.redrawPending) return now;
+    if (C.anim.phase == kPopIn || C.anim.phase == kPopOut || C.ticking)
+        return now + std::chrono::milliseconds(frameStepMs(app));
+    return std::chrono::steady_clock::time_point::max();
 }
 
 void ccMotion(App& app) {

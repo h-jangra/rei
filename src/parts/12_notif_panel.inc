@@ -61,7 +61,7 @@ void drawNotifPanel(App& app) {
     if (P.rendering.defer([&app] { drawNotifPanel(app); })) return;
     const int W = kPanelSurfW, H = kPanelSurfH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "rei-notif-panel")) return;
+    if (!frame.begin(&P.rendering, true, app.shm, W, H, P.scale.factor(), "rei-notif-panel")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
     popGroupBegin(cr);
 
@@ -333,9 +333,10 @@ void drawNotifPanel(App& app) {
     cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    updateBlurRegion(app, P.surface, P.blur, W, H, [&](cairo_t* m) {
+    const std::string blurSig = (rev >= 1.0 && P.anim.phase == kPopOpen) ? ("np:" + std::to_string(static_cast<int>(P.pillX)) + "," + std::to_string(static_cast<int>(py)) + ":" + std::to_string(static_cast<int>(ph))) : "";
+    updateBlurRegionCached(app, P.surface, P.blur, blurSig, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
-        popPaintGrown(m, rev, ox, oy, 1.0, [&] {
+        popPaintMask(m, rev, ox, oy, P.pillX + kPanelW / 2.0, py + ph / 2.0, [&] {
             cairo_translate(m, P.pillX, py);
             roundedRect(m, 0, 0, kPanelW, ph, kPanelRadius);
             cairo_fill(m);
@@ -440,14 +441,15 @@ void toggleNotifPanel(App& app, Bar* bar = nullptr) {
 void tickNotifPanel(App& app, std::chrono::steady_clock::time_point now) {
     NotifPanel& P = app.panel;
     if (!P.open() || !P.configured) return;
+    if (P.anim.phase != kPopGone && P.rendering.waiting()) return;
     bool moving = false;
     if (popTick(P.anim, now, moving)) { closeNotifPanel(app); return; }
     if (moving || P.band.step()) drawNotifPanel(app);
 }
 std::chrono::steady_clock::time_point notifPanelWake(const App& app) {
-    if (!app.panel.open() || !app.panel.configured) return std::chrono::steady_clock::time_point::max();
-    const auto now = std::chrono::steady_clock::now(), wake = popWake(app.panel.anim.phase, app.panel.anim.settleAt, now);
-    return app.panel.band.busy() ? std::min(wake, now + std::chrono::milliseconds(16)) : wake;
+    const NotifPanel& P = app.panel;
+    if (!P.open() || !P.configured) return std::chrono::steady_clock::time_point::max();
+    return popupAnimWake(P.rendering, P.anim.phase, P.anim.settleAt, P.band.busy(), app, std::chrono::steady_clock::now());
 }
 
 void alarmStop();  // (14u_timers.inc)

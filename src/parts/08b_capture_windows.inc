@@ -85,7 +85,7 @@ int capMenuWindowAt(const Capture& c, double x, double y) {
     return -1;
 }
 
-bool capWindowTargets(const Capture& c) { return !c.record && !c.autoAct && !c.has && !c.windows.empty(); }
+bool capWindowTargets(const Capture& c) { return !c.autoAct && !c.has && !c.windows.empty(); }
 
 int capTargetAt(const Capture& c, double x, double y) {
     if (!capWindowTargets(c) || c.windowFd >= 0 || capWindowsButton(c).contains(x, y)) return -1;

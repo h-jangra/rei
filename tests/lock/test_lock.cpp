@@ -29,8 +29,8 @@ static void testLayout1080p() {
     CHECK(near(l.cx, 960.0));
     CHECK(near(l.cy, 540.0));
     CHECK(near(l.tileCenter(kTileOrder[0]).x, 960.0) && near(l.tileCenter(kTileOrder[0]).y, 540.0));
-    CHECK(near(l.sleepBtn.x, 0.0) && near(l.sleepBtn.w, 46.0) && near(l.sleepBtn.h, 72.0));
-    CHECK(near(l.powerBtn.x + l.powerBtn.w, 1920.0) && near(l.powerBtn.w, 46.0) && near(l.powerBtn.h, 72.0));
+    CHECK(near(l.sleepBtn.x, 0.0) && near(l.sleepBtn.w, 66.0) && near(l.sleepBtn.h, 76.0));
+    CHECK(near(l.powerBtn.x + l.powerBtn.w, 1920.0) && near(l.powerBtn.w, 66.0) && near(l.powerBtn.h, 76.0));
     CHECK(l.leftSpanEnd > l.leftSpanStart);
     CHECK(l.rightSpanEnd > l.rightSpanStart);
 

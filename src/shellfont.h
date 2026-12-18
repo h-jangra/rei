@@ -6,6 +6,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 
 inline bool validFontFamily(const std::string& f) {
     if (f.size() > 60) return false;
@@ -58,6 +59,16 @@ inline int fontWeightFromConfig(const std::string& path, const char* key, int fa
     if (k == std::string::npos) return fallback;
     const size_t colon = text.find(':', k);
     return colon == std::string::npos ? fallback : std::atoi(text.c_str() + colon + 1) > 0 ? std::atoi(text.c_str() + colon + 1) : fallback;
+}
+
+inline const PangoFontDescription* cachedFontDesc(const char* spec) {
+    if (!spec) spec = "Sans 10";
+    thread_local std::unordered_map<std::string, PangoFontDescription*> cache;
+    const auto it = cache.find(spec);
+    if (it != cache.end()) return it->second;
+    PangoFontDescription* fd = pango_font_description_from_string(spec);
+    cache.emplace(spec, fd);
+    return fd;
 }
 
 inline std::string fontFamilyFromConfig(const std::string& path) {
