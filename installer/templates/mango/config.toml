@@ -72,10 +72,12 @@ apps = "rei"
 
 # Launcher
 "SUPER+Space" = "spawn,$apps launcher"
+"SUPER+d" = "spawn,$apps launcher grid"
 "SUPER+period" = "spawn,$apps launcher emoji"
 "SUPER+v" = "spawn,$apps launcher clipboard"
 
 # Shell panels
+"SUPER+B" = "spawn,$apps bar"
 "SUPER+Escape" = "spawn,$apps settings"
 "SUPER+k" = "spawn,$apps control"
 "SUPER+slash" = "spawn,$apps tools"
@@ -87,7 +89,6 @@ apps = "rei"
 # Shell applications
 "SUPER+ALT+t" = "spawn,$apps-text"
 "SUPER+ALT+c" = "spawn,$apps-calculator"
-"SUPER+ALT+p" = "spawn,$apps-disks"
 "SUPER+ALT+o" = "spawn,$apps-viewer"
 "SUPER+ALT+v" = "spawn,$apps-videos"
 "SUPER+ALT+s" = "spawn,$apps-software"

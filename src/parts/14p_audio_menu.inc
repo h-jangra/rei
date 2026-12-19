@@ -1,7 +1,7 @@
 
-constexpr double kAmW = 360, kAmPad = 16, kAmRadius = 28, kAmGap = 8, kAmSliderGap = 4;
+constexpr double kAmW = 360, kAmPad = 16, kAmRadius = uimetric::kWindow, kAmGap = 8, kAmSliderGap = 4;
 constexpr double kAmHeadBlockH = 48, kAmHeadGap = 14, kAmTabH = 44, kAmLabelH = 32, kAmNoteH = 56;
-constexpr double kAmCardTopH = 72, kAmSliderRowH = 44, kAmCardBottom = 6, kAmCardGap = 8, kAmCardRadius = 24;
+constexpr double kAmCardTopH = 72, kAmSliderRowH = 44, kAmCardBottom = 6, kAmCardGap = 8, kAmCardRadius = uimetric::kControl;
 constexpr double kAmMuteBox = 36, kAmPctW = 52, kAmSliderInset = 6, kAmScrollStep = 48, kAmScreenMargin = 160, kAmMaxH = 640;
 constexpr double kAmSpringK = 180, kAmSpringC = 14, kAmSubStep = 1.0 / 240, kAmSlide = 14;
 
@@ -263,18 +263,18 @@ void amDrawTab(App& app, cairo_t* cr, PangoLayout* layout, const AudioMenu::Item
     const AudioMenu& A = app.amenu;
     const Rect r = it.r;
     if (it.dev == 0) {
-        roundedRect(cr, r.x, r.y, r.w * 3, r.h, r.h / 2);
+        roundedRect(cr, r.x, r.y, r.w * 3, r.h, uimetric::kControl);
         setSource(cr, app.color("surface_container_high"));
         cairo_fill(cr);
         const Rect on{r.x + 4 + A.ta.drawPos(3, r.w) * r.w, r.y + 4, r.w - 8, r.h - 8};
-        roundedRect(cr, on.x, on.y, on.w, on.h, on.h / 2);
+        roundedRect(cr, on.x, on.y, on.w, on.h, uimetric::kControl);
         setSource(cr, app.color("secondary_container"));
         cairo_fill(cr);
     }
     const bool on = std::fabs(A.ta.pos - it.dev) < 0.5;
     const Rect seg{r.x + 4, r.y + 4, r.w - 8, r.h - 8};
     if (hot || pressed) {
-        roundedRect(cr, seg.x, seg.y, seg.w, seg.h, seg.h / 2);
+        roundedRect(cr, seg.x, seg.y, seg.w, seg.h, uimetric::kControl);
         setSource(cr, app.color(on ? "on_secondary_container" : "on_surface"), pressed ? 0.12 : 0.08);
         cairo_fill(cr);
     }
@@ -317,7 +317,7 @@ void amDrawRow(App& app, cairo_t* cr, PangoLayout* layout, const AudioMenu::Item
     const double cy = r.y + kAmCardTopH / 2;
     const double iconW = isDef ? 56 : 44;
     const Rect box{r.x + 12, cy - 22, iconW, 44};
-    roundedRect(cr, box.x, box.y, box.w, box.h, 22);
+    roundedRect(cr, box.x, box.y, box.w, box.h, uimetric::kControl);
     setSource(cr, isDef ? app.color("primary_container") : app.color(virt ? "surface_container_highest" : "secondary_container"));
     cairo_fill(cr);
     const Color iconInk = isDef ? app.color("primary") : app.color(virt ? "outline" : "on_secondary_container");
@@ -328,7 +328,7 @@ void amDrawRow(App& app, cairo_t* cr, PangoLayout* layout, const AudioMenu::Item
     if (pillText) {
         const double pw = amTextWidth(layout, pillText, "Sans Bold 10") + 24;
         const Rect pill{textEnd - pw, cy - 16, pw, 32};
-        roundedRect(cr, pill.x, pill.y, pill.w, pill.h, 16);
+        roundedRect(cr, pill.x, pill.y, pill.w, pill.h, uimetric::kControl);
         setSource(cr, app.color(d.action == "connect" ? "primary" : "secondary_container"));
         cairo_fill(cr);
         amText(cr, layout, pillText, pill, app.color(d.action == "connect" ? "on_primary" : "on_secondary_container"), 1, kAmCenter, "Sans Bold 10");
@@ -375,7 +375,7 @@ void amDrawAppRow(App& app, cairo_t* cr, PangoLayout* layout, const AudioMenu::I
     amCardBackground(app, cr, r, false, false, false, false);
     const double cy = r.y + kAmCardTopH / 2;
     const Rect box{r.x + 12, cy - 22, 44, 44};
-    roundedRect(cr, box.x, box.y, box.w, box.h, 22);
+    roundedRect(cr, box.x, box.y, box.w, box.h, uimetric::kControl);
     setSource(cr, app.color("secondary_container"));
     cairo_fill(cr);
     if (auto icon = amAppIcon(app, a.icon)) {

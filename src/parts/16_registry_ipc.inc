@@ -343,8 +343,13 @@ void handleClient(App& app, int listenFd) {
         const std::string a = cmd.size() > 9 ? cmd.substr(9) : "toggle";
         if (a == "open") openLauncherOrOverview(app);
         else if (a == "close") retractLauncher(app);
-        else if (a.rfind("query ", 0) == 0) {
+        else if (a == "grid") {
+            Launcher& L = app.launcher;
+            if (L.open() && L.gridMode && !L.gridClosing && !popIsOut(L.anim)) retractLauncher(app);
+            else { openLauncherOrOverview(app); launcherEnterGrid(app); }
+        } else if (a.rfind("query ", 0) == 0) {
             openLauncherOrOverview(app);
+            launcherLeaveGrid(app);
             app.launcher.text = a.substr(6);
             app.launcher.cursor = app.launcher.anchor = app.launcher.text.size();
             updateLauncherResults(app);
@@ -352,9 +357,10 @@ void handleClient(App& app, int listenFd) {
         } else if (a == "clipboard" || a == "emoji") {
             const char pfx = a == "clipboard" ? kPfxClipboard : kPfxEmoji;
             Launcher& L = app.launcher;
-            if (L.open() && !popIsOut(L.anim) && !L.text.empty() && L.text[0] == pfx) retractLauncher(app);
+            if (L.open() && !L.gridMode && !popIsOut(L.anim) && !L.text.empty() && L.text[0] == pfx) retractLauncher(app);
             else {
                 openLauncherOrOverview(app);
+                launcherLeaveGrid(app);
                 L.text = std::string(1, pfx);
                 L.cursor = L.anchor = L.text.size();
                 launcherTextChanged(app);
@@ -533,10 +539,6 @@ void handleClient(App& app, int listenFd) {
         openViewer(cmd.size() > 7 ? cmd.substr(7) : "");
         reply = "ok";
     }
-    else if (cmd == "disks" || cmd.rfind("disks ", 0) == 0) {
-        openDisks();
-        reply = "ok";
-    }
     else if (cmd == "tools" || cmd.rfind("tools ", 0) == 0) {
         toggleTools();
         reply = "ok";
@@ -605,13 +607,6 @@ void handleClient(App& app, int listenFd) {
     }
     else if (cmd == "config") reply = "workspaces=" + std::to_string(app.cfg.workspaces) + " frame=" + std::to_string(app.cfg.frame) + " doNotDisturb=" + std::to_string(app.cfg.doNotDisturb) + " notificationTimeout=" + std::to_string(app.cfg.notificationTimeout) + " networkAlways=" + std::to_string(app.cfg.networkAlways) + " barOpacity=" + std::to_string(app.cfg.barOpacity) + " left=" + joinQuoted(app.cfg.layoutLeft) + " center=" + joinQuoted(app.cfg.layoutCenter) + " right=" + joinQuoted(app.cfg.layoutRight) + " barPosition=" + app.cfg.barPosition + " barAutoHide=" + std::to_string(app.cfg.barAutoHide) + " barHidden=" + std::to_string(app.cfg.barHidden) + " barStyle=" + app.cfg.barStyle + " workspaceStyle=" + app.cfg.workspaceStyle + " colorScheme=" + app.cfg.colorScheme + " wallpaperTransition=" + app.cfg.wallpaperTransition + " wallpaperTransitionMs=" + std::to_string(app.cfg.wallpaperTransitionMs) + " colorMode=" + app.cfg.colorMode + " selectorShape=" + app.cfg.selectorShape + " notificationShape=" + app.cfg.notificationShape + " preferredPlayer=" + app.cfg.preferredPlayer + " iconStyle=" + app.cfg.iconStyle + " uiBackground=" + app.cfg.uiBackground;
     else if (cmd == "collage" || cmd.rfind("collage ", 0) == 0) reply = collageCommand(app, cmd.size() > 8 ? cmd.substr(8) : "");
-    else if (cmd == "dock" || cmd.rfind("dock ", 0) == 0) {
-        const std::string a = cmd.size() > 5 ? cmd.substr(5) : "toggle";
-        const int want = a == "on" ? 1 : a == "off" ? 0 : app.cfg.dock ? 0 : 1;
-        const std::string err = setConfig(app, "dock", std::to_string(want));
-        if (err.empty()) applyConfig(app);
-        reply = err.empty() ? (app.cfg.dock ? "on" : "off") : err;
-    }
     else if (cmd == "bar" || cmd.rfind("bar ", 0) == 0) {
         // bar [toggle|on|off]: hide and show the bar; the auto mode (barAutoHide) still decides when it is shown on its own
         const std::string a = cmd.size() > 4 ? cmd.substr(4) : "toggle";
@@ -724,8 +719,8 @@ void videoPauseSync(App& app, bool askCovered) {
     videoWallpaper(want ? "pause" : "resume");
 }
 
-// MangoWC: a pipe from `mmsg watch all-monitors`. One JSON line per change holds the tags, the active client and the keyboard layout.
-int mangoEventFd() {
+// MangoWC: a pipe from one of its watch streams (`mmsg watch all-monitors`, `all-clients`). One JSON line per change.
+int mangoWatchFd(const char* stream) {
     int p[2];
     if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0) return -1;
     if (fork() == 0) {
@@ -734,15 +729,48 @@ int mangoEventFd() {
         dup2(p[1], STDOUT_FILENO);
         const int nul = open("/dev/null", O_WRONLY);
         dup2(nul, STDERR_FILENO);
-        execlp("mmsg", "mmsg", "watch", "all-monitors", nullptr);
+        execlp("mmsg", "mmsg", "watch", stream, nullptr);
         _exit(127);
     }
     close(p[1]);
     return p[0];
 }
 
+// The all-monitors stream holds the tags, the active client and the keyboard layout.
+int mangoEventFd() { return mangoWatchFd("all-monitors"); }
+// The all-clients stream holds the special workspace state (Tag 0 and the scratchpad flags are in no tag list).
+int mangoClientsEventFd() { return mangoWatchFd("all-clients"); }
+
 // The event stream of the running compositor, or -1 when there is none.
 int wmEventSocket() { return wmKind() == Wm::Mango ? mangoEventFd() : -1; }
+int wmClientsEventSocket() { return wmKind() == Wm::Mango ? mangoClientsEventFd() : -1; }
+
+// The client watch: the whole client list after every change, read for the special workspace state.
+bool readMangoClients(App& app, int fd, std::string& pending) {
+    char buf[4096];
+    bool eof = false;
+    for (;;) {
+        const ssize_t n = read(fd, buf, sizeof buf);
+        if (n > 0) {
+            pending.append(buf, static_cast<size_t>(n));
+            if (static_cast<size_t>(n) < sizeof buf) break;
+            continue;
+        }
+        if (n == 0) { eof = true; break; }
+        if (errno == EAGAIN || errno == EINTR) break;
+        return false;
+    }
+    bool changed = false;
+    size_t pos = 0, nl;
+    while ((nl = pending.find('\n', pos)) != std::string::npos) {
+        const std::string line = pending.substr(pos, nl - pos);
+        pos = nl + 1;
+        if (line.rfind("{\"clients\":", 0) == 0 && applyMangoSpecial(app, parseMangoClientsJson(line))) changed = true;
+    }
+    if (pos > 0) pending.erase(0, pos);
+    if (changed) drawAll(app);
+    return !eof;
+}
 
 bool readWmEvents(App& app, int fd, std::string& pending) {
     char buf[4096];
@@ -798,17 +826,16 @@ bool readWmEvents(App& app, int fd, std::string& pending) {
     }
 
     const int prevWorkspace = app.workspace;
-    if (ev.workspace > 0 && ev.workspace != app.workspace) { app.workspace = ev.workspace; changed = true; }
+    if (!ev.activeWorkspaces.empty()) {
+        if (ev.activeWorkspaces != app.activeWorkspaces) { app.activeWorkspaces = std::move(ev.activeWorkspaces); changed = true; }
+        // The current workspace stays current while it is still in the view; a toggled-in tag never takes over just because its number is lower.
+        if (ev.workspace > 0 && !app.activeWorkspaces.count(app.workspace) && ev.workspace != app.workspace) { app.workspace = ev.workspace; changed = true; }
+    } else if (ev.workspace > 0 && ev.workspace != app.workspace) { app.workspace = ev.workspace; changed = true; }
     if (ev.covered && app.dv.surface) deskVizCheckCovered(app);
     if (ev.covered) videoPauseSync(app, true);
     if (ev.reread && ev.workspace <= 0) {  // (MangoWC's watch line already named the active tag: nothing to ask)
         const int id = wmActiveWorkspace();
         if (id > 0 && id != app.workspace) { app.workspace = id; changed = true; }
-    }
-    if (ev.occupied || ev.window || ev.focus) {  // the apps of the bar's dock panel
-        const bool had = !app.dtp.items.empty();
-        dtpMarkDirty(app);
-        if (inBarLayout(app, "docktopanel") || had) changed = true;
     }
     if (ev.occupied) {
         const std::set<int> before = app.occupied;
@@ -823,9 +850,7 @@ bool readWmEvents(App& app, int fd, std::string& pending) {
         // The per-workspace apps can only change when the occupied tags did, the active workspace did, or the focused app did.
         const bool wsAppsStale = !ev.hasOccupied || before != app.occupied || app.workspace != prevWorkspace || !ev.activeTitle || app.wsMainClass[app.workspace] != ev.activeTitle->first;
         if (wsAppsStale && refreshWsApps(app)) changed = true;
-        dockOnWindowsChanged(app);
     }
-    if (app.cfg.dock && app.cfg.dockAutoHide == 2 && (changed || ev.workspace > 0)) dockSmartUpdate(app);
     if (!ev.occupied && ev.focus && app.cfg.workspaceApps && refreshWsApps(app)) changed = true;
     if (inBarLayout(app, "activewindow")) {
         auto& A = app.awin;

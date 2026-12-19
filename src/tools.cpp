@@ -4,6 +4,7 @@
 #include "bubble.h"
 #include "freeform.h"
 #include "tools_tabs.h"
+#include "uimetric.h"
 #include "elastic.h"
 #include "jsonmini.h"
 #include "fileutil.h"
@@ -80,7 +81,7 @@ struct Rect {
 };
 
 constexpr int kWinW = 1240, kWinH = 740;
-constexpr double kWinRadius = 36, kPad = 14, kBarH = 76, kSegH = 48, kCloseSize = 44, kShapeSize = 56;
+constexpr double kPad = 14, kBarH = 76, kSegH = 48, kCloseSize = 44, kShapeSize = 56;
 
 std::string envDir(const char* var, const std::string& fallback) { const char* x = std::getenv(var); return x && *x ? x : fallback; }
 std::string configDir() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/rei"; }
@@ -487,7 +488,7 @@ struct PlaceholderGrid {
         for (size_t i = 0; i < c.size(); i++) {
             const Color base = g.color(bg[i]);
             src(cr, hover == static_cast<int>(i) ? mix(g.color(fg[i]), base, 0.1) : base);
-            rrect(cr, c[i].x, c[i].y, c[i].w, c[i].h, 28);
+            rrect(cr, c[i].x, c[i].y, c[i].w, c[i].h, uimetric::kWindow);
             cairo_fill(cr);
             if (i == 0) drawHero(cr, c[0], heroIcon, title, g.color(fg[0]));
             else if (i - 1 < small.size()) drawSmall(cr, c[i], small[i - 1], g.color(fg[i]));
@@ -497,7 +498,7 @@ struct PlaceholderGrid {
 private:
     static void drawHero(cairo_t* cr, const Rect& c, const char* ic, const char* title, const Color& fg) {
         cairo_save(cr);
-        rrect(cr, c.x, c.y, c.w, c.h, 28);
+        rrect(cr, c.x, c.y, c.w, c.h, uimetric::kWindow);
         cairo_clip(cr);
         shapePath(cr, "Cookie12Sided", c.x + c.w - 170, c.y + c.h - 170, 260);
         src(cr, fg, 0.10);
@@ -714,20 +715,20 @@ void drawTabs(cairo_t* cr) {
     if (!*cur().name()) return;
     const auto& layout = tabLayout();
     const Rect s = layout.segment;
-    rrect(cr, s.x, s.y, s.w, s.h, s.h / 2);
+    rrect(cr, s.x, s.y, s.w, s.h, uimetric::kControl);
     src(cr, g.color("surface_container_high"));
     cairo_fill(cr);
     const auto& t = layout.rects;
     const double e = easeOut(g.switchT);
     const Rect a = t[g.prevPage], b = t[g.page];
     const double hx = lerp(a.x, b.x, e), hw = lerp(a.w, b.w, e);
-    rrect(cr, hx, b.y, hw, b.h, b.h / 2);
+    rrect(cr, hx, b.y, hw, b.h, uimetric::kControl);
     src(cr, g.color("primary"));
     cairo_fill(cr);
     for (size_t i = 0; i < t.size(); i++) {
         const bool on = static_cast<int>(i) == g.page, hot = static_cast<int>(i) == g.hoverTab;
         if (hot && !on) {
-            rrect(cr, t[i].x, t[i].y, t[i].w, t[i].h, t[i].h / 2);
+            rrect(cr, t[i].x, t[i].y, t[i].w, t[i].h, uimetric::kControl);
             src(cr, g.color("surface_container_highest"));
             cairo_fill(cr);
         }
@@ -804,7 +805,7 @@ void stepMenuAnimation(Clock::time_point now) {
 void drawTabMenu(cairo_t* cr) {
     const Rect r = tabMenuRect();
     const auto foreground = g.color("on_surface");
-    rrect(cr, r.x, r.y, r.w, r.h, 20);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     src(cr, g.color("surface_container_high"));
     cairo_fill_preserve(cr);
     src(cr, g.color("outline_variant"));
@@ -818,7 +819,7 @@ void drawTabMenu(cairo_t* cr) {
         const auto& tab = tools_tabs::tabs[tabIndex];
         const bool shown = !tools_tabs::isHidden(g.hiddenToolsTabs, tab.id);
         if (i == g.tabDragFrom || i == g.tabMenuChoice || (g.tabDragFrom < 0 && i == g.tabMenuHover)) {
-            rrect(cr, row.x, row.y, row.w, row.h, 10);
+            rrect(cr, row.x, row.y, row.w, row.h, uimetric::kControl);
             src(cr, g.color(i == g.tabDragFrom ? "secondary_container" : "surface_container_highest"));
             cairo_fill(cr);
         }
@@ -914,7 +915,7 @@ void clearSwitchImages() {
 
 void drawPageAt(cairo_t* cr, int index, Rect r, double dx, double alpha, cairo_surface_t* image = nullptr) {
     cairo_save(cr);
-    if (g.pages[index]->roundClip()) rrect(cr, r.x, r.y, r.w, r.h, 28);
+    if (g.pages[index]->roundClip()) rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     else cairo_rectangle(cr, r.x, r.y, r.w, r.h);
     cairo_clip(cr);
     cairo_translate(cr, r.x + dx, r.y);
@@ -1037,7 +1038,7 @@ void render() {
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    rrect(cr, 0, 0, W, H, kWinRadius);
+    rrect(cr, 0, 0, W, H, uimetric::kWindow);
     src(cr, g.color("background"));
     cairo_fill(cr);
     drawTitle(cr);
@@ -1064,7 +1065,7 @@ void render() {
             const double w = std::min(tw + 16, r.w), h = th + 8;
             const double x = std::clamp(r.x + caret.x, r.x, r.x + r.w - w);
             const double y = std::clamp(r.y + caret.y + caret.h, r.y, std::max(r.y, r.y + r.h - h));
-            rrect(cr, x, y, w, h, 6);
+            rrect(cr, x, y, w, h, uimetric::kSmall);
             src(cr, g.color("surface_container_highest"));
             cairo_fill(cr);
             text(cr, g.imePreedit, x + 8, y + 4, 15, false, g.color("on_surface"), w - 16);

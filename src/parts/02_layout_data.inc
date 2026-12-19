@@ -78,8 +78,6 @@ double batteryTextW(int pct) {
     return cache[pct] = w;
 }
 const App::Periph* lowPeripheral(const App& app);
-double dtpWidth(const App& app);  // (14s_dock_panel.inc)
-Hit dtpHit(const App& app, const Bar& bar, double x);
 double iconInkInset(const std::string& name, int size, bool right);
 std::string batteryIconName(const App& app) {
     const App::Periph* dev = app.batPresent ? nullptr : lowPeripheral(app);
@@ -264,7 +262,6 @@ double moduleWidth(const App& app, const Bar& bar, const std::string& m) {
     if (m == "drives") return drivesVisible(app) ? kQuickBox + softExtra(app, "drives") : 0;
     if (m == "privacy") return privacyBarW(app);
     if (m == "layout") return kQuickBox + softExtra(app, "layout");
-    if (m == "docktopanel") return dtpWidth(app);
     if (m == "clock") return app.clockW;
     if (m == "notifications") return notifW(app);
     if (m == "launcher") return launcherWidth(app);
@@ -462,7 +459,6 @@ Hit hitTestRaw(const Bar& bar, double x, double y) {
             return HitIsland;
         }
     }
-    if (const Hit dock = dtpHit(app, bar, x); dock != HitNone) return dock;
     if (hasSlot(bar, "avatar") && x >= avatarX(bar) && x < avatarX(bar) + kBarAvatar) return HitAvatar;
     if (hasSlot(bar, "systray")) {
         std::vector<int> pin, oth;

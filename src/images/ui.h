@@ -82,7 +82,7 @@ void drawCanvas(cairo_t* cr, const Rect& r) {
     g.canvas = r;
     if (!g.fullscreen) {
         src(cr, color("surface_container_low"));
-        rrect(cr, r.x, r.y, r.w, r.h, kRadius);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_fill(cr);
     }
     hot(r, Canvas);
@@ -100,7 +100,7 @@ void drawCanvas(cairo_t* cr, const Rect& r) {
     if (g.fit) { g.zoom = fitZoom(); g.panX = g.panY = 0; }
     else clampPan();
     cairo_save(cr);
-    if (!g.fullscreen) { rrect(cr, r.x, r.y, r.w, r.h, kRadius); cairo_clip(cr); }
+    if (!g.fullscreen) { rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow); cairo_clip(cr); }
     else { cairo_rectangle(cr, r.x, r.y, r.w, r.h); cairo_clip(cr); }
     const im::Aff v = viewMatrix();
     const cairo_matrix_t mtx = {v.a, v.b, v.c, v.d, v.e, v.f};
@@ -174,7 +174,7 @@ void drawCanvas(cairo_t* cr, const Rect& r) {
         const Rect z{r.x + 16, r.y + 16, w, h};
         const bool hov = hot(z, ZoomChip);
         src(cr, color("surface_container_high"), hov ? 0.98 : 0.86);
-        rrect(cr, z.x, z.y, z.w, z.h, 16);
+        rrect(cr, z.x, z.y, z.w, z.h, uimetric::kControl);
         cairo_fill(cr);
         text(cr, label, z.x, z.y + 6, 14, true, color("on_surface"), 1, z.w, 1);
         if (g.anim) {  // a picture that moves: play and pause
@@ -190,7 +190,7 @@ void drawCanvas(cairo_t* cr, const Rect& r) {
         const double bs = 36, gap = 6, pad = 6, w = 2 * bs + gap + 2 * pad, h = bs + 2 * pad;
         const Rect bar{r.x + r.w - 16 - w, r.y + 16, w, h};
         src(cr, color("surface_container_high"), 0.97);
-        rrect(cr, bar.x, bar.y, bar.w, bar.h, h / 2);
+        rrect(cr, bar.x, bar.y, bar.w, bar.h, uimetric::kControl);
         cairo_fill(cr);
         hot(bar, Scrim, 2);
         discButton(cr, {bar.x + pad, bar.y + pad, bs, bs}, BtnCropCancel, "close-circle");
@@ -328,7 +328,7 @@ void drawToolbar(cairo_t* cr, const Rect& area) {
     const double h = (one ? kToolBtn : 2 * kToolBtn + 6) + 2 * padY;
     const Rect bar{area.x + (area.w - w) / 2, area.y + area.h - 16 - h, w, h};
     src(cr, color("surface_container_high"), 0.97);
-    rrect(cr, bar.x, bar.y, bar.w, bar.h, std::min(28.0, h / 2));
+    rrect(cr, bar.x, bar.y, bar.w, bar.h, uimetric::kWindow);
     cairo_fill(cr);
     hot(bar, Scrim, 1);  // (a click on the bar is not a click on the picture under it)
     if (one) {
@@ -395,7 +395,7 @@ void drawToast(cairo_t* cr, int W, int H) {
     if (std::chrono::duration<double>(Clock::now() - g.toastAt).count() > 5) { g.toast.clear(); return; }
     const double w = std::min(W - 48.0, textWidth(g.toast, 15, false) + 48), x = (W - w) / 2, y = H - kPad - (g.editing ? 110 : 70);
     src(cr, color("inverse_surface"));
-    rrect(cr, x, y, w, 48, 14);
+    rrect(cr, x, y, w, 48, uimetric::kControl);
     cairo_fill(cr);
     text(cr, g.toast, x + 24, y + 14, 15, false, color("inverse_on_surface"), 1, w - 48);
 }
@@ -408,7 +408,7 @@ void drawDialog(cairo_t* cr, int W, int H) {
     hot({0, 0, double(W), double(H)}, Scrim);
     const double w = std::min(460.0, W - 48.0), h = 176, x = (W - w) / 2, y = (H - h) / 2 - 20;
     src(cr, color("surface_container_high"));
-    rrect(cr, x, y, w, h, 28);
+    rrect(cr, x, y, w, h, uimetric::kWindow);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 1);
     text(cr, ("Save a copy?"), x + 24, y + 22, 24, true, color("on_surface"));
@@ -420,8 +420,8 @@ void drawDialog(cairo_t* cr, int W, int H) {
         const Rect b{rx - bwid, by, bwid, bh};
         rx -= bwid + 8;
         const bool hov = hot(b, id);
-        if (primary) { src(cr, color("primary")); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); if (hov) { src(cr, color("on_primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); } }
-        else if (hov) { src(cr, color("primary"), 0.08); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); }
+        if (primary) { src(cr, color("primary")); rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl); cairo_fill(cr); if (hov) { src(cr, color("on_primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl); cairo_fill(cr); } }
+        else if (hov) { src(cr, color("primary"), 0.08); rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl); cairo_fill(cr); }
         text(cr, (label), b.x, b.y + (bh - 20) / 2, 15, true, color(primary ? "on_primary" : "primary"), 1, b.w, 1);
     }
 }

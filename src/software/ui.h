@@ -41,9 +41,9 @@ void discButton(cairo_t* cr, const Rect& r, int id, const char* ic, int arg = 0)
 void pillButton(cairo_t* cr, const Rect& r, int id, int arg, const std::string& label, int style, bool enabled = true) {
     const bool hov = enabled && hot(r, id, arg);
     const Color fg = color(style == 0 ? "on_primary" : style == 1 ? "on_secondary_container" : "primary");
-    if (style == 0 || style == 1) { src(cr, color(style == 0 ? "primary" : "secondary_container"), enabled ? 1.0 : 0.5); rrect(cr, r.x, r.y, r.w, r.h, r.h / 2); cairo_fill(cr); }
-    if (style == 2) { src(cr, color("outline")); cairo_set_line_width(cr, 1); rrect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, r.h / 2); cairo_stroke(cr); }
-    if (hov) { src(cr, fg, 0.10); rrect(cr, r.x, r.y, r.w, r.h, r.h / 2); cairo_fill(cr); }
+    if (style == 0 || style == 1) { src(cr, color(style == 0 ? "primary" : "secondary_container"), enabled ? 1.0 : 0.5); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
+    if (style == 2) { src(cr, color("outline")); cairo_set_line_width(cr, 1); rrect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, uimetric::kControl); cairo_stroke(cr); }
+    if (hov) { src(cr, fg, 0.10); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
     text(cr, label, r.x, r.y + (r.h - 20) / 2, 14, true, fg, enabled ? 1.0 : 0.5, r.w, 1);
 }
 double pillWidth(const std::string& label) { return textWidth(label, 14, true) + 36; }
@@ -221,7 +221,7 @@ cairo_surface_t* iconOf(const Pkg& p) {
     return s;
 }
 void drawTile(cairo_t* cr, const Pkg& p, double x, double y, double size) {
-    const double radius = size * 0.28;
+    const double radius = std::min(size * 0.28, uimetric::kWindow);
     cairo_surface_t* ic = iconOf(p);
     if (ic) {
         src(cr, color("surface_container_highest"), 0.5);
@@ -255,7 +255,7 @@ void badge(cairo_t* cr, double x, double y, const Pkg& p, double& w, double maxW
     if (maxWidth > 0) w = std::min(w, maxWidth);
     const auto [bg, fg] = sourceColors(p.src);
     src(cr, color(bg));
-    rrect(cr, x, y, w, 20, 10);
+    rrect(cr, x, y, w, 20, uimetric::kSmall);
     cairo_fill(cr);
     text(cr, label, x, y + 2, 11, true, color(fg), 1, w, 1);
 }
@@ -437,7 +437,7 @@ std::string installedVersion(const Pkg& p) {
 }
 void installedBadge(cairo_t* cr, double x, double y, const std::string& label, double width) {
     src(cr, color("secondary_container"));
-    rrect(cr, x, y, width, 22, 11);
+    rrect(cr, x, y, width, 22, uimetric::kSmall);
     cairo_fill(cr);
     src(cr, color("on_secondary_container"));
     cairo_save(cr);
@@ -455,9 +455,9 @@ void installedBadge(cairo_t* cr, double x, double y, const std::string& label, d
 void drawCard(cairo_t* cr, const Rect& r, const Pkg& p, int index) {
     const bool hov = hot(r, Card, index);
     src(cr, color("surface_container_high"));
-    rrect(cr, r.x, r.y, r.w, r.h, 24);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
-    if (hov) { src(cr, color("on_surface"), 0.06); rrect(cr, r.x, r.y, r.w, r.h, 24); cairo_fill(cr); }
+    if (hov) { src(cr, color("on_surface"), 0.06); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow); cairo_fill(cr); }
     drawTile(cr, p, r.x + 14, r.y + 14, 72);
     const double tx = r.x + 102, width = r.w - 118;
     double nameWidth = width;
@@ -509,12 +509,12 @@ double drawHero(cairo_t* cr, const Rect& area, double top) {
     const double h = 244;
     const Rect r{area.x, top, area.w, h};
     src(cr, color("primary_container"));
-    rrect(cr, r.x, r.y, r.w, r.h, kRadius);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
     // a big soft Material shape that comes out of the right side of the card (the card cuts it), with the icon in its middle
     const double shapeSize = 360, scx = r.x + r.w - 150, scy = r.y + h / 2;
     cairo_save(cr);
-    rrect(cr, r.x, r.y, r.w, r.h, kRadius);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_clip(cr);
     shapePath(cr, "Cookie12Sided", scx - shapeSize / 2, scy - shapeSize / 2, shapeSize);
     src(cr, color("on_primary_container"), 0.11);
@@ -548,15 +548,15 @@ double chip(cairo_t* cr, double x, double y, const std::string& label, bool on, 
     const double w = textWidth(label, 14, true) + 32 + (badgeText.empty() ? 0 : textWidth(badgeText, 12, true) + 14);
     const Rect r{x, y, w, 36};
     const bool hov = hot(r, id, arg);
-    if (on) { src(cr, color("secondary_container")); rrect(cr, r.x, r.y, r.w, r.h, 18); cairo_fill(cr); }
-    else { src(cr, color("outline_variant")); cairo_set_line_width(cr, 1); rrect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 18); cairo_stroke(cr); }
-    if (hov) { src(cr, color("on_surface"), 0.08); rrect(cr, r.x, r.y, r.w, r.h, 18); cairo_fill(cr); }
+    if (on) { src(cr, color("secondary_container")); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
+    else { src(cr, color("outline_variant")); cairo_set_line_width(cr, 1); rrect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, uimetric::kControl); cairo_stroke(cr); }
+    if (hov) { src(cr, color("on_surface"), 0.08); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
     const Color fg = color(on ? "on_secondary_container" : "on_surface_variant");
     text(cr, label, r.x + 16, r.y + 8, 14, true, fg);
     if (!badgeText.empty()) {
         const double bx = r.x + 16 + textWidth(label, 14, true) + 8, bw = textWidth(badgeText, 12, true) + 10;
         src(cr, color("primary"));
-        rrect(cr, bx, r.y + 8, bw, 20, 10);
+        rrect(cr, bx, r.y + 8, bw, 20, uimetric::kSmall);
         cairo_fill(cr);
         text(cr, badgeText, bx, r.y + 10, 12, true, color("on_primary"), 1, bw, 1);
     }
@@ -598,12 +598,12 @@ void drawTabs(cairo_t* cr, int W) {
 void drawSearch(cairo_t* cr, const Rect& r) {
     const bool hov = hot(r, SearchBox);
     src(cr, color("surface_container_highest"));
-    rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
     cairo_fill(cr);
-    if (hov) { src(cr, color("on_surface"), 0.05); rrect(cr, r.x, r.y, r.w, r.h, r.h / 2); cairo_fill(cr); }
+    if (hov) { src(cr, color("on_surface"), 0.05); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
     src(cr, color("primary"));
     cairo_set_line_width(cr, 1.5);
-    rrect(cr, r.x + 0.75, r.y + 0.75, r.w - 1.5, r.h - 1.5, r.h / 2);
+    rrect(cr, r.x + 0.75, r.y + 0.75, r.w - 1.5, r.h - 1.5, uimetric::kControl);
     cairo_stroke(cr);
     icon(cr, "magnifer", r.x + 14, r.y + (r.h - 22) / 2, 22, color("on_surface_variant"));
     const double tx = r.x + 46, tw = r.w - 46 - (g.query.empty() ? 16 : 48);
@@ -627,7 +627,7 @@ void drawSearch(cairo_t* cr, const Rect& r) {
 // ---- the settings tab ------------------------------------------------------------------------------------------------------------------
 void toggleRow(cairo_t* cr, const Rect& r, int arg, const std::string& title, const std::string& desc, bool on, bool enabled) {
     src(cr, color("surface_container_high"));
-    rrect(cr, r.x, r.y, r.w, r.h, 24);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
     text(cr, title, r.x + 24, r.y + 18, 17, true, color("on_surface"), enabled ? 1.0 : 0.55);
     text(cr, desc, r.x + 24, r.y + 46, 13, false, color("on_surface_variant"), enabled ? 1.0 : 0.55, r.w - 120, 0, true, 2);
@@ -662,7 +662,7 @@ double drawSettings(cairo_t* cr, const Rect& area, double top) {
         y += h + 12;
         const Rect helperRow{area.x, y, area.w, 112};
         src(cr, color("surface_container_high"));
-        rrect(cr, helperRow.x, helperRow.y, helperRow.w, helperRow.h, 24);
+        rrect(cr, helperRow.x, helperRow.y, helperRow.w, helperRow.h, uimetric::kWindow);
         cairo_fill(cr);
         text(cr, ("AUR helper"), area.x + 24, y + 16, 17, true, color("on_surface"));
         const std::string active = g.aurHelper.empty() ? ("Choose a helper.") : std::string(("Active helper")) + " · " + g.aurHelper;
@@ -694,7 +694,7 @@ Rect dialogBox(cairo_t* cr, int W, int H, double w, double h) {
     h = std::min(h, H - 40.0);
     const Rect r{(W - w) / 2, (H - h) / 2, w, h};
     src(cr, color("surface_container_high"));
-    rrect(cr, r.x, r.y, r.w, r.h, 28);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
     hot(r, Scrim, 1);
     return r;
@@ -774,7 +774,7 @@ std::string numberedPkgbuild(const std::string& script) {
 
 void drawPkgbuildCode(cairo_t* cr, const Rect& box) {
     src(cr, color("surface_container_lowest"));
-    rrect(cr, box.x, box.y, box.w, box.h, 16);
+    rrect(cr, box.x, box.y, box.w, box.h, uimetric::kControl);
     cairo_fill(cr);
     g.pkgbuildViewport = box.h;
     g.pkgbuildScrollMax = 0;
@@ -815,7 +815,7 @@ void drawPkgbuildCode(cairo_t* cr, const Rect& box) {
     g.pkgbuildScrollMax = std::max(0.0, height + 24 - box.h);
     g.pkgbuildScroll = std::clamp(g.pkgbuildScroll, 0.0, g.pkgbuildScrollMax);
     cairo_save(cr);
-    rrect(cr, box.x, box.y, box.w, box.h, 16);
+    rrect(cr, box.x, box.y, box.w, box.h, uimetric::kControl);
     cairo_clip(cr);
     src(cr, color("on_surface"));
     cairo_move_to(cr, box.x + 14, box.y + 12 - g.pkgbuildScroll);
@@ -895,7 +895,7 @@ double drawPackageFacts(cairo_t* cr, int W, double y, const Pkg& p) {
     const double cell = width / cols;
     const double h = 44 * ((facts.size() + cols - 1) / cols) + 10;
     src(cr, color("surface_container_high"));
-    rrect(cr, x, y, width, h, 16);
+    rrect(cr, x, y, width, h, uimetric::kControl);
     cairo_fill(cr);
     for (size_t i = 0; i < facts.size(); ++i) {
         const double tx = x + 13 + (i % cols) * cell;
@@ -956,7 +956,7 @@ void drawPackagePage(cairo_t* cr, int W, int H) {
     const Rect checkbox{x, footer, 22, 22};
     const bool hover = loaded && hot({x, footer - 4, 33 + textWidth(confirm, 14, false), 30}, AurConfirm);
     src(cr, color(g.pkgbuildConfirmed ? "primary" : hover ? "on_surface_variant" : "outline"), loaded ? 1 : 0.5);
-    rrect(cr, checkbox.x, checkbox.y, checkbox.w, checkbox.h, 5);
+    rrect(cr, checkbox.x, checkbox.y, checkbox.w, checkbox.h, uimetric::kSmall);
     if (g.pkgbuildConfirmed) {
         cairo_fill(cr);
         src(cr, color("on_primary"));
@@ -1016,7 +1016,7 @@ void drawStatus(cairo_t* cr, int W, int H) {
     if (line.empty()) return;
     const double w = std::min(W - 48.0, std::max(280.0, textWidth(line, 14, false) + 80)), h = 48, x = (W - w) / 2, y = H - kPad - h;
     src(cr, color("inverse_surface"), 0.96);
-    rrect(cr, x, y, w, h, 24);
+    rrect(cr, x, y, w, h, uimetric::kControl);
     cairo_fill(cr);
     if (busy) spinner(cr, x + 26, y + h / 2, 8, color("inverse_primary"));
     text(cr, line, x + (busy ? 48 : 24), y + 14, 14, false, color("inverse_on_surface"), 1, w - (busy ? 72 : 48));

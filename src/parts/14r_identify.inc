@@ -22,7 +22,7 @@ void drawIdentify(IdSurf& s) {
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    roundedRect(cr, 0, 0, W, H, 56);
+    roundedRect(cr, 0, 0, W, H, uimetric::kWindow);
     setSource(cr, app.color("primary_container"), 0.96);
     cairo_fill(cr);
     auto line = [&](const std::string& t, double px, bool bold, double y, const Color& c, bool draw = true) {

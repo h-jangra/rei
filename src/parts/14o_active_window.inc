@@ -9,7 +9,7 @@ bool awinUpdate(App& app, std::string cls, std::string title) {
     std::string iconFor;
     if (hasWindow) {
         ensureApps(app);
-        const AppEntry* e = dockEntryFor(app, cls);
+        const AppEntry* e = appEntryForClass(app, cls);
         iconFor = e && !e->icon.empty() ? e->icon : cls;
     }
     if (iconFor != app.awin.iconFor) {
@@ -104,7 +104,7 @@ bool refreshWsApps(App& app) {
     ensureApps(app);
     for (const std::string& cls : classes) {
         if (app.wsIcons.count(cls)) continue;
-        const AppEntry* e = dockEntryFor(app, cls);
+        const AppEntry* e = appEntryForClass(app, cls);
         const std::string name = e && !e->icon.empty() ? e->icon : cls;
         const std::string path = lookupIcon(name, kWsAppIconPx);
         app.wsIcons[cls] = path.empty() ? nullptr : loadIconScaled(path, kWsAppIconPx);

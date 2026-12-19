@@ -252,7 +252,7 @@ void clockDailyPaint(App& app, ClockW& X, cairo_t* cr, int W, int H, const std::
             const std::string date = clockStrftime("%b. %d, %Y", tm);
             const auto [dw, dh] = meas(date, F, 14, 400, false, 0);
             if (!sp) {
-                roundedRect(cr, 0, y, dw + 28, 32, 10);
+                roundedRect(cr, 0, y, dw + 28, 32, uimetric::kControl);
                 setSource(cr, app.color("secondary_container"));
                 cairo_fill(cr);
                 put(date, F, 14, 400, 14, y + (32 - dh) / 2, app.color("on_secondary_container"), 1, false, 0, nullptr);
@@ -261,7 +261,7 @@ void clockDailyPaint(App& app, ClockW& X, cairo_t* cr, int W, int H, const std::
             if (!wline.empty()) put(wline, F, 15, 400, 0, y, ink, 1, false, 300, nullptr);
         } else if (variant == "bold") {
             if (sp) return;
-            roundedRect(cr, 0, 0, nw, nh, 32);
+            roundedRect(cr, 0, 0, nw, nh, uimetric::kWindow);
             setSource(cr, app.color("primary"));
             cairo_fill(cr);
             const Color on = app.color("on_primary");
@@ -306,7 +306,7 @@ void clockDailyPaint(App& app, ClockW& X, cairo_t* cr, int W, int H, const std::
                 setSource(cr, app.color("primary_container"));
                 cairo_fill(cr);
                 drawIcon(cr, "schedule", 15, ry + 15, 22, app.color("on_primary_container"), true);
-                roundedRect(cr, 62, ry, tw + 56, 52, 26);
+                roundedRect(cr, 62, ry, tw + 56, 52, uimetric::kControl);
                 setSource(cr, app.color("secondary_container"));
                 cairo_fill(cr);
                 put(timeStr, F, 20, 600, 62 + 28, ry + (52 - th) / 2, app.color("on_secondary_container"), 1, false, 0, nullptr);
@@ -314,7 +314,7 @@ void clockDailyPaint(App& app, ClockW& X, cairo_t* cr, int W, int H, const std::
         }
     };
     if (variant == "bold") {
-        clockOwnShadow(app, cr, "dailybold", nw, nh, s, [&](cairo_t* c2, double m) { roundedRect(c2, m, m, nw, nh, 32); });
+        clockOwnShadow(app, cr, "dailybold", nw, nh, s, [&](cairo_t* c2, double m) { roundedRect(c2, m, m, nw, nh, uimetric::kWindow); });
     } else {
         content(true);
     }

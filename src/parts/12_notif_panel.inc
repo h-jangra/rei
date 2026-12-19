@@ -2,7 +2,7 @@
 
 constexpr int kPanelW = 410, kPanelRoom = 20;
 constexpr int kPanelSurfW = kPanelW + 2 * kPanelRoom, kPanelSurfH = 660;
-constexpr int kPanelHeaderH = 68, kPanelListMax = 500, kPanelRadius = 28, kPanelItemPad = 12, kPanelItemGap = 8;
+constexpr int kPanelHeaderH = 68, kPanelListMax = 500, kPanelRadius = uimetric::kWindow, kPanelItemPad = 12, kPanelItemGap = 8;
 constexpr const char* kPanelTitleFont = "Sans Bold 14";
 
 void closeNotifPanel(App& app);
@@ -139,11 +139,11 @@ void drawNotifPanel(App& app) {
         pango_layout_get_pixel_size(layout, &lw, &lh);
         const double bw = 16 + 18 + 6 + lw + 18, bh = 36;
         P.clearAll = {kPanelW - 18 - 36 - 8 - bw, 16, bw, bh};
-        roundedRect(cr, P.clearAll.x, P.clearAll.y, bw, bh, bh / 2);
+        roundedRect(cr, P.clearAll.x, P.clearAll.y, bw, bh, uimetric::kControl);
         setSource(cr, app.color("secondary_container"));
         cairo_fill(cr);
         if (P.hoverButton == -3) {
-            roundedRect(cr, P.clearAll.x, P.clearAll.y, bw, bh, bh / 2);
+            roundedRect(cr, P.clearAll.x, P.clearAll.y, bw, bh, uimetric::kControl);
             setSource(cr, app.color("on_secondary_container"), 0.1);
             cairo_fill(cr);
         }
@@ -203,11 +203,11 @@ void drawNotifPanel(App& app) {
             row.rect = {x0, y, itemW, h};
             row.close = {x0 + itemW - 12 - 22, y + 10, 22, 22};
             const bool hot = P.hoverId == n.id;
-            roundedRect(cr, x0, y, itemW, h, 18);
+            roundedRect(cr, x0, y, itemW, h, uimetric::kControl);
             setSource(cr, app.color(n.urgency >= 2 ? "error_container" : "surface_container_high"));
             cairo_fill(cr);
             if (hot) {
-                roundedRect(cr, x0, y, itemW, h, 18);
+                roundedRect(cr, x0, y, itemW, h, uimetric::kControl);
                 setSource(cr, app.color("on_surface"), 0.05);
                 cairo_fill(cr);
             }
@@ -286,11 +286,11 @@ void drawNotifPanel(App& app) {
                 if (bx + bw > x0 + itemW - kPanelItemPad) break;
                 const Rect r{bx, by, bw, 30};
                 row.buttons.push_back({r, m.actions[b].first});
-                roundedRect(cr, r.x, r.y, r.w, r.h, 15);
+                roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                 setSource(cr, app.color(n.urgency >= 2 ? "primary" : "secondary_container"));
                 cairo_fill(cr);
                 if (P.hoverId == n.id && P.hoverButton == static_cast<int>(b)) {
-                    roundedRect(cr, r.x, r.y, r.w, r.h, 15);
+                    roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                     setSource(cr, app.color("on_surface"), 0.1);
                     cairo_fill(cr);
                 }

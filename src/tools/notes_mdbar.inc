@@ -91,7 +91,7 @@ struct MdBar {
 
     void draw(cairo_t* cr, const Color& bg, const Color& fg, unsigned on) const {
         const Color bar0 = mix(fg, bg, 0.12);
-        rrect(cr, bar.x, bar.y, bar.w, bar.h, bar.h / 2);
+        rrect(cr, bar.x, bar.y, bar.w, bar.h, uimetric::kControl);
         src(cr, bar0);
         cairo_fill(cr);
         for (double sx : seps) {

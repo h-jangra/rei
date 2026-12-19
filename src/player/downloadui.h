@@ -3,7 +3,7 @@
 
 // A filter chip of Material 3: 32 high, a rounded rectangle; the chosen one is tonal and has a check.
 double chip(cairo_t* cr, double x, double y, const std::string& label, bool selected, int id, int arg) {
-    constexpr double h = 32, r = 8;
+    constexpr double h = 32, r = uimetric::kControl;
     const double tw = textWidth(label, 14, true), w = selected ? 8 + 18 + 8 + tw + 16 : 16 + tw + 16;
     const Rect rect{x, y, w, h};
     const bool hov = hot(rect, id, arg);
@@ -32,7 +32,7 @@ double tonalPill(cairo_t* cr, double right, double y, const std::string& label, 
     const bool hov = hot(r, id);
     const Color bg = color("secondary_container"), fg = color("on_secondary_container");
     src(cr, hov ? mix(fg, bg, 0.08) : bg);
-    rrect(cr, r.x, r.y, r.w, r.h, h / 2);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
     cairo_fill(cr);
     icon(cr, ic, r.x + 12, r.y + (h - 18) / 2, 18, fg);
     text(cr, label, r.x + 38, r.y + (h - textHeight(label, 14, true)) / 2, 14, true, fg, 1, tw + 2);
@@ -84,7 +84,7 @@ void drawMissing(cairo_t* cr, const Rect& area) {
     const double copyW = 12 + 18 + 8 + textWidth(copy, 14, true) + 16, boxW = std::min(area.w - 16, textWidth(cmd, 14, false) + 20 + copyW + 16 + 6);
     const Rect box{cx - boxW / 2, y, boxW, cmdH};
     src(cr, color("surface_container_highest"));
-    rrect(cr, box.x, box.y, box.w, box.h, cmdH / 2);
+    rrect(cr, box.x, box.y, box.w, box.h, uimetric::kControl);
     cairo_fill(cr);
     text(cr, cmd, box.x + 20, box.y + (cmdH - textHeight(cmd, 14, false)) / 2, 14, false, color("on_surface"), 1, box.w - 20 - copyW - 16);
     tonalPill(cr, box.x + box.w - 6, box.y + (cmdH - 32) / 2, copy, "copy", DlCopy);
@@ -108,7 +108,7 @@ void drawJobs(cairo_t* cr, const Rect& area, const std::vector<Job>& jobs) {
         const Rect row{area.x, y, w, rowH}, act{row.x + row.w - 16 - 40, row.y + (rowH - 40) / 2, 40, 40};
         const bool failed = j.state == Job::Failed, done = j.state == Job::Done;
         src(cr, color("surface_container_high"));
-        rrect(cr, row.x, row.y, row.w, row.h, 20);
+        rrect(cr, row.x, row.y, row.w, row.h, uimetric::kControl);
         cairo_fill(cr);
         src(cr, color(failed ? "error_container" : done ? "primary_container" : "secondary_container"));
         shapePath(cr, "Cookie9Sided", row.x + 12, row.y + (rowH - 48) / 2, 48);
@@ -156,7 +156,7 @@ void drawDownloads(cairo_t* cr, const Rect& whole) {
         const bool hov = canAdd && hot(b, DlAdd);
         const Color bg = color("primary"), fg = color("on_primary");
         src(cr, hov ? mix(fg, bg, 0.12) : bg, canAdd ? 1.0 : 0.35);
-        rrect(cr, b.x, b.y, b.w, b.h, 22);
+        rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
         cairo_fill(cr);
         icon(cr, "cloud-download", b.x + 18, b.y + 11, 22, fg, canAdd ? 1.0 : 0.6);
         text(cr, addLabel, b.x + 48, b.y + 13, 15, true, fg, canAdd ? 1.0 : 0.6);
@@ -185,7 +185,7 @@ void drawDownloads(cairo_t* cr, const Rect& whole) {
             const std::string clear = ("Clear finished");
             const double cw = textWidth(clear, 13, true) + 24;
             const Rect b{whole.x + whole.w - 4 - cw, y, cw, stripH};
-            if (hot(b, DlClear)) { src(cr, color("primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, stripH / 2); cairo_fill(cr); }
+            if (hot(b, DlClear)) { src(cr, color("primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl); cairo_fill(cr); }
             text(cr, clear, b.x + 12, b.y + (stripH - textHeight(clear, 13, true)) / 2, 13, true, color("primary"), 1, cw);
         }
         y += stripH + 4;
@@ -194,7 +194,7 @@ void drawDownloads(cairo_t* cr, const Rect& whole) {
     // Where it is saved: at the bottom of the tab.
     const Rect folder{whole.x + 4, whole.y + whole.h - folderH, whole.w - 8, folderH};
     src(cr, color("surface_container_high"));
-    rrect(cr, folder.x, folder.y, folder.w, folder.h, folderH / 2);
+    rrect(cr, folder.x, folder.y, folder.w, folder.h, uimetric::kControl);
     cairo_fill(cr);
     icon(cr, "folder", folder.x + 16, folder.y + (folderH - 20) / 2, 20, color("on_surface_variant"));
     const std::string saveTo = ("Save to"), change = ("Change");

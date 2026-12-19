@@ -38,6 +38,7 @@
 #include <vector>
 
 #include "../hidpi.h"
+#include "../uimetric.h"
 #include "../shellfont.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "model.h"
@@ -53,7 +54,7 @@ namespace fs = std::filesystem;
 #include "render.h"
 
 constexpr int kDefaultW = 1100, kDefaultH = 760, kMinW = 640, kMinH = 440;
-constexpr double kPad = 16, kRadius = 28, kHead = 44;
+constexpr double kPad = 16, kHead = 44;
 constexpr double kMaxPixels = 100e6;  // a picture bigger than this is not opened (4 bytes per pixel in memory)
 
 enum Id { None, BtnOpen, BtnPrev, BtnNext, BtnEdit, BtnRotate, BtnCopy, BtnTrash, BtnSave, BtnClose, Canvas, NavLeft, NavRight, ZoomChip, ToolBtn, ColorBtn, WidthBtn, BtnUndo, BtnRedo,

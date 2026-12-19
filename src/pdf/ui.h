@@ -21,7 +21,7 @@ void chip(cairo_t* cr, const Rect& r, const std::string& label, bool on, int id,
     const bool hov = hot(r, id, arg);
     const Color bg = on ? color("secondary_container") : color("surface_container_high"), fg = on ? color("on_secondary_container") : color("on_surface");
     src(cr, hov ? mix(fg, bg, 0.1) : bg);
-    rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
     cairo_fill(cr);
     text(cr, label, r.x, r.y + (r.h - textHeight(label, px, true)) / 2, px, true, fg, 1, r.w, 1);
 }
@@ -162,11 +162,11 @@ const LinkArea* linkAt(double x, double y) {
 // ---- a text field ------------------------------------------------------------------------------------------------------------------------
 void drawField(cairo_t* cr, const Rect& r, const Field& f, const char* placeholder, bool mask = false) {
     src(cr, color("surface_container_highest"));
-    rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
     cairo_fill(cr);
     src(cr, color("primary"));
     cairo_set_line_width(cr, 2);
-    rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, r.h / 2 - 1);
+    rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, uimetric::kControl - 1);
     cairo_stroke(cr);
     hot(r, FieldBox);
     const double px = 16, pad = 18;
@@ -288,7 +288,7 @@ void drawPages(cairo_t* cr, const Rect& r) {
     g.area = r;
     if (!g.fullscreen) {
         src(cr, color("surface_container_low"));
-        rrect(cr, r.x, r.y, r.w, r.h, kRadius);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_fill(cr);
     } else {
         cairo_rectangle(cr, r.x, r.y, r.w, r.h);
@@ -305,7 +305,7 @@ void drawPages(cairo_t* cr, const Rect& r) {
     if (g.restorePage >= 0) { const int page = g.restorePage; g.restorePage = -1; goPage(page, false); }
     clampScroll();
     cairo_save(cr);
-    if (!g.fullscreen) rrect(cr, r.x, r.y, r.w, r.h, kRadius); else cairo_rectangle(cr, r.x, r.y, r.w, r.h);
+    if (!g.fullscreen) rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow); else cairo_rectangle(cr, r.x, r.y, r.w, r.h);
     cairo_clip(cr);
     const int n = static_cast<int>(g.sizes.size());
     const int first = paged() ? g.layout.rowFirst[g.pagedPage] : pv::pageAt(g.layout, g.scrollY - kEdge);
@@ -354,7 +354,7 @@ void drawPages(cairo_t* cr, const Rect& r) {
         const Rect c{r.x + (r.w - w) / 2, r.y + r.h - h - 16, w, h};
         const bool hov = hot(c, PageChip);
         src(cr, color("surface_container_high"), hov ? 0.98 : 0.88);
-        rrect(cr, c.x, c.y, c.w, c.h, h / 2);
+        rrect(cr, c.x, c.y, c.w, c.h, uimetric::kControl);
         cairo_fill(cr);
         text(cr, label, c.x, c.y + (h - textHeight(label, 14, true)) / 2, 14, true, color("on_surface"), 1, c.w, 1);
     }
@@ -380,7 +380,7 @@ void drawPages(cairo_t* cr, const Rect& r) {
 // ---- the side panel ----------------------------------------------------------------------------------------------------------------------
 void drawSide(cairo_t* cr, const Rect& r) {
     src(cr, color("surface_container_low"));
-    rrect(cr, r.x, r.y, r.w, r.h, kRadius);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
     const double pad = 16;
     const bool outline = !g.outline.empty();
@@ -418,7 +418,7 @@ void drawSide(cairo_t* cr, const Rect& r) {
             if (g.firstVisibleThumb < 0) g.firstVisibleThumb = i;
             g.lastVisibleThumb = i;
             const bool on = i == cur, hov = hot(item, Thumb, i);
-            if (on || hov) { src(cr, color(on ? "secondary_container" : "on_surface"), on ? 1.0 : 0.06); rrect(cr, item.x - 8, item.y, item.w + 16, item.h, 16); cairo_fill(cr); }
+            if (on || hov) { src(cr, color(on ? "secondary_container" : "on_surface"), on ? 1.0 : 0.06); rrect(cr, item.x - 8, item.y, item.w + 16, item.h, uimetric::kControl); cairo_fill(cr); }
             const double px = item.x + (item.w - tw) / 2, py = item.y + 8;
             const double paper = g.pageColor == PageColor::Light ? 1 : 0;
             cairo_set_source_rgb(cr, paper, paper, paper);
@@ -448,7 +448,7 @@ void drawSide(cairo_t* cr, const Rect& r) {
             y += rowH;
             if (row.y + row.h < list.y || row.y > list.y + list.h) continue;
             const bool hov = hot(row, OutlineRow, static_cast<int>(i));
-            if (hov) { src(cr, color("on_surface"), 0.06); rrect(cr, row.x - 8, row.y, row.w + 16, row.h, 14); cairo_fill(cr); }
+            if (hov) { src(cr, color("on_surface"), 0.06); rrect(cr, row.x - 8, row.y, row.w + 16, row.h, uimetric::kControl); cairo_fill(cr); }
             const double indent = std::min(o.depth, 5) * 14.0;
             text(cr, o.title, row.x + indent, row.y + (rowH - textHeight("Ag", 14, o.depth == 0)) / 2, 14, o.depth == 0, color(hov ? "primary" : "on_surface"), 1, row.w - indent - 34);
             text(cr, std::to_string(o.page + 1), row.x + row.w - 32, row.y + (rowH - textHeight("0", 12, false)) / 2, 12, false, color("on_surface_variant"), 0.7, 32, 2);
@@ -532,9 +532,9 @@ void drawHeader(cairo_t* cr, int W) {
 // The bar of the search, at the top right of the pages.
 void drawFindBar(cairo_t* cr, const Rect& area) {
     const double h = 56, w = std::min(area.w - 40, 520.0), x = area.x + area.w - w - 22, y = area.y + 14;
-    for (int i = 5; i >= 1; i--) { src(cr, color("on_surface"), 0.03); rrect(cr, x - i, y - i + 3, w + 2 * i, h + 2 * i, 24 + i); cairo_fill(cr); }
+    for (int i = 5; i >= 1; i--) { src(cr, color("on_surface"), 0.03); rrect(cr, x - i, y - i + 3, w + 2 * i, h + 2 * i, uimetric::kWindow + i); cairo_fill(cr); }
     src(cr, color("surface_container_high"));
-    rrect(cr, x, y, w, h, 24);
+    rrect(cr, x, y, w, h, uimetric::kWindow);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 2);  // (a click on the bar is not a click on the page under it)
     const double bw = 40, gap = 4;
@@ -570,8 +570,8 @@ void dialogButtons(cairo_t* cr, double x, double y, double w, double h, const ch
         const Rect b{rx - bwid, by, bwid, bh};
         rx -= bwid + 8;
         const bool hov = hot(b, id);
-        if (primary) { src(cr, color("primary")); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); if (hov) { src(cr, color("on_primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); } }
-        else if (hov) { src(cr, color("primary"), 0.08); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); }
+        if (primary) { src(cr, color("primary")); rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl); cairo_fill(cr); if (hov) { src(cr, color("on_primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl); cairo_fill(cr); } }
+        else if (hov) { src(cr, color("primary"), 0.08); rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl); cairo_fill(cr); }
         text(cr, (label), b.x, b.y + (bh - 20) / 2, 15, true, color(primary ? "on_primary" : "primary"), 1, b.w, 1);
     }
 }
@@ -586,7 +586,7 @@ void drawDialog(cairo_t* cr, int W, int H) {
     hot({0, 0, double(W), double(H)}, Scrim);
     const double w = std::min(440.0, W - 48.0), h = pass ? 232 : 208, x = (W - w) / 2, y = (H - h) / 2 - 20;
     src(cr, color("surface_container_high"));
-    rrect(cr, x, y, w, h, 28);
+    rrect(cr, x, y, w, h, uimetric::kWindow);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 1);
     text(cr, pass ? ("Password required") : ("Go to page"), x + 24, y + 22, 24, true, color("on_surface"));
@@ -602,7 +602,7 @@ void drawToast(cairo_t* cr, int W, int H) {
     if (std::chrono::duration<double>(Clock::now() - g.toastAt).count() > 4) { g.toast.clear(); return; }
     const double w = std::min(W - 48.0, textWidth(g.toast, 15, false) + 48), x = (W - w) / 2, y = H - kPad - 70;
     src(cr, color("inverse_surface"));
-    rrect(cr, x, y, w, 48, 14);
+    rrect(cr, x, y, w, 48, uimetric::kControl);
     cairo_fill(cr);
     text(cr, g.toast, x + 24, y + 14, 15, false, color("inverse_on_surface"), 1, w - 48);
 }
@@ -654,7 +654,7 @@ void drawMenu(cairo_t* cr, int W, int H) {
     const bool back = g.menu == Menu::Recent || g.menu == Menu::View || g.menu == Menu::Select;
     const double h = 16 + 34 * (rows.size() + back + scrollable);
     src(cr, color("surface_container_high"));
-    rrect(cr, x, y, w, h, 16);
+    rrect(cr, x, y, w, h, uimetric::kWindow);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 1);
     double rowY = y + 8;
@@ -663,7 +663,7 @@ void drawMenu(cairo_t* cr, int W, int H) {
         const bool hovered = item.enabled && hot(rect, MenuItem, item.action);
         if (hovered || item.checked) {
             src(cr, color(hovered ? "surface_container_highest" : "secondary_container"));
-            rrect(cr, rect.x, rect.y, rect.w, rect.h, 9);
+            rrect(cr, rect.x, rect.y, rect.w, rect.h, uimetric::kControl);
             cairo_fill(cr);
         }
         const Color fg = color(item.checked && !hovered ? "on_secondary_container" : "on_surface");

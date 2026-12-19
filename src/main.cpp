@@ -7,6 +7,7 @@
 #include "identity.h"
 #include "gpuinfo.h"
 #include "hotcorners.h"
+#include "uimetric.h"
 #include "wsmonitors.h"
 #include "oled.h"
 #include "units.h"
@@ -146,11 +147,6 @@ namespace {
 #include "parts/14k_image_widget.inc"
 #include "parts/14l_bar_services.inc"
 #include "parts/14m_clock_panel.inc"
-#include "parts/14n_dock.inc"
-#include "parts/14n_dock_draw.inc"
-#include "parts/14n_dock_grid.inc"
-#include "parts/14n_dock_input.inc"
-#include "parts/14s_dock_panel.inc"
 #include "parts/14o_active_window.inc"
 #include "parts/14p_audio_menu.inc"
 #include "parts/14q_bt_menu.inc"
@@ -220,12 +216,12 @@ void printUsage() {
         "The shell:\n"
         "  restart                          restart the shell          quit                   stop it\n"
         "  ping                             'pong' when it runs        config                 the settings in use\n"
-        "  set <key> <value>                change a setting (the keys of config.json, e.g. set barPosition bottom, set dock 1)\n"
+        "  set <key> <value>                change a setting (the keys of config.json, e.g. set barPosition bottom)\n"
         "  applytheme [image]               the wallpaper and the colors made from it; no path: the one in use\n"
         "  wallpaper <image>                change the wallpaper       collage [args]         the wallpaper collage\n"
         "\n"
         "Panels and popups (no argument: toggle):\n"
-        "  launcher [toggle|open|close|clipboard|emoji|query <text>]   the launcher; clipboard/emoji open it in that mode\n"
+        "  launcher [toggle|open|close|grid|clipboard|emoji|query <text>]   the launcher; grid opens the app grid; clipboard/emoji open that mode\n"
         "  selector [toggle|open|close|--all|--monitor CONNECTOR]   the wallpaper selector\n"
         "  control [toggle|open|close|wifi|bt]   the control center\n"
         "  media [toggle|open|close]        the media player           panel [toggle|open|close]            the notification panel\n"
@@ -239,7 +235,6 @@ void printUsage() {
         "  text [file]                      the text editor (a new window, with the file open if given)\n"
         "  images [picture]                 the image viewer (a new window, with the picture open if given)\n"
         "  calculator [expression]           the calculator (a new window, floating in the middle; starts on the expression if given)\n"
-        "  disks                           the disk manager (a new window, floating in the middle; also makes bootable USB drives from an ISO)\n"
         "  viewer [file.pdf]                the PDF viewer (a new window, with the document open if given)\n"
         "  videos [video]                   the video player (a new window, playing the video if given)\n"
         "  software                         the software store: Flatpak, pacman, XBPS and the AUR (a new window)\n"
@@ -251,8 +246,8 @@ void printUsage() {
         "  widgets lock|unlock              lock or unlock their edit mode\n"
         "  usercard image [path]            the user card's picture (no path: back to the wallpaper)\n"
         "\n"
-        "The dock, the tray, hardware:\n"
-        "  dock [on|off|toggle]             the dock                   tray | tray match | tray open|close   the tray's items\n"
+        "The tray and hardware:\n"
+        "  tray | tray match | tray open|close   the tray's items\n"
         "  bar [toggle|on|off]            hide and show the bar   (the bar's visibility can also be set in Settings -> Bar)\n"
         "  brightness [get|up|down|set N]   the screen's brightness    volume                 the volume in use\n"
         "  screenshot [region|screen|window|edit]   a screenshot       lock                   lock the screen\n"
@@ -454,10 +449,11 @@ int main(int argc, char** argv) {
     int ipcFd = listenSocket(sockPath);
     if (ipcFd < 0) std::fprintf(stderr, "warning: could not open %s\n", sockPath.c_str());
     int wmFd = wmEventSocket();  // -1 when MangoWC's watch pipe could not be opened
+    int wmClientsFd = wmClientsEventSocket();  // the client list: the special workspace state
     app.wmWatching = wmFd >= 0;
     kbdRead(app);
     awinRead(app);
-    std::string wmPending;
+    std::string wmPending, wmClientsPending;
 
     int audioFd = startAudioWatcher();
     readVolume(app);
@@ -483,6 +479,7 @@ int main(int argc, char** argv) {
     std::string musicPending;
     refreshActiveWorkspace(app);
     refreshOccupied(app);
+    refreshSpecial(app);
     syncMangoWorkspaceCount(app);
     syncWallpaperPalette(app);
     refreshWsApps(app);
@@ -490,7 +487,7 @@ int main(int argc, char** argv) {
     timeZoneSync(app);  // (the zone it starts with is the one to compare with)
 
     DriveEvents driveEvents;
-    pollfd fds[30] = {
+    pollfd fds[31] = {
         {wl_display_get_fd(app.display), POLLIN, 0},
         {timerFd, POLLIN, 0},
         {sigFd, POLLIN, 0},
@@ -521,6 +518,7 @@ int main(int argc, char** argv) {
         {-1, POLLIN, 0},           // PipeWire privacy state
         {-1, POLLIN, 0},           // block device changes
         {-1, POLLPRI, 0},          // mount table changes
+        {wmClientsFd, POLLIN, 0},   // MangoWC's client watch (the special workspace state)
     };
     auto barAnyWaiting = [&] {
         for (const auto& b : app.bars) if (b->rendering.waiting()) return true;
@@ -528,7 +526,6 @@ int main(int argc, char** argv) {
     };
     auto flushReadyRenders = [&] {
         for (auto& b : app.bars) b->rendering.flush();
-        app.dock.rendering.flush();
         app.sel.rendering.flush();
         app.panel.rendering.flush();
         app.media.rendering.flush();
@@ -799,8 +796,6 @@ int main(int argc, char** argv) {
         resWTick(app, before, timeoutMs);
         calWTick(app, before, timeoutMs);
         clockWTick(app, before, timeoutMs);
-        dockStepTick(app, before);
-        dockWTick(app, before, timeoutMs);
         deskGlideTick(app, before, timeoutMs);
         userWTick(app, before, timeoutMs);
         identifyTick(before, timeoutMs);
@@ -924,7 +919,6 @@ int main(int argc, char** argv) {
             sd_bus_flush(app.bus);
         }
         syncCatcher(app);
-        dockSync(app);
         if (app.trayDirty && std::chrono::steady_clock::now() - app.trayRead > std::chrono::milliseconds(50)) {
             app.trayDirty = false;
             app.trayRead = std::chrono::steady_clock::now();
@@ -1085,7 +1079,6 @@ int main(int argc, char** argv) {
                 else if (app.clockP.open() && app.clockP.adding) clockPanelKey(app, app.repeatKey);
                 else if (gameNotesFocused(app)) gameNotesKey(app, app.repeatKey);
                 else if (typer && typer->key) typer->key(app, *typer, app.repeatKey);
-                else if (app.dock.gridOpen) dockGridKey(app, app.repeatKey);
                 else if (app.launcher.open()) launcherKey(app, app.repeatKey);
                 else selectorKey(app, app.repeatKey);
                 app.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, app.kbRate)));
@@ -1095,7 +1088,6 @@ int main(int argc, char** argv) {
                 if (std::abs(app.osd.shown - app.osd.target) <= 0.003) app.osd.shown = app.osd.target;
                 drawOsd(app);
             }
-            dockStepTick(app, now);
             stepBarAnims(now);
         }
         if (fds[19].revents & POLLIN) onlineDrain(app);
@@ -1136,7 +1128,7 @@ int main(int argc, char** argv) {
                     changed |= parseMusicLine(app, musicPending.substr(0, nl));
                     musicPending.erase(0, nl + 1);
                 }
-                if (changed) { syncCava(app); drawAll(app); if (app.ic.open()) drawIslandCard(app); if (app.cfg.dockMedia && app.dock.open() && app.dock.configured) dockMediaChanged(app); }
+                if (changed) { syncCava(app); drawAll(app); if (app.ic.open()) drawIslandCard(app); }
             }
         }
         if (fds[6].revents & (POLLIN | POLLHUP | POLLERR)) {
@@ -1192,7 +1184,6 @@ int main(int argc, char** argv) {
                 if (app.dmenu.open()) drawDesktopMenu(app);
                 if (app.media.open()) drawMediaPanel(app);
                 if (app.launcher.open()) drawLauncher(app);
-                if (app.dock.open() && app.dock.configured) dockRedraw(app);
             }
             if (cfgTouched && loadConfig(app)) { applyConfig(app); syncMangoWorkspaceCount(app); }
         }
@@ -1203,13 +1194,17 @@ int main(int argc, char** argv) {
             fds[4].fd = -1;
             app.wmWatching = false;
         }
+        if (fds[30].revents & (POLLIN | POLLHUP) && !readMangoClients(app, wmClientsFd, wmClientsPending)) {
+            close(wmClientsFd);
+            wmClientsFd = -1;
+            fds[30].fd = -1;
+        }
         if (fds[26].fd == app.cap.windowFd && fds[26].revents & (POLLIN | POLLHUP | POLLERR)) capReadWindow(app);
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
     }
 
     hidpi::g_deferQueueMode = false;
     if (app.recording) stopRecording(app);
-    closeDock(app);
     closeControlCenter(app);
     closeLauncher(app);
     privacyStop(app.privacy);
@@ -1221,6 +1216,7 @@ int main(int argc, char** argv) {
     if (audioFd >= 0) close(audioFd);  // pactl exits on SIGPIPE
     if (ipcFd >= 0) { close(ipcFd); unlink(sockPath.c_str()); }
     if (wmFd >= 0) close(wmFd);
+    if (wmClientsFd >= 0) close(wmClientsFd);
     for (auto& bar : app.bars) destroyBar(*bar);
     app.bars.clear();
 #ifdef REI_HAVE_WALLPAPER_EGL

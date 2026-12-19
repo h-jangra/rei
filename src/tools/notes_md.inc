@@ -336,7 +336,7 @@ struct MdDoc {
             if (b.y + b.h < top || b.y > bottom) continue;
             const double y = oy + b.y;
             if (b.kind == BlockKind::Rule) { src(cr, st.fg, 0.3); cairo_rectangle(cr, ox, y + 9, b.w + b.x, 2); cairo_fill(cr); continue; }
-            if (b.kind == BlockKind::Code) { rrect(cr, ox, y, b.x + b.w + 14, b.h, 12); src(cr, st.codeBg); cairo_fill(cr); }
+            if (b.kind == BlockKind::Code) { rrect(cr, ox, y, b.x + b.w + 14, b.h, uimetric::kControl); src(cr, st.codeBg); cairo_fill(cr); }
             if (b.kind == BlockKind::Quote) { rrect(cr, ox, y, 4, b.h, 2); src(cr, st.fg, 0.4); cairo_fill(cr); }
             drawMarker(cr, b, ox, oy, px, st);
             const double alpha = b.kind == BlockKind::Quote ? 0.85 : (b.kind == BlockKind::Task && b.checked ? 0.55 : 1);

@@ -3,13 +3,37 @@
 constexpr int kLaunPadTop = 16;
 constexpr int kLaunW = 500 + 2 * 20, kLaunH = 700;
 constexpr double kLaunCollapsedW = 370, kLaunExpandedW = 500;
-constexpr double kLaunBarH = 56, kLaunRadius = 28;
+constexpr double kLaunBarH = 56, kLaunRadius = uimetric::kWindow;
 constexpr double kLaunPreviewH = 420;
 constexpr double kLaunItemH = 48, kLaunItemGap = 2, kLaunListPad = 10, kLaunListMax = 600;
 constexpr int kLaunMaxResults = 15;
 constexpr const char* kLaunFieldFont = "Sans 11";
 constexpr const char* kLaunNameFont = "Sans 11";
 constexpr const char* kLaunSmallFont = "Sans 9";
+constexpr int kGridCols = 5, kGridRows = 4;
+constexpr double kGridCellW = 90, kGridCellH = 96, kGridPad = 14, kGridIcon = 50, kGridRadius = uimetric::kControl;
+constexpr double kGridOpenSeconds = 0.38, kGridCloseSeconds = 0.14;
+constexpr double kGridIconSeconds = 0.34, kGridIconDelay = 0.022, kGridBoing = 2.2;
+
+double gridEaseOutBack(double t, double boing) {
+    t = std::clamp(t, 0.0, 1.0);
+    const double c3 = boing + 1;
+    return 1 + c3 * std::pow(t - 1, 3) + boing * std::pow(t - 1, 2);
+}
+double gridReveal(const Launcher& L) {
+    if (!L.gridMode) return 0;
+    if (L.gridClosing) return 1 - std::clamp(L.gridT / kGridCloseSeconds, 0.0, 1.0);
+    return gridEaseOutBack(L.gridT / kGridOpenSeconds, 1.4);
+}
+int gridTotalRows(const Launcher& L) { return (static_cast<int>(L.gridShown.size()) + kGridCols - 1) / kGridCols; }
+void launcherLeaveGrid(App& app) {
+    Launcher& L = app.launcher;
+    L.gridMode = false;
+    L.gridClosing = false;
+    L.gridT = 0;
+    L.gridHover = -1;
+    L.gridScroll = 0;
+}
 
 void closeLauncher(App& app);
 void closeOverview(App& app);
@@ -144,6 +168,44 @@ void ensureApps(App& app) {
     for (const auto& dir : applicationDirs()) walk(dir, "", 0);
 }
 
+std::string trimmed(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
+    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
+}
+
+std::string cleanPrefix(const std::string& q, char prefix) {
+    return !q.empty() && q[0] == prefix ? trimmed(q.substr(1)) : q;
+}
+
+void gridFilter(App& app) {
+    Launcher& L = app.launcher;
+    L.gridShown.clear();
+    const std::string q = lowerCopy(trimmed(cleanPrefix(L.text, kPfxApp)));
+    if (q.empty()) { L.gridShown = L.gridApps; return; }
+    std::vector<int> rest;
+    for (int idx : L.gridApps) {
+        const AppEntry& e = app.apps[idx];
+        const std::string name = lowerCopy(e.name);
+        if (name.rfind(q, 0) == 0) L.gridShown.push_back(idx);
+        else if (name.find(q) != std::string::npos || lowerCopy(e.generic).find(q) != std::string::npos ||
+                 lowerCopy(e.keywords).find(q) != std::string::npos || lowerCopy(e.id).find(q) != std::string::npos) rest.push_back(idx);
+    }
+    L.gridShown.insert(L.gridShown.end(), rest.begin(), rest.end());
+}
+void gridCollect(App& app) {
+    Launcher& L = app.launcher;
+    ensureApps(app);
+    if (L.gridAppsFor == app.apps.size() && !L.gridApps.empty()) { gridFilter(app); return; }
+    L.gridApps.clear();
+    for (size_t i = 0; i < app.apps.size(); i++) L.gridApps.push_back(static_cast<int>(i));
+    std::sort(L.gridApps.begin(), L.gridApps.end(), [&](int a, int b) {
+        const int c = strcasecmp(app.apps[a].name.c_str(), app.apps[b].name.c_str());
+        return c != 0 ? c < 0 : app.apps[a].name < app.apps[b].name;
+    });
+    L.gridAppsFor = app.apps.size();
+    gridFilter(app);
+}
+
 double fuzzyScore(const std::string& needle, const std::string& hayRaw) {
     if (needle.empty() || hayRaw.empty()) return -1;
     const std::string h = lowerCopy(hayRaw);
@@ -162,15 +224,6 @@ double fuzzyScore(const std::string& needle, const std::string& hayRaw) {
             j++;
         }
     return j < needle.size() ? -1 : 300 - static_cast<double>(gaps) * 10 - static_cast<double>(h.size() - needle.size());
-}
-
-std::string trimmed(const std::string& s) {
-    size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
-    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
-}
-
-std::string cleanPrefix(const std::string& q, char prefix) {
-    return !q.empty() && q[0] == prefix ? trimmed(q.substr(1)) : q;
 }
 
 std::vector<const AppEntry*> searchApps(const App& app, const std::string& queryRaw) {
@@ -616,6 +669,14 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
     const int prevSelected = L.selected;
     L.results.clear();
     L.hover = -1;
+    if (L.gridMode) {
+        gridCollect(app);
+        L.gridScroll = 0;
+        L.gridHover = -1;
+        L.selected = 0;
+        L.scroll = 0;
+        return;
+    }
     const std::string q = L.text;
     if (q.empty()) { L.selected = 0; L.scroll = 0; return; }
     const char first = q[0];
@@ -794,6 +855,20 @@ const AppEntry* findApp(const App& app, const std::string& id) {
     return nullptr;
 }
 
+const AppEntry* appEntryForClass(const App& app, const std::string& key) {
+    if (key.empty()) return nullptr;
+    const std::string want = lowerCopy(key);
+    for (const AppEntry& e : app.apps) if (e.id == key) return &e;
+    for (const AppEntry& e : app.apps) if (lowerCopy(e.id) == want) return &e;
+    for (const AppEntry& e : app.apps) {
+        const std::string id = lowerCopy(e.id);
+        if (id.size() > want.size() && id.ends_with("." + want)) return &e;
+    }
+    for (const AppEntry& e : app.apps) if (!e.wmClass.empty() && lowerCopy(e.wmClass) == want) return &e;
+    for (const AppEntry& e : app.apps) if (lowerCopy(e.name) == want) return &e;
+    return nullptr;
+}
+
 bool hasBinaryInPath(const char* name) {
     const char* path = std::getenv("PATH");
     if (!path || !*path || !name || !*name) return false;
@@ -879,12 +954,18 @@ void launcherActivate(App& app, int index) {
     if (L.open()) retractLauncher(app);
 }
 
+void gridLaunch(App& app, int appIdx) {
+    if (appIdx < 0 || appIdx >= static_cast<int>(app.apps.size())) return;
+    launchAppEntry(app, app.apps[appIdx]);
+    retractLauncher(app);
+}
+
 constexpr double kLaunFooterGap = 8;
 
 double launcherPy(const App& app) { return app.pointerY - kLaunPadTop; }
 
 struct LaunButton { const char* icon; const char* key; };
-const LaunButton kLaunButtons[] = {{"clipboard-list", "prefixClipboard"}, {"qr-code", "scanQr"}};
+const LaunButton kLaunButtons[] = {{"clipboard-list", "prefixClipboard"}, {"apps", "gridApps"}};
 constexpr int kLaunButtonCount = 2;
 constexpr double kLaunBtn = 34, kLaunBtnGap = 4, kLaunBtnMargin = 8;
 Rect launcherButtonRect(double px, double pw, int i) {
@@ -952,6 +1033,13 @@ LaunLayout launcherLayoutTarget(const App& app) {
     g.pw = L.text.empty() ? kLaunCollapsedW : kLaunExpandedW;
     g.px = (kLaunW - g.pw) / 2.0;
     g.listTop = kLaunBarH + 1;
+    if (L.gridMode) {
+        g.pw = kGridCols * kGridCellW + 2 * kGridPad;
+        g.px = (kLaunW - g.pw) / 2.0;
+        g.listH = kGridRows * kGridCellH + 2 * kGridPad;
+        g.ph = kLaunBarH + 1 + g.listH;
+        return g;
+    }
     if (L.text.empty()) {
         g.ph = kLaunBarH;
         return g;
@@ -997,6 +1085,22 @@ int launcherRowIndex(const LaunLayout& g, const Launcher& L, int row) {
     return row < g.mainVisible ? L.scroll + row : g.nMain + (row - g.mainVisible);
 }
 
+int gridCellAt(const App& app) {
+    const Launcher& L = app.launcher;
+    if (!L.gridMode || L.gridClosing) return -1;
+    const LaunLayout g = launcherLayout(app);
+    const int total = static_cast<int>(L.gridShown.size());
+    for (int vr = 0; vr < kGridRows; vr++) {
+        for (int col = 0; col < kGridCols; col++) {
+            const int slot = (L.gridScroll + vr) * kGridCols + col;
+            if (slot >= total) return -1;
+            const Rect cell{g.px + kGridPad + col * kGridCellW, g.listTop + kGridPad + vr * kGridCellH, kGridCellW, kGridCellH};
+            if (cell.contains(app.pointerX, launcherPy(app))) return L.gridShown[slot];
+        }
+    }
+    return -1;
+}
+
 void launcherPrefixStyle(const std::string& q, std::string& shape, std::string& icon) {
     const char c = q.empty() ? 0 : q[0];
     if (c == kPfxAction) { shape = "Pill"; icon = "settings_suggest"; }
@@ -1018,6 +1122,18 @@ cairo_surface_t* launcherAppIcon(App& app, const std::string& name) {
     const std::string path = lookupIcon(name, picturePx(32));
     if (!path.empty()) surf = loadIconScaled(path, 32);
     L.icons[name] = surf;
+    return surf;
+}
+
+cairo_surface_t* launcherGridIcon(App& app, const std::string& name) {
+    if (name.empty()) return nullptr;
+    Launcher& L = app.launcher;
+    const std::string key = name + "@grid";
+    if (auto it = L.icons.find(key); it != L.icons.end()) return it->second;
+    cairo_surface_t* surf = nullptr;
+    const std::string path = lookupIcon(name, picturePx(kGridIcon));
+    if (!path.empty()) surf = loadIconScaled(path, kGridIcon);
+    L.icons[key] = surf;
     return surf;
 }
 
@@ -1080,7 +1196,7 @@ void drawLauncherPreview(App& app, cairo_t* cr, PangoLayout* layout, const LaunL
     if (ch < 40) return;
     popGroupBegin(cr);
     cairo_save(cr);
-    roundedRect(cr, cx, cy, cw, ch, 20);
+    roundedRect(cr, cx, cy, cw, ch, uimetric::kWindow);
     cairo_clip(cr);
     constexpr double kHead = 46, kFoot = 64, kPadIn = 14;
     const Color ink = app.color("on_surface"), sub = app.color("on_surface_variant");
@@ -1136,11 +1252,11 @@ void drawLauncherPreview(App& app, cairo_t* cr, PangoLayout* layout, const LaunL
             const double iw = cairo_image_surface_get_width(L.prevImg), ih = cairo_image_surface_get_height(L.prevImg);
             const double k = std::min(bw / iw, bh / ih);
             const double dw = iw * k, dh = ih * k, dx = bx + (bw - dw) / 2, dy = by + (bh - dh) / 2;
-            roundedRect(cr, dx, dy, dw, dh, 12);
+            roundedRect(cr, dx, dy, dw, dh, uimetric::kControl);
             setSource(cr, app.color("surface_container_highest"));
             cairo_fill(cr);
             cairo_save(cr);
-            roundedRect(cr, dx, dy, dw, dh, 12);
+            roundedRect(cr, dx, dy, dw, dh, uimetric::kControl);
             cairo_clip(cr);
             cairo_translate(cr, dx, dy);
             cairo_scale(cr, k, k);
@@ -1157,7 +1273,7 @@ void drawLauncherPreview(App& app, cairo_t* cr, PangoLayout* layout, const LaunL
             pango_cairo_show_layout(cr, layout);
         }
     } else {
-        roundedRect(cr, bx, by, bw, bh, 14);
+        roundedRect(cr, bx, by, bw, bh, uimetric::kControl);
         setSource(cr, app.color("surface_container_highest"));
         cairo_fill(cr);
         font("Sans 11");
@@ -1168,7 +1284,7 @@ void drawLauncherPreview(App& app, cairo_t* cr, PangoLayout* layout, const LaunL
         L.prevMax = std::max(0.0, th - (bh - 24));
         L.prevScroll = std::clamp(L.prevScroll, 0.0, L.prevMax);
         cairo_save(cr);
-        roundedRect(cr, bx, by, bw, bh, 14);
+        roundedRect(cr, bx, by, bw, bh, uimetric::kControl);
         cairo_clip(cr);
         setSource(cr, ink);
         cairo_move_to(cr, bx + 12, by + 12 - (L.prevScroll + L.prevBand.over));
@@ -1197,11 +1313,11 @@ void drawLauncherPreview(App& app, cairo_t* cr, PangoLayout* layout, const LaunL
         for (int i = 0; i < 2; i++) {
             L.prevBtn[i][0] = x; L.prevBtn[i][1] = by2; L.prevBtn[i][2] = bwid[i]; L.prevBtn[i][3] = 40;
             const bool filled = i == 1, hot = L.prevHover == i;
-            roundedRect(cr, x, by2, bwid[i], 40, 20);
+            roundedRect(cr, x, by2, bwid[i], 40, uimetric::kControl);
             if (filled) { setSource(cr, app.color("primary")); cairo_fill(cr); }
-            else { setSource(cr, app.color("outline")); cairo_set_line_width(cr, 1); cairo_save(cr); roundedRect(cr, x + 0.5, by2 + 0.5, bwid[i] - 1, 39, 19.5); cairo_stroke(cr); cairo_restore(cr); cairo_new_path(cr); }
+            else { setSource(cr, app.color("outline")); cairo_set_line_width(cr, 1); cairo_save(cr); roundedRect(cr, x + 0.5, by2 + 0.5, bwid[i] - 1, 39, uimetric::kControl - 0.5); cairo_stroke(cr); cairo_restore(cr); cairo_new_path(cr); }
             const Color labelInk = app.color(filled ? "on_primary" : "primary");
-            if (hot) { roundedRect(cr, x, by2, bwid[i], 40, 20); setSource(cr, labelInk, 0.10); cairo_fill(cr); }
+            if (hot) { roundedRect(cr, x, by2, bwid[i], 40, uimetric::kControl); setSource(cr, labelInk, 0.10); cairo_fill(cr); }
             pango_layout_set_text(layout, labels[i], -1);
             pango_layout_get_pixel_size(layout, &tw, &th);
             setSource(cr, labelInk);
@@ -1236,6 +1352,83 @@ void launcherClearFrame(cairo_t* cr) {
     cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+}
+
+void paintLauncherGrid(App& app, cairo_t* cr, PangoLayout* layout, const LaunLayout& g) {
+    Launcher& L = app.launcher;
+    const double rev = gridReveal(L);
+    if (rev <= 0.001) return;
+    const double alpha = std::clamp(rev * 1.6, 0.0, 1.0);
+    const double scale = 0.35 + 0.65 * rev;
+    const double cx = g.px + g.pw / 2.0, cy = g.listTop + g.listH / 2.0;
+    cairo_save(cr);
+    cairo_push_group(cr);
+    cairo_translate(cr, cx, cy);
+    cairo_scale(cr, scale, scale);
+    cairo_translate(cr, -cx, -cy);
+    const int total = static_cast<int>(L.gridShown.size());
+    const int maxScroll = std::max(0, gridTotalRows(L) - kGridRows);
+    L.gridScroll = std::clamp(L.gridScroll, 0, maxScroll);
+    PangoFontDescription* fd = pango_font_description_from_string(kLaunSmallFont);
+    pango_layout_set_font_description(layout, fd);
+    pango_layout_set_width(layout, static_cast<int>((kGridCellW - 8) * PANGO_SCALE));
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
+    pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
+    for (int vr = 0; vr < kGridRows; vr++) {
+        for (int col = 0; col < kGridCols; col++) {
+            const int slot = (L.gridScroll + vr) * kGridCols + col;
+            if (slot >= total) break;
+            const int appIdx = L.gridShown[slot];
+            const AppEntry& e = app.apps[appIdx];
+            const double x = g.px + kGridPad + col * kGridCellW;
+            const double y = g.listTop + kGridPad + vr * kGridCellH;
+            if (L.gridHover == appIdx) {
+                roundedRect(cr, x + 3, y + 3, kGridCellW - 6, kGridCellH - 6, uimetric::kControl);
+                setSource(cr, app.color("surface_container_highest"));
+                cairo_fill(cr);
+            }
+            const double u = L.gridClosing ? 1.0 : std::clamp((L.gridT - 0.04 - kGridIconDelay * (vr + col)) / kGridIconSeconds, 0.0, 1.0);
+            if (u <= 0) continue;
+            const double pop = L.gridClosing ? 1.0 : gridEaseOutBack(u, kGridBoing);
+            const double size = kGridIcon * pop;
+            const double gcx = x + kGridCellW / 2.0, gcy = y + 8 + kGridIcon / 2.0;
+            cairo_surface_t* img = launcherGridIcon(app, e.icon.empty() ? e.id : e.icon);
+            if (size > 0.5) {
+                if (img) paintPictureBox(cr, img, gcx - size / 2, gcy - size / 2, size);
+                else {
+                    const int isz = std::max(1, static_cast<int>(std::lround(size)));
+                    drawIcon(cr, e.icon.empty() ? "apps" : e.icon, gcx - isz / 2.0, gcy - isz / 2.0, isz, app.color("on_surface"));
+                }
+            }
+            pango_layout_set_text(layout, e.name.c_str(), -1);
+            int tw = 0, th = 0;
+            pango_layout_get_pixel_size(layout, &tw, &th);
+            cairo_move_to(cr, x + 4, y + 8 + kGridIcon + 6);
+            setSource(cr, app.color("on_surface"), std::min(1.0, u * 1.5));
+            pango_cairo_show_layout(cr, layout);
+        }
+    }
+    if (total == 0) {
+        pango_font_description_free(fd);
+        fd = pango_font_description_from_string(kLaunNameFont);
+        pango_layout_set_font_description(layout, fd);
+        pango_layout_set_width(layout, -1);
+        pango_layout_set_alignment(layout, PANGO_ALIGN_LEFT);
+        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
+        pango_layout_set_text(layout, "No apps found", -1);
+        int tw = 0, th = 0;
+        pango_layout_get_pixel_size(layout, &tw, &th);
+        cairo_move_to(cr, g.px + (g.pw - tw) / 2.0, g.listTop + kGridPad + 2 * kGridCellH - th / 2.0);
+        setSource(cr, app.color("on_surface_variant"));
+        pango_cairo_show_layout(cr, layout);
+    }
+    pango_font_description_free(fd);
+    pango_layout_set_width(layout, -1);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
+    pango_layout_set_alignment(layout, PANGO_ALIGN_LEFT);
+    cairo_pop_group_to_source(cr);
+    cairo_paint_with_alpha(cr, alpha);
+    cairo_restore(cr);
 }
 
 void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
@@ -1273,20 +1466,24 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
     };
 
     std::string shape, icon;
-    launcherPrefixStyle(L.text, shape, icon);
+    if (L.gridMode) { shape = "Clover4Leaf"; icon = "apps"; }
+    else launcherPrefixStyle(L.text, shape, icon);
     const double sx = g.px + 10, sy = (kLaunBarH - 40) / 2.0;
     shapePath(cr, shape, sx, sy, 40);
     setSource(cr, app.color("secondary_container"));
     cairo_fill(cr);
     drawIcon(cr, icon, sx + 9, sy + 9, 22, app.color("on_secondary_container"));
 
-    const double fx = sx + 40 + 10, fw = g.pw - (fx - g.px) - 16;
+    const bool showButtons = L.gridMode || L.text.empty();
+    const double fx = sx + 40 + 10;
+    const double buttonArea = kLaunButtonCount * kLaunBtn + (kLaunButtonCount - 1) * kLaunBtnGap + kLaunBtnMargin + 6;
+    const double fw = showButtons ? g.pw - (fx - g.px) - buttonArea : g.pw - (fx - g.px) - 16;
     L.fieldX = fx;
     L.fieldW = fw;
     font(kLaunFieldFont);
     int th = 0, tw = 0;
     if (L.text.empty()) {
-        pango_layout_set_text(layout, "Search, calculate or run", -1);
+        pango_layout_set_text(layout, L.gridMode ? "Search apps" : "Search, calculate or run", -1);
         pango_layout_get_pixel_size(layout, &tw, &th);
         setSource(cr, app.color("on_surface_variant"));
         cairo_move_to(cr, fx, (kLaunBarH - th) / 2.0);
@@ -1315,19 +1512,22 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
         cairo_fill(cr);
     }
 
-    if (L.text.empty()) {
+    if (showButtons) {
         for (int i = 0; i < kLaunButtonCount; i++) {
             const Rect b = launcherButtonRect(g.px, g.pw, i);
-            if (L.btnHover == i) {
+            const bool gridBtn = std::string(kLaunButtons[i].key) == "gridApps";
+            const bool active = gridBtn && L.gridMode;
+            if (L.btnHover == i || active) {
                 cairo_arc(cr, b.x + b.w / 2, b.y + b.h / 2, b.w / 2, 0, 2 * M_PI);
-                setSource(cr, app.color("surface_container_high"));
+                setSource(cr, app.color(active ? "primary_container" : "surface_container_high"));
                 cairo_fill(cr);
             }
-            drawIcon(cr, kLaunButtons[i].icon, b.x + (b.w - 20) / 2.0, b.y + (b.h - 20) / 2.0, 20, app.color(L.btnHover == i ? "on_surface" : "on_surface_variant"));
+            drawIcon(cr, kLaunButtons[i].icon, b.x + (b.w - 20) / 2.0, b.y + (b.h - 20) / 2.0, 20,
+                     app.color(active ? "on_primary_container" : L.btnHover == i ? "on_surface" : "on_surface_variant"));
         }
     }
 
-    if (!L.text.empty()) {
+    if (L.gridMode || !L.text.empty()) {
         cairo_rectangle(cr, g.px + 1, kLaunBarH, g.pw - 2, 1);
         setSource(cr, app.color("outline_variant"));
         cairo_fill(cr);
@@ -1335,7 +1535,9 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
         roundedRect(cr, g.px, g.listTop, g.pw, g.ph - g.listTop, kLaunRadius);
         cairo_clip(cr);
         cairo_push_group(cr);
-        if (translateMode(L)) {
+        if (L.gridMode) {
+            paintLauncherGrid(app, cr, layout, g);
+        } else if (translateMode(L)) {
             const double cw = trCardW(g.pw), ch = trCardH(L, g.pw), cy = g.listTop + kTrPad;
             const std::string phrase = translatePhrase(L);
             const bool ready = !L.trOut.empty() && L.trFor == phrase;
@@ -1355,7 +1557,7 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
             for (int side = 0; side < 2; side++) {
                 const double cx = g.px + kTrPad + side * (cw + kTrGap);
                 const bool target = side == 1;
-                roundedRect(cr, cx, cy, cw, ch, 20);
+                roundedRect(cr, cx, cy, cw, ch, uimetric::kWindow);
                 setSource(cr, app.color(target ? "secondary_container" : "surface_container_high"));
                 cairo_fill(cr);
                 const Color ink = app.color(target ? "on_secondary_container" : "on_surface");
@@ -1365,7 +1567,7 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
                 pango_layout_set_text(layout, lang.c_str(), -1);
                 pango_layout_get_pixel_size(layout, &tw, &th);
                 const double chipW = tw + 24 + 22 + 6;
-                roundedRect(cr, cx + 14, cy + 14, chipW, 28, 14);
+                roundedRect(cr, cx + 14, cy + 14, chipW, 28, uimetric::kControl);
                 setSource(cr, ink, 0.12);
                 cairo_fill(cr);
                 drawIcon(cr, target ? "chat-line" : "keyboard", cx + 14 + 10, cy + 14 + 5, 18, ink);
@@ -1406,14 +1608,14 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
             const Rect it = launcherItemRect(g, row);
             const bool sel = idx == L.selected;
             if (sel || idx == L.hover) {
-                roundedRect(cr, it.x, it.y, it.w, it.h, 16);
+                roundedRect(cr, it.x, it.y, it.w, it.h, uimetric::kControl);
                 if (sel) setSource(cr, app.color("primary_container"));
                 else setSource(cr, app.color("surface_container_high"));
                 cairo_fill(cr);
             }
             if (sel) {
                 cairo_save(cr);
-                roundedRect(cr, it.x, it.y, it.w, it.h, 16);
+                roundedRect(cr, it.x, it.y, it.w, it.h, uimetric::kControl);
                 cairo_clip(cr);
                 shapePath(cr, "Cookie12Sided", it.x + it.w - 96, it.y + it.h / 2.0 - 70, 140);
                 setSource(cr, app.color("on_primary_container"), 0.09);
@@ -1696,6 +1898,12 @@ bool launcherWaitsForRates(const Launcher& L) {
     for (const LauncherResult& r : L.results) if (r.kind == ResConv && r.payload.empty()) return true;
     return false;
 }
+bool gridAnimating(const Launcher& L) {
+    if (!L.gridMode) return false;
+    if (L.gridClosing) return L.gridT < kGridCloseSeconds;
+    const double settle = kGridOpenSeconds + kGridIconDelay * (kGridCols + kGridRows) + kGridIconSeconds;
+    return L.gridT < settle;
+}
 void tickLauncher(App& app, std::chrono::steady_clock::time_point now) {
     Launcher& L = app.launcher;
     if (!L.open() || !L.configured) return;
@@ -1703,6 +1911,25 @@ void tickLauncher(App& app, std::chrono::steady_clock::time_point now) {
         L.convPoll = now + std::chrono::milliseconds(500);
         updateLauncherResults(app);
         drawLauncher(app);
+    }
+    if (L.gridMode) {
+        const double elapsed = std::chrono::duration<double>(now - L.gridStart).count();
+        if (L.gridClosing) {
+            const bool was = L.gridT < kGridCloseSeconds;
+            L.gridT = elapsed;
+            if (L.gridT >= kGridCloseSeconds) {
+                launcherLeaveGrid(app);
+                updateLauncherResults(app);
+                drawLauncher(app);
+            } else if (was) {
+                L.contentDirty = L.redrawPending = true;
+            }
+        } else {
+            const double settle = kGridOpenSeconds + kGridIconDelay * (kGridCols + kGridRows) + kGridIconSeconds;
+            const bool was = L.gridT < settle;
+            L.gridT = elapsed;
+            if (was) L.contentDirty = L.redrawPending = true;
+        }
     }
     if (L.anim.phase != kPopGone && L.frameCallback) return;
     bool moving = false, prevMoving = false;
@@ -1725,11 +1952,33 @@ std::chrono::steady_clock::time_point launcherWake(const App& app) {
     if (L.redrawPending) return now;
     const bool animating = L.anim.phase == kPopIn || L.anim.phase == kPopOut ||
                            L.prev.phase == kPopIn || L.prev.phase == kPopOut ||
-                           L.sliding || (L.previewOpen && L.prevBand.busy());
+                           L.sliding || gridAnimating(L) || (L.previewOpen && L.prevBand.busy());
     auto wake = animating ? now + std::chrono::milliseconds(frameStepMs(app)) : std::chrono::steady_clock::time_point::max();
     if (L.prev.phase == kPopGone) wake = std::min(wake, L.prev.settleAt);
     if (launcherWaitsForRates(L)) wake = std::min(wake, L.convPoll);
     return wake;
+}
+
+void launcherEnterGrid(App& app) {
+    Launcher& L = app.launcher;
+    if (L.gridMode && !L.gridClosing) return;
+    if (L.previewOpen) launcherPreviewClose(app);
+    L.gridMode = true;
+    L.gridClosing = false;
+    L.gridStart = std::chrono::steady_clock::now();
+    L.gridT = 0;
+    updateLauncherResults(app);
+    drawLauncher(app);
+}
+
+void launcherToggleGrid(App& app) {
+    Launcher& L = app.launcher;
+    if (!L.gridMode || L.gridClosing) { launcherEnterGrid(app); return; }
+    L.gridClosing = true;
+    L.gridStart = std::chrono::steady_clock::now();
+    L.gridT = 0;
+    L.gridHover = -1;
+    drawLauncher(app);
 }
 
 void launcherTextChanged(App& app) {
@@ -1773,6 +2022,43 @@ bool launcherKey(App& app, uint32_t key) {
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(app.xkbState, code);
     const bool ctrl = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
     const bool shift = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
+    if (sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab) {
+        launcherToggleGrid(app);
+        return true;
+    }
+    if (L.gridMode) {
+        if (L.gridClosing) return false;
+        const int total = static_cast<int>(L.gridShown.size());
+        auto moveGrid = [&](int delta) {
+            if (total == 0) return;
+            const auto at = std::find(L.gridShown.begin(), L.gridShown.end(), L.gridHover);
+            const int from = at == L.gridShown.end() ? (delta > 0 ? -delta : 0) : static_cast<int>(at - L.gridShown.begin());
+            const int pos = std::clamp(from + delta, 0, total - 1);
+            L.gridHover = L.gridShown[pos];
+            const int row = pos / kGridCols;
+            if (row < L.gridScroll) L.gridScroll = row;
+            else if (row >= L.gridScroll + kGridRows) L.gridScroll = row - kGridRows + 1;
+            drawLauncher(app);
+        };
+        switch (sym) {
+            case XKB_KEY_Escape:
+                retractLauncher(app);
+                return true;
+            case XKB_KEY_Return:
+            case XKB_KEY_KP_Enter: {
+                int pick = -1;
+                if (L.gridHover >= 0 && std::find(L.gridShown.begin(), L.gridShown.end(), L.gridHover) != L.gridShown.end()) pick = L.gridHover;
+                else if (total > 0) pick = L.gridShown[0];
+                if (pick >= 0) gridLaunch(app, pick);
+                return true;
+            }
+            case XKB_KEY_Left: moveGrid(-1); return true;
+            case XKB_KEY_Right: moveGrid(1); return true;
+            case XKB_KEY_Up: moveGrid(-kGridCols); return true;
+            case XKB_KEY_Down: moveGrid(kGridCols); return true;
+            default: break;
+        }
+    }
     auto clipDeleteSelected = [&]() {
         if (!launcherPreviewable(L)) return false;
         const std::string line = L.results[L.selected].payload;
@@ -1862,13 +2148,6 @@ bool launcherKey(App& app, uint32_t key) {
         case XKB_KEY_Up: launcherMoveSelection(app, -1); return true;
         case XKB_KEY_Page_Down: launcherMoveSelection(app, 5); return true;
         case XKB_KEY_Page_Up: launcherMoveSelection(app, -5); return true;
-        case XKB_KEY_Tab:
-            if (!L.results.empty()) {
-                L.text = L.results[0].name;
-                L.cursor = L.text.size();
-                launcherTextChanged(app);
-            }
-            return true;
         default: break;
     }
     if (ctrl && (sym == XKB_KEY_p || sym == XKB_KEY_P)) {
@@ -1895,7 +2174,7 @@ bool launcherRepeatable(uint32_t key) {
 }
 
 int launcherButtonAt(const App& app, double x, double y) {
-    if (!app.launcher.text.empty()) return -1;
+    if (!app.launcher.gridMode && !app.launcher.text.empty()) return -1;
     const LaunLayout g = launcherLayout(app);
     for (int i = 0; i < kLaunButtonCount; i++)
         if (launcherButtonRect(g.px, g.pw, i).contains(x, y)) return i;
@@ -1926,6 +2205,14 @@ void launcherMotion(App& app) {
     const LaunLayout g = launcherLayout(app);
     const int btn = launcherButtonAt(app, app.pointerX, launcherPy(app));
     if (btn != L.btnHover) { L.btnHover = btn; drawLauncher(app); updateCursor(app); }
+    if (L.gridMode) {
+        const int hover = btn >= 0 ? -1 : gridCellAt(app);
+        if (hover == L.gridHover) return;
+        L.gridHover = hover;
+        drawLauncher(app);
+        updateCursor(app);
+        return;
+    }
     int hover = -1;
     for (int row = 0; row < g.totalRows; row++) {
         const int idx = launcherRowIndex(g, L, row);
@@ -1953,14 +2240,15 @@ void launcherClick(App& app) {
         return;
     }
     if (const int btn = launcherButtonAt(app, app.pointerX, launcherPy(app)); btn >= 0) {
-        if (std::string(kLaunButtons[btn].key) == "scanQr") { retractLauncher(app); openCapture(app, false, 3); return; }
+        if (std::string(kLaunButtons[btn].key) == "gridApps") { launcherToggleGrid(app); return; }
+        launcherLeaveGrid(app);
         L.text = std::string(1, kPfxClipboard);
         L.cursor = 1;
         L.btnHover = -1;
         launcherTextChanged(app);
         return;
     }
-    if (!L.text.empty() && launcherPy(app) >= 0 && launcherPy(app) <= kLaunBarH && app.pointerX >= L.fieldX && app.pointerX <= L.fieldX + L.fieldW + 8) {
+    if ((L.gridMode || !L.text.empty()) && launcherPy(app) >= 0 && launcherPy(app) <= kLaunBarH && app.pointerX >= L.fieldX && app.pointerX <= L.fieldX + L.fieldW + 8) {
         textsel::Field f(L.text, L.cursor, L.anchor);
         const bool shift = app.xkbState && xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
         const int n = L.clicks.press(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), app.pointerX, app.pointerY);
@@ -1968,6 +2256,11 @@ void launcherClick(App& app) {
         L.dragInfo = textsel::beginDrag(f, n);
         L.selDrag = true;
         drawLauncher(app);
+        return;
+    }
+    if (L.gridMode) {
+        if (L.gridClosing) return;
+        if (const int appIdx = gridCellAt(app); appIdx >= 0) gridLaunch(app, appIdx);
         return;
     }
     if (translateMode(L)) { if (launcherPy(app) > g.listTop) launcherActivate(app, 0); return; }
@@ -2002,6 +2295,16 @@ void launcherScroll(App& app, int rows) {
     Launcher& L = app.launcher;
     if (L.previewOpen) {
         if (!L.prevImage) { elasticWheel(L.prevBand, L.prevScroll, L.prevMax, rows * 48.0); drawLauncher(app); }
+        return;
+    }
+    if (L.gridMode) {
+        if (L.gridClosing) return;
+        const int maxScroll = std::max(0, gridTotalRows(L) - kGridRows);
+        const int next = std::clamp(L.gridScroll + rows, 0, maxScroll);
+        if (next == L.gridScroll) return;
+        L.gridScroll = next;
+        L.gridHover = gridCellAt(app);
+        drawLauncher(app);
         return;
     }
     const LaunLayout g = launcherLayout(app);

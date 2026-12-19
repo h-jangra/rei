@@ -17,7 +17,7 @@ PROJECT="${REI_SOURCE:-}"
 [ -n "$PROJECT" ] || PROJECT="$(cd "$HERE/.." && pwd)"
 BUILD="$PROJECT/build"
 ROLLBACK="$BUILD/.rollback"
-BINS=(rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-disks rei-disks-write rei-videos rei-software)
+BINS=(rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-videos rei-software)
 
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; R=$'\e[31m'; N=$'\e[0m'; else B= G= R= N=; fi
 die() { echo "${R}error:${N} $*" >&2; exit 1; }
@@ -134,7 +134,7 @@ say "${G}updated to $(version)${N}"
 "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null 2>&1 || true
 chosen="$(meson introspect "$BUILD" --buildoptions 2>/dev/null | python3 -c 'import json, sys; print(" ".join(next((o["value"] for o in json.load(sys.stdin) if o["name"] == "apps"), [])))' 2>/dev/null || true)"
 if [ -x "$BUILD/rei-player" ]; then
-    echo "The programs you chose (Player, Files, Text...) are in your application menu: look for them in the launcher, or run  rei player / files / text / images / calculator / viewer / disks / videos / software"
+    echo "The programs you chose (Player, Files, Text...) are in your application menu: look for them in the launcher, or run  rei player / files / text / images / calculator / viewer / videos / software"
 elif [[ "$chosen" == *player* ]]; then
     echo "Player (the music player) was not built: it needs ffmpeg, taglib and the PipeWire headers (Arch: pacman -S ffmpeg taglib pipewire; Fedora: dnf install ffmpeg-free-devel taglib-devel pipewire-devel), then  rei update  or  ninja -C $BUILD"
 fi

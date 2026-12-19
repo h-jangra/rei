@@ -52,6 +52,7 @@
 #include "../elastic.h"
 #include "../textsel_pango.h"
 #include "../hidpi.h"
+#include "../uimetric.h"
 #include "../shellfont.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "gitmodel.h"
@@ -64,6 +65,8 @@ using Clock = std::chrono::steady_clock;
 #include "../gui/proc.h"
 #include "model.h"
 #include "convert.h"
+#include "openwith.h"
+#include "appdefault.h"
 
 struct Field {
     std::string s;
@@ -73,7 +76,7 @@ struct Field {
 };
 
 constexpr int kDefaultW = 1180, kDefaultH = 720, kMinW = 760, kMinH = 480;
-constexpr double kPad = 16, kHeaderH = 56, kSideW = 248, kRadius = 28;
+constexpr double kPad = 16, kHeaderH = 56, kSideW = 248;
 
 enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, AddressBar, AddressField, AddressHint, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
 struct Hit { Rect r; int id, arg, pane; };
@@ -101,7 +104,7 @@ struct AddressHints {
 enum class IconStyle { Classic, Manila, Tonal, Stack, Squircle, Expressive };  // how folders and files are drawn
 
 // One entry of the right-click menu; an entry with `children` opens a second panel beside it.
-enum class Act { AddPlace, RemovePlace, ResetPlaces, TogglePlacesView, OpenPlace, Open, OpenWith, OtherApplications, RunExecutable, SetView, SetSort, SortOrder, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
+enum class Act { AddPlace, RemovePlace, ResetPlaces, TogglePlacesView, OpenPlace, Open, OpenWith, OpenWithSetDefault, OpenWithCustom, OtherApplications, RunExecutable, SetView, SetSort, SortOrder, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
 struct MenuItem {
     std::string label;
     const char* icon = "";
@@ -114,9 +117,12 @@ struct MenuItem {
     mutable int appIconSize = 0;
     std::string target;
     bool checked = false;
+    bool toggle = false;  // a checkbox row: it shows a circle when off and a check when on
     std::optional<Color> swatch;
 };
-enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, SaveAs, NewBranch };
+enum class Dlg { None, NewFolder, NewFile, Rename, ConfirmDelete, SaveAs, NewBranch, CustomCommand };
+constexpr const char* kNewFolderName = "New Folder";  // the placeholder of the name field, and the name used when it is left empty
+constexpr const char* kNewFileName = "New File";
 
 // Files as the file chooser of other programs (--pick): the choice is printed, one path per line, and the exit code is 1 when nothing was chosen.
 struct Pick {
@@ -227,6 +233,9 @@ struct App {
     std::set<std::string> favorites;  // folders marked as favorites
     std::string terminal = "kitty";
     int focus = 0;
+    bool openWithSetDefault = false;  // the next application picked from Open With becomes the default for the file's type
+    bool openWithCustom = false;      // the custom command row is on (its field is in a dialog)
+    std::string customCommand;        // the last custom command typed
     bool caretOn = true;
     Clock::time_point caretReset = Clock::now();
     std::vector<std::string> clip;

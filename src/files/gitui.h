@@ -3,7 +3,7 @@
 // web page of the remote. Included once by files.cpp, inside its anonymous namespace (after ui.h).
 #pragma once
 
-constexpr double kDashGap = 12, kDashRadius = 24, kDashPad = 18, kDashBar = 14;  // kDashBar: room kept for the scroll bar
+constexpr double kDashGap = 12, kDashPad = 18, kDashBar = 14;  // kDashBar: room kept for the scroll bar
 constexpr double kDashWide = 760;                                                 // from this width the page has two columns
 
 std::string T(const char* s) { return (s); }  // (tr gives a const char*: this one can be added to)
@@ -11,7 +11,7 @@ struct Chip { const char* icon; std::string label; const char* bg; const char* f
 
 void dashCard(cairo_t* cr, const Rect& r, const char* role = "surface_container_high") {
     src(cr, color(role));
-    rrect(cr, r.x, r.y, r.w, r.h, kDashRadius);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
 }
 // The title of a card (an icon and a line); returns where its content starts.
@@ -33,9 +33,9 @@ Rect dashPill(cairo_t* cr, const Rect& view, double x, double y, const char* ic,
     const bool hov = enabled && hotIn(r, view, GitBtn, static_cast<int>(act));
     const double fade = enabled ? 1.0 : 0.38;
     src(cr, color("secondary_container"), enabled ? 1.0 : 0.5);
-    rrect(cr, r.x, r.y, r.w, r.h, h / 2);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
     cairo_fill(cr);
-    if (hov) stateLayer(cr, r, h / 2, "on_secondary_container", 0.08);
+    if (hov) stateLayer(cr, r, uimetric::kControl, "on_secondary_container", 0.08);
     icon(cr, ic, r.x + 16, r.y + (h - 18) / 2, 18, color("on_secondary_container"), fade);
     text(cr, label, r.x + 16 + 18 + 8, r.y + (h - textHeight("Ag", 14, true)) / 2, 14, true, color("on_secondary_container"), fade);
     return r;
@@ -65,7 +65,7 @@ double dashChips(cairo_t* cr, const std::vector<Chip>& chips, double x, double y
         if (cx > x && cx + cw > x + w) { cx = x; cy += h + gap; }
         if (draw) {
             src(cr, color(c.bg));
-            rrect(cr, cx, cy, std::min(cw, w), h, 10);
+            rrect(cr, cx, cy, std::min(cw, w), h, uimetric::kControl);
             cairo_fill(cr);
             icon(cr, c.icon, cx + 12, cy + (h - 16) / 2, 16, color(c.fg));
             text(cr, c.label, cx + 12 + 16 + 6, cy + (h - textHeight("Ag", 13, true)) / 2, 13, true, color(c.fg), 1, w - 12 - 16 - 6 - 14);
@@ -128,7 +128,7 @@ void drawCommits(cairo_t* cr, const Rect& view, const gitm::Info& info, const Re
         const gitm::Commit& c = info.commits[i];
         const Rect row{r.x + 8, y, r.w - 16, kCommitRowH};
         y += kCommitRowH;
-        if (hotIn(row, view, GitCommit, static_cast<int>(i))) stateLayer(cr, row, 16, "on_surface", 0.08);
+        if (hotIn(row, view, GitCommit, static_cast<int>(i))) stateLayer(cr, row, uimetric::kControl, "on_surface", 0.08);
         dashAvatar(cr, c.author, row.x + 10, row.y + 10, 36);
         const double hashW = textWidth(c.hash, 12, false) + 8, tx = row.x + 10 + 36 + 12, tw = row.w - (tx - row.x) - hashW - 12;
         text(cr, c.subject, tx, row.y + 9, 15, false, color("on_surface"), 1, tw);

@@ -2,7 +2,7 @@
 constexpr size_t kCollageMaxDepth = 8;
 constexpr double kCollageAspect = 1.6;
 constexpr double kCgGap = 12, kCgMinTile = 100, kCgMaxTile = 200;
-constexpr double kCgPreviewMax = 520, kCgInset = 6, kCgRadius = 6;
+constexpr double kCgPreviewMax = 520, kCgInset = 6, kCgRadius = uimetric::kSmall;
 constexpr double kCgBadge = 26;
 constexpr int kCgOptSub = 4, kCgOptBase = 100;
 

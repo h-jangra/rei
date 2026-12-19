@@ -28,7 +28,7 @@ void calPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     CalW& X = static_cast<CalW&>(d);
     static const char* kMonths[12] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
     static const char* kDays[7] = {"S", "M", "T", "W", "T", "F", "S"};
-    roundedRect(cr, 0, 0, W, H, 32);
+    roundedRect(cr, 0, 0, W, H, uimetric::kWindow);
     setSource(cr, app.color("surface_container"), 0.94);
     cairo_fill(cr);
 
@@ -69,7 +69,7 @@ void calPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     if (!onCurrent && pillX > pad + mw + 10) {
         const double pw = 62, ph = 30, px = pillX, py = hy - ph / 2;
         d.hits.push_back({kCalToday, Rect{px, py, pw, ph}});
-        roundedRect(cr, px, py, pw, ph, ph / 2);
+        roundedRect(cr, px, py, pw, ph, uimetric::kControl);
         setSource(cr, app.color(d.hover == kCalToday ? "primary" : "primary_container"));
         cairo_fill(cr);
         text("Today", 13, true, px, hy, app.color(d.hover == kCalToday ? "on_primary" : "on_primary_container"), 1.0, pw, 1);
@@ -193,7 +193,7 @@ void calWInit(CalW& X) {
     X.minW = 280; X.maxW = 560;
     X.minH = 300; X.maxH = 560;
     X.w = 360; X.h = 380;
-    X.radius = 32;
+    X.radius = uimetric::kWindow;
     X.blurCard = true;
     X.paint = calPaint;
     X.click = calClick;

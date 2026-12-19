@@ -7,7 +7,7 @@ PREFIX ?= /usr/local
 DESTDIR ?=
 # Installing to $(PREFIX) and writing build/meson-logs needs root unless staging with DESTDIR.
 SUDO := $(if $(DESTDIR),,$(shell [ "$$(id -u)" -eq 0 ] || echo sudo))
-APPS := player,files,text,images,calculator,disks,viewer,videos,software
+APPS := player,files,text,images,calculator,viewer,videos,software
 
 ifeq ($(APPS),all)
 APPS_OPT := -Dapps=$(ALL_APPS)
@@ -64,7 +64,7 @@ restart:
 	./scripts/restart.sh
 
 uninstall:
-	@for b in rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-disks rei-disks-write rei-videos rei-software rei-portal-filechooser; do \
+	@for b in rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-videos rei-software rei-portal-filechooser; do \
 		$(SUDO) rm -f "$(DESTDIR)$(PREFIX)/bin/$$b"; \
 	done
 	rm -f "$${XDG_DATA_HOME:-$$HOME/.local/share}/applications"/rei-*.desktop

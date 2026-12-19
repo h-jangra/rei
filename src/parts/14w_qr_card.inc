@@ -48,7 +48,7 @@ void drawQrCard(App& app) {
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
     PangoLayout* L = pango_cairo_create_layout(cr);
-    roundedRect(cr, 0, 0, kQrW, kQrH, 28);
+    roundedRect(cr, 0, 0, kQrW, kQrH, uimetric::kWindow);
     setSource(cr, app.color("surface_container"), 0.98);
     cairo_fill(cr);
     clkText(cr, L, "QR code", 18, true, kQrPad, G.closeBtn.y + G.closeBtn.h / 2.0, app.color("on_surface"), 1);
@@ -58,7 +58,7 @@ void drawQrCard(App& app) {
     setSource(cr, closeHot ? Color{e.r * 0.3 + high.r * 0.7, e.g * 0.3 + high.g * 0.7, e.b * 0.3 + high.b * 0.7} : high, 0.85);
     cairo_fill(cr);
     drawIcon(cr, "close-circle", G.closeBtn.x + (G.closeBtn.w - 20) / 2, G.closeBtn.y + (G.closeBtn.h - 20) / 2, 20, closeHot ? e : app.color("on_surface_variant"));
-    roundedRect(cr, G.code.x, G.code.y, G.code.w, G.code.h, 20);
+    roundedRect(cr, G.code.x, G.code.y, G.code.w, G.code.h, uimetric::kWindow);
     cairo_set_source_rgb(cr, 1, 1, 1);
     cairo_fill(cr);
     if (S.image && S.modules > 0) {
@@ -81,10 +81,10 @@ void drawQrCard(App& app) {
     }
     clkText(cr, L, shown, 13, false, G.line.x, G.line.y + G.line.h / 2.0, app.color("on_surface_variant"), 1);
     const auto pill = [&](const Rect& r, const char* icon, const char* label, bool hot, bool filled) {
-        roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         setSource(cr, app.color(filled ? "primary" : "secondary_container"));
         cairo_fill(cr);
-        if (hot) { roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2); setSource(cr, app.color(filled ? "on_primary" : "on_secondary_container"), 0.1); cairo_fill(cr); }
+        if (hot) { roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); setSource(cr, app.color(filled ? "on_primary" : "on_secondary_container"), 0.1); cairo_fill(cr); }
         const Color ink = app.color(filled ? "on_primary" : "on_secondary_container");
         const int tw = clkTextWidth(L, label, 14, true);
         const double total = 20 + 8 + tw, x0 = r.x + (r.w - total) / 2;

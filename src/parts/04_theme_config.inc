@@ -435,21 +435,6 @@ Config sanitized(Config c) {
     c.wallpaperAuto = c.wallpaperAuto ? 1 : 0;
     c.wallpaperAutoFavs = c.wallpaperAutoFavs ? 1 : 0;
     c.wallpaperAutoMin = std::clamp(c.wallpaperAutoMin, 1, 1440);
-    c.dock = c.dock ? 1 : 0;
-    c.dockIconSize = std::clamp(c.dockIconSize, 28, 72);
-    c.dockMagnify = c.dockMagnify ? 1 : 0;
-    c.dockMagnification = std::clamp(c.dockMagnification, 100, 220);
-    c.dockAutoHide = std::clamp(c.dockAutoHide, 0, 2);
-    c.dockPin = c.dockPin ? 1 : 0;
-    c.dockMedia = c.dockMedia ? 1 : 0;
-    c.dockLauncher = c.dockLauncher ? 1 : 0;
-    c.dockHug = c.dockHug ? 1 : 0;
-    c.dockBackground = c.dockBackground ? 1 : 0;
-    c.dockRounding = std::clamp(c.dockRounding, 8, 40);
-    c.dockSpacing = std::clamp(c.dockSpacing, 0, 24);
-    c.dockBorder = std::clamp(c.dockBorder, 0, 6);
-    if (!validBorderRole(c.dockBorderColor)) c.dockBorderColor = "primary";
-    if (c.dockPosition != "bottom" && c.dockPosition != "left" && c.dockPosition != "right" && c.dockPosition != "top") c.dockPosition = "bottom";
     if (!validOsdPosition(c.osdPosition)) c.osdPosition = "right";
     if (!validOsdPosition(c.volumeOsdPosition)) c.volumeOsdPosition = "default";
     c.osdTimeout = std::clamp(c.osdTimeout, 500, 6000);
@@ -587,23 +572,6 @@ bool loadConfig(App& app) {
         readStringKey(t, "iconStyle", next.iconStyle);
         readStringKey(t, "fontFamily", next.fontFamily);
         readStringKey(t, "uiBackground", next.uiBackground);
-        readIntKey(t, "dock", next.dock);
-        readStringKey(t, "dockPinned", next.dockPinned);
-        readIntKey(t, "dockIconSize", next.dockIconSize);
-        readIntKey(t, "dockMagnify", next.dockMagnify);
-        readIntKey(t, "dockMagnification", next.dockMagnification);
-        readIntKey(t, "dockAutoHide", next.dockAutoHide);
-        readIntKey(t, "dockPin", next.dockPin);
-        readIntKey(t, "dockMedia", next.dockMedia);
-        readIntKey(t, "dockLauncher", next.dockLauncher);
-        readIntKey(t, "dockHug", next.dockHug);
-        readIntKey(t, "dockBackground", next.dockBackground);
-        readIntKey(t, "dockRounding", next.dockRounding);
-        readIntKey(t, "dockSpacing", next.dockSpacing);
-        readIntKey(t, "dockBorder", next.dockBorder);
-        readStringKey(t, "dockBorderColor", next.dockBorderColor);
-        readStringKey(t, "dockPosition", next.dockPosition);
-        readStringKey(t, "dockScreen", next.dockScreen);
         readStringKey(t, "osdPosition", next.osdPosition);
         readStringKey(t, "volumeOsdPosition", next.volumeOsdPosition);
         readIntKey(t, "osdTimeout", next.osdTimeout);
@@ -712,7 +680,7 @@ bool loadConfig(App& app) {
     }
     next = sanitized(next);
     const bool changed = next.mediaMuteBadge != app.cfg.mediaMuteBadge || next.mediaAlways != app.cfg.mediaAlways || next.mediaHorizontalStyle != app.cfg.mediaHorizontalStyle ||
-                         deskVizChanged(next, app.cfg) || hotCornerChanged(next, app.cfg) || deskTextChanged(next, app.cfg) || next.iconScale != app.cfg.iconScale || next.overviewLive != app.cfg.overviewLive || next.overviewLauncher != app.cfg.overviewLauncher || next.switcherStyle != app.cfg.switcherStyle || next.overviewIcon != app.cfg.overviewIcon || next.overviewPosition != app.cfg.overviewPosition || next.privacyAlways != app.cfg.privacyAlways || next.privacyMic != app.cfg.privacyMic || next.privacyCam != app.cfg.privacyCam || next.privacyScreen != app.cfg.privacyScreen || next.fontWeightText != app.cfg.fontWeightText || next.fontWeightTitle != app.cfg.fontWeightTitle || next.launcherFiles != app.cfg.launcherFiles || next.islandView != app.cfg.islandView || next.dynamicIsland != app.cfg.dynamicIsland || next.islandClick != app.cfg.islandClick || next.groupStyle != app.cfg.groupStyle || next.lockAnimation != app.cfg.lockAnimation || next.lockAnimationPace != app.cfg.lockAnimationPace || next.groupSpacing != app.cfg.groupSpacing || next.groupColor != app.cfg.groupColor || next.groupFree != app.cfg.groupFree || next.barShadow != app.cfg.barShadow || next.dividerSpacing != app.cfg.dividerSpacing || next.workspaceNumbers != app.cfg.workspaceNumbers || next.specialWorkspaceIndicator != app.cfg.specialWorkspaceIndicator || next.specialWorkspacePlacement != app.cfg.specialWorkspacePlacement || next.barSpacing != app.cfg.barSpacing || next.sideBarSpacing != app.cfg.sideBarSpacing || next.animEnabled != app.cfg.animEnabled || next.animSpeed != app.cfg.animSpeed || next.animStyle != app.cfg.animStyle || next.collageBlur != app.cfg.collageBlur || next.osdPosition != app.cfg.osdPosition || next.volumeOsdPosition != app.cfg.volumeOsdPosition || next.osdTimeout != app.cfg.osdTimeout || next.barScreens != app.cfg.barScreens || next.widgetScreen != app.cfg.widgetScreen || next.customImagePath != app.cfg.customImagePath || next.clockStyle != app.cfg.clockStyle || next.theme != app.cfg.theme || next.quickActions != app.cfg.quickActions || cookieChanged(next, app.cfg) || next.themePrimary != app.cfg.themePrimary || next.themeSecondary != app.cfg.themeSecondary || next.themeTertiary != app.cfg.themeTertiary || next.clockDaily != app.cfg.clockDaily || next.clockPixel != app.cfg.clockPixel || next.cornerTL != app.cfg.cornerTL || next.cornerTR != app.cfg.cornerTR || next.cornerBL != app.cfg.cornerBL || next.cornerBR != app.cfg.cornerBR || next.widgetsLocked != app.cfg.widgetsLocked || next.widgetShadow != app.cfg.widgetShadow || next.widgetGap != app.cfg.widgetGap || next.widgetGrid != app.cfg.widgetGrid || next.calendarMonday != app.cfg.calendarMonday || next.resCpu != app.cfg.resCpu || next.resRam != app.cfg.resRam || next.resTemp != app.cfg.resTemp || next.resDisk != app.cfg.resDisk || next.resSwap != app.cfg.resSwap || next.resValue != app.cfg.resValue || next.resInterval != app.cfg.resInterval || next.resWarnMem != app.cfg.resWarnMem || next.resWarnSwap != app.cfg.resWarnSwap || next.resWarnCpu != app.cfg.resWarnCpu || next.resStyle != app.cfg.resStyle || next.dividerStyle != app.cfg.dividerStyle || next.trayPinDefault != app.cfg.trayPinDefault || next.trayTint != app.cfg.trayTint || next.trayExceptions != app.cfg.trayExceptions || next.notificationPosition != app.cfg.notificationPosition || next.clock24 != app.cfg.clock24 || next.clockDate != app.cfg.clockDate || next.workspaceApps != app.cfg.workspaceApps || next.hideEmptyWorkspaces != app.cfg.hideEmptyWorkspaces || next.barClock != app.cfg.barClock || next.widgetStyles != app.cfg.widgetStyles || next.batteryPercent != app.cfg.batteryPercent || next.templateKitty != app.cfg.templateKitty || next.templateGtk != app.cfg.templateGtk || next.templateKde != app.cfg.templateKde || next.templateFoot != app.cfg.templateFoot || next.fontFamily != app.cfg.fontFamily || next.islandRounding != app.cfg.islandRounding || next.sideWidgetStyles != app.cfg.sideWidgetStyles || next.volumeMax != app.cfg.volumeMax || next.volumeStep != app.cfg.volumeStep || next.batteryLow != app.cfg.batteryLow || next.batteryCritical != app.cfg.batteryCritical || next.batteryNotify != app.cfg.batteryNotify || next.weatherInterval != app.cfg.weatherInterval || next.borderColor != app.cfg.borderColor || next.borderActive != app.cfg.borderActive || next.borderInactive != app.cfg.borderInactive || next.borderActiveOpacity != app.cfg.borderActiveOpacity || next.borderInactiveOpacity != app.cfg.borderInactiveOpacity || next.barBackground != app.cfg.barBackground || next.systray != app.cfg.systray || next.peripheralNotify != app.cfg.peripheralNotify || next.peripheralLow != app.cfg.peripheralLow || next.peripheralCritical != app.cfg.peripheralCritical || next.workspaces != app.cfg.workspaces || next.weatherTheme != app.cfg.weatherTheme || next.iconStyle != app.cfg.iconStyle || next.uiBackground != app.cfg.uiBackground || next.dock != app.cfg.dock || next.dockPinned != app.cfg.dockPinned || next.dockIconSize != app.cfg.dockIconSize || next.dockMagnify != app.cfg.dockMagnify || next.dockMagnification != app.cfg.dockMagnification || next.dockAutoHide != app.cfg.dockAutoHide || next.dockPin != app.cfg.dockPin || next.dockMedia != app.cfg.dockMedia || next.dockLauncher != app.cfg.dockLauncher || next.dockHug != app.cfg.dockHug || next.dockBackground != app.cfg.dockBackground || next.dockRounding != app.cfg.dockRounding || next.dockSpacing != app.cfg.dockSpacing || next.dockBorder != app.cfg.dockBorder || next.dockBorderColor != app.cfg.dockBorderColor || next.dockPosition != app.cfg.dockPosition || next.dockScreen != app.cfg.dockScreen || next.keepAwake != app.cfg.keepAwake || next.avatarPicture != app.cfg.avatarPicture || next.accent != app.cfg.accent || next.avatarPath != app.cfg.avatarPath || next.displayName != app.cfg.displayName || next.frame != app.cfg.frame || next.notificationTimeout != app.cfg.notificationTimeout || next.notificationAppIcons != app.cfg.notificationAppIcons || next.conflictCheck != app.cfg.conflictCheck || next.doNotDisturb != app.cfg.doNotDisturb || next.hotCorners != app.cfg.hotCorners || next.updatesEnable != app.cfg.updatesEnable || next.updatesInterval != app.cfg.updatesInterval || next.updatesMinShow != app.cfg.updatesMinShow || next.barOpacity != app.cfg.barOpacity || next.notchWidth != app.cfg.notchWidth || next.fakeRounding != app.cfg.fakeRounding || next.unlockKeyring != app.cfg.unlockKeyring || next.barFollowsFrame != app.cfg.barFollowsFrame || next.barAutoHide != app.cfg.barAutoHide || next.barHidden != app.cfg.barHidden || next.frameColor != app.cfg.frameColor || next.lockOnStart != app.cfg.lockOnStart || next.fakeRoundingSize != app.cfg.fakeRoundingSize || next.centeredWallpaper != app.cfg.centeredWallpaper || next.centeredWallpaperSize != app.cfg.centeredWallpaperSize || next.centeredWallpaperShape != app.cfg.centeredWallpaperShape || next.centeredWallpaperColor != app.cfg.centeredWallpaperColor || next.collage != app.cfg.collage || next.collageGap != app.cfg.collageGap || next.collageMargin != app.cfg.collageMargin || next.collageRadius != app.cfg.collageRadius || next.collagePrimary != app.cfg.collagePrimary || next.collageTree != app.cfg.collageTree || next.networkAlways != app.cfg.networkAlways || next.networkSpeed != app.cfg.networkSpeed || next.screenshotCopy != app.cfg.screenshotCopy || next.screenshotWindows != app.cfg.screenshotWindows || next.recordAudio != app.cfg.recordAudio || next.recordDesktop != app.cfg.recordDesktop || next.recordFps != app.cfg.recordFps || next.recordEditorCompatible != app.cfg.recordEditorCompatible || next.screenshotDir != app.cfg.screenshotDir || next.recordDir != app.cfg.recordDir || next.barPosition != app.cfg.barPosition || next.barStyle != app.cfg.barStyle || next.workspaceStyle != app.cfg.workspaceStyle || next.colorScheme != app.cfg.colorScheme ||
+                         deskVizChanged(next, app.cfg) || hotCornerChanged(next, app.cfg) || deskTextChanged(next, app.cfg) || next.iconScale != app.cfg.iconScale || next.overviewLive != app.cfg.overviewLive || next.overviewLauncher != app.cfg.overviewLauncher || next.switcherStyle != app.cfg.switcherStyle || next.overviewIcon != app.cfg.overviewIcon || next.overviewPosition != app.cfg.overviewPosition || next.privacyAlways != app.cfg.privacyAlways || next.privacyMic != app.cfg.privacyMic || next.privacyCam != app.cfg.privacyCam || next.privacyScreen != app.cfg.privacyScreen || next.fontWeightText != app.cfg.fontWeightText || next.fontWeightTitle != app.cfg.fontWeightTitle || next.launcherFiles != app.cfg.launcherFiles || next.islandView != app.cfg.islandView || next.dynamicIsland != app.cfg.dynamicIsland || next.islandClick != app.cfg.islandClick || next.groupStyle != app.cfg.groupStyle || next.lockAnimation != app.cfg.lockAnimation || next.lockAnimationPace != app.cfg.lockAnimationPace || next.groupSpacing != app.cfg.groupSpacing || next.groupColor != app.cfg.groupColor || next.groupFree != app.cfg.groupFree || next.barShadow != app.cfg.barShadow || next.dividerSpacing != app.cfg.dividerSpacing || next.workspaceNumbers != app.cfg.workspaceNumbers || next.specialWorkspaceIndicator != app.cfg.specialWorkspaceIndicator || next.specialWorkspacePlacement != app.cfg.specialWorkspacePlacement || next.barSpacing != app.cfg.barSpacing || next.sideBarSpacing != app.cfg.sideBarSpacing || next.animEnabled != app.cfg.animEnabled || next.animSpeed != app.cfg.animSpeed || next.animStyle != app.cfg.animStyle || next.collageBlur != app.cfg.collageBlur || next.osdPosition != app.cfg.osdPosition || next.volumeOsdPosition != app.cfg.volumeOsdPosition || next.osdTimeout != app.cfg.osdTimeout || next.barScreens != app.cfg.barScreens || next.widgetScreen != app.cfg.widgetScreen || next.customImagePath != app.cfg.customImagePath || next.clockStyle != app.cfg.clockStyle || next.theme != app.cfg.theme || next.quickActions != app.cfg.quickActions || cookieChanged(next, app.cfg) || next.themePrimary != app.cfg.themePrimary || next.themeSecondary != app.cfg.themeSecondary || next.themeTertiary != app.cfg.themeTertiary || next.clockDaily != app.cfg.clockDaily || next.clockPixel != app.cfg.clockPixel || next.cornerTL != app.cfg.cornerTL || next.cornerTR != app.cfg.cornerTR || next.cornerBL != app.cfg.cornerBL || next.cornerBR != app.cfg.cornerBR || next.widgetsLocked != app.cfg.widgetsLocked || next.widgetShadow != app.cfg.widgetShadow || next.widgetGap != app.cfg.widgetGap || next.widgetGrid != app.cfg.widgetGrid || next.calendarMonday != app.cfg.calendarMonday || next.resCpu != app.cfg.resCpu || next.resRam != app.cfg.resRam || next.resTemp != app.cfg.resTemp || next.resDisk != app.cfg.resDisk || next.resSwap != app.cfg.resSwap || next.resValue != app.cfg.resValue || next.resInterval != app.cfg.resInterval || next.resWarnMem != app.cfg.resWarnMem || next.resWarnSwap != app.cfg.resWarnSwap || next.resWarnCpu != app.cfg.resWarnCpu || next.resStyle != app.cfg.resStyle || next.dividerStyle != app.cfg.dividerStyle || next.trayPinDefault != app.cfg.trayPinDefault || next.trayTint != app.cfg.trayTint || next.trayExceptions != app.cfg.trayExceptions || next.notificationPosition != app.cfg.notificationPosition || next.clock24 != app.cfg.clock24 || next.clockDate != app.cfg.clockDate || next.workspaceApps != app.cfg.workspaceApps || next.hideEmptyWorkspaces != app.cfg.hideEmptyWorkspaces || next.barClock != app.cfg.barClock || next.widgetStyles != app.cfg.widgetStyles || next.batteryPercent != app.cfg.batteryPercent || next.templateKitty != app.cfg.templateKitty || next.templateGtk != app.cfg.templateGtk || next.templateKde != app.cfg.templateKde || next.templateFoot != app.cfg.templateFoot || next.fontFamily != app.cfg.fontFamily || next.islandRounding != app.cfg.islandRounding || next.sideWidgetStyles != app.cfg.sideWidgetStyles || next.volumeMax != app.cfg.volumeMax || next.volumeStep != app.cfg.volumeStep || next.batteryLow != app.cfg.batteryLow || next.batteryCritical != app.cfg.batteryCritical || next.batteryNotify != app.cfg.batteryNotify || next.weatherInterval != app.cfg.weatherInterval || next.borderColor != app.cfg.borderColor || next.borderActive != app.cfg.borderActive || next.borderInactive != app.cfg.borderInactive || next.borderActiveOpacity != app.cfg.borderActiveOpacity || next.borderInactiveOpacity != app.cfg.borderInactiveOpacity || next.barBackground != app.cfg.barBackground || next.systray != app.cfg.systray || next.peripheralNotify != app.cfg.peripheralNotify || next.peripheralLow != app.cfg.peripheralLow || next.peripheralCritical != app.cfg.peripheralCritical || next.workspaces != app.cfg.workspaces || next.weatherTheme != app.cfg.weatherTheme || next.iconStyle != app.cfg.iconStyle || next.uiBackground != app.cfg.uiBackground || next.keepAwake != app.cfg.keepAwake || next.avatarPicture != app.cfg.avatarPicture || next.accent != app.cfg.accent || next.avatarPath != app.cfg.avatarPath || next.displayName != app.cfg.displayName || next.frame != app.cfg.frame || next.notificationTimeout != app.cfg.notificationTimeout || next.notificationAppIcons != app.cfg.notificationAppIcons || next.conflictCheck != app.cfg.conflictCheck || next.doNotDisturb != app.cfg.doNotDisturb || next.hotCorners != app.cfg.hotCorners || next.updatesEnable != app.cfg.updatesEnable || next.updatesInterval != app.cfg.updatesInterval || next.updatesMinShow != app.cfg.updatesMinShow || next.barOpacity != app.cfg.barOpacity || next.notchWidth != app.cfg.notchWidth || next.fakeRounding != app.cfg.fakeRounding || next.unlockKeyring != app.cfg.unlockKeyring || next.barFollowsFrame != app.cfg.barFollowsFrame || next.barAutoHide != app.cfg.barAutoHide || next.barHidden != app.cfg.barHidden || next.frameColor != app.cfg.frameColor || next.lockOnStart != app.cfg.lockOnStart || next.fakeRoundingSize != app.cfg.fakeRoundingSize || next.centeredWallpaper != app.cfg.centeredWallpaper || next.centeredWallpaperSize != app.cfg.centeredWallpaperSize || next.centeredWallpaperShape != app.cfg.centeredWallpaperShape || next.centeredWallpaperColor != app.cfg.centeredWallpaperColor || next.collage != app.cfg.collage || next.collageGap != app.cfg.collageGap || next.collageMargin != app.cfg.collageMargin || next.collageRadius != app.cfg.collageRadius || next.collagePrimary != app.cfg.collagePrimary || next.collageTree != app.cfg.collageTree || next.networkAlways != app.cfg.networkAlways || next.networkSpeed != app.cfg.networkSpeed || next.screenshotCopy != app.cfg.screenshotCopy || next.screenshotWindows != app.cfg.screenshotWindows || next.recordAudio != app.cfg.recordAudio || next.recordDesktop != app.cfg.recordDesktop || next.recordFps != app.cfg.recordFps || next.recordEditorCompatible != app.cfg.recordEditorCompatible || next.screenshotDir != app.cfg.screenshotDir || next.recordDir != app.cfg.recordDir || next.barPosition != app.cfg.barPosition || next.barStyle != app.cfg.barStyle || next.workspaceStyle != app.cfg.workspaceStyle || next.colorScheme != app.cfg.colorScheme ||
                          next.colorMode != app.cfg.colorMode || next.wallpaperDir != app.cfg.wallpaperDir || next.videoDir != app.cfg.videoDir || next.lockVideo != app.cfg.lockVideo || next.videoPauseFullscreen != app.cfg.videoPauseFullscreen || next.videoPauseBattery != app.cfg.videoPauseBattery || next.dividerLooks != app.cfg.dividerLooks || next.groupLooks != app.cfg.groupLooks || next.selectorFolders != app.cfg.selectorFolders || next.wallpaperTransition != app.cfg.wallpaperTransition ||
                          next.wallpaperTransitionMs != app.cfg.wallpaperTransitionMs || next.renderOptimizations != app.cfg.renderOptimizations || next.perMonitorWallpapers != app.cfg.perMonitorWallpapers || next.wallpaperPrimaryMonitor != app.cfg.wallpaperPrimaryMonitor || next.wallpaperAuto != app.cfg.wallpaperAuto || next.wallpaperAutoFavs != app.cfg.wallpaperAutoFavs || next.wallpaperAutoMin != app.cfg.wallpaperAutoMin || next.selectorShape != app.cfg.selectorShape || next.notificationShape != app.cfg.notificationShape || next.preferredPlayer != app.cfg.preferredPlayer || next.terminal != app.cfg.terminal || next.worldClocks != app.cfg.worldClocks || next.searchEngine != app.cfg.searchEngine || next.weatherCity != app.cfg.weatherCity || next.weatherUnit != app.cfg.weatherUnit || !std::equal(next.prefixes, next.prefixes + kPrefixCount, app.cfg.prefixes) ||
                          next.sideLeft != app.cfg.sideLeft || next.sideCenter != app.cfg.sideCenter || next.sideRight != app.cfg.sideRight || next.layoutLeft != app.cfg.layoutLeft || next.layoutCenter != app.cfg.layoutCenter || next.layoutRight != app.cfg.layoutRight;
@@ -980,23 +948,6 @@ void saveConfig(const App& app) {
           << "  \"peripheralLow\": " << app.cfg.peripheralLow << ",\n"
           << "  \"peripheralCritical\": " << app.cfg.peripheralCritical << ",\n"
           << "  \"uiBackground\": \"" << jsonEscape(app.cfg.uiBackground) << "\",\n"
-          << "  \"dock\": " << app.cfg.dock << ",\n"
-          << "  \"dockPinned\": \"" << jsonEscape(app.cfg.dockPinned) << "\",\n"
-          << "  \"dockIconSize\": " << app.cfg.dockIconSize << ",\n"
-          << "  \"dockMagnify\": " << app.cfg.dockMagnify << ",\n"
-          << "  \"dockMagnification\": " << app.cfg.dockMagnification << ",\n"
-          << "  \"dockAutoHide\": " << app.cfg.dockAutoHide << ",\n"
-          << "  \"dockPin\": " << app.cfg.dockPin << ",\n"
-          << "  \"dockMedia\": " << app.cfg.dockMedia << ",\n"
-          << "  \"dockLauncher\": " << app.cfg.dockLauncher << ",\n"
-          << "  \"dockHug\": " << app.cfg.dockHug << ",\n"
-          << "  \"dockBackground\": " << app.cfg.dockBackground << ",\n"
-          << "  \"dockRounding\": " << app.cfg.dockRounding << ",\n"
-          << "  \"dockSpacing\": " << app.cfg.dockSpacing << ",\n"
-          << "  \"dockBorder\": " << app.cfg.dockBorder << ",\n"
-          << "  \"dockBorderColor\": \"" << jsonEscape(app.cfg.dockBorderColor) << "\",\n"
-          << "  \"dockPosition\": \"" << jsonEscape(app.cfg.dockPosition) << "\",\n"
-          << "  \"dockScreen\": \"" << jsonEscape(app.cfg.dockScreen) << "\",\n"
           << "  \"osdPosition\": \"" << jsonEscape(app.cfg.osdPosition) << "\",\n"
           << "  \"volumeOsdPosition\": \"" << jsonEscape(app.cfg.volumeOsdPosition) << "\",\n"
           << "  \"osdTimeout\": " << app.cfg.osdTimeout << ",\n"
@@ -1009,46 +960,6 @@ void saveConfig(const App& app) {
     if (const int fd = open(tmp.c_str(), O_RDONLY); fd >= 0) { fsync(fd); close(fd); }
     if (std::rename(tmp.c_str(), configPath().c_str()) != 0) { unlink(tmp.c_str()); return; }
     if (const int fd = open(configDir().c_str(), O_RDONLY | O_DIRECTORY); fd >= 0) { fsync(fd); close(fd); }
-}
-
-bool isDockKey(const std::string& key) {
-    return key == "dock" || key == "dockPinned" || key == "dockIconSize" || key == "dockMagnify" || key == "dockMagnification" || key == "dockAutoHide" || key == "dockPin" || key == "dockMedia" || key == "dockLauncher" || key == "dockHug" || key == "dockBackground" || key == "dockRounding" || key == "dockSpacing" || key == "dockBorder" || key == "dockBorderColor" || key == "dockPosition" || key == "dockScreen";
-}
-std::string setDockKey(Config& next, const std::string& key, const std::string& value) {
-    if (key == "dockPinned") {
-        const std::string v = value == "-" ? "" : value;
-        if (v.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._+-,") != std::string::npos) return "Pinned apps are desktop ids or window classes, separated by commas";
-        next.dockPinned = v;
-        return "";
-    }
-    if (key == "dockScreen") {
-        const std::string v = value == "-" ? "" : value;
-        if (v.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.:+,") != std::string::npos || v.find(',') != std::string::npos) return "value must be a monitor name";
-        next.dockScreen = v;
-        return "";
-    }
-    if (key == "dockPosition") {
-        if (value != "bottom" && value != "left" && value != "right" && value != "top") return "value must be bottom, left, right or top";
-        next.dockPosition = value;
-        return "";
-    }
-    if (key == "dockBorderColor") {
-        if (!validBorderRole(value)) return "unknown palette role";
-        next.dockBorderColor = value;
-        return "";
-    }
-    struct DockIntKey { const char* name; int* field; int lo, hi; };
-    const DockIntKey table[] = {{"dock", &next.dock, 0, 1}, {"dockIconSize", &next.dockIconSize, 28, 72}, {"dockMagnify", &next.dockMagnify, 0, 1},
-                                {"dockMagnification", &next.dockMagnification, 100, 220}, {"dockAutoHide", &next.dockAutoHide, 0, 2}, {"dockPin", &next.dockPin, 0, 1}, {"dockMedia", &next.dockMedia, 0, 1}, {"dockLauncher", &next.dockLauncher, 0, 1}, {"dockHug", &next.dockHug, 0, 1}, {"dockBackground", &next.dockBackground, 0, 1}, {"dockRounding", &next.dockRounding, 8, 40}, {"dockSpacing", &next.dockSpacing, 0, 24}, {"dockBorder", &next.dockBorder, 0, 6}};
-    for (const DockIntKey& k : table) {
-        if (key != k.name) continue;
-        if (value.empty() || value.find_first_not_of("-0123456789") != std::string::npos) return "Value must be an integer";
-        const int v = std::atoi(value.c_str());
-        if (v < k.lo || v > k.hi) return "Value must be from " + std::to_string(k.lo) + " to " + std::to_string(k.hi);
-        *k.field = v;
-        return "";
-    }
-    return "unknown key";
 }
 
 std::string setConfig(App& app, const std::string& key, const std::string& value);
@@ -1159,8 +1070,6 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
         const int v = std::atoi(value.c_str());
         if (key == "wallpaperAuto" || key == "wallpaperAutoFavs") { if (v > 1) return "Value must be 0 or 1"; (key == "wallpaperAuto" ? next.wallpaperAuto : next.wallpaperAutoFavs) = v; }
         else { if (v < 1 || v > 1440) return "Value must be from 1 to 1440"; next.wallpaperAutoMin = v; }
-    } else if (isDockKey(key)) {
-        if (const std::string err = setDockKey(next, key, value); !err.empty()) return err;
     } else if (key == "barPosition") {
         if (value != "top" && value != "bottom" && value != "left" && value != "right") return "value must be top, bottom, left or right";
         next.barPosition = value;

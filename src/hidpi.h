@@ -282,7 +282,7 @@ struct PopupBuffer {
 };
 
 // The device scale a cairo_t draws at, for caches that pre-render at buffer pixels. Only the surface's device scale counts, not
-// scaling in the matrix: an animation that scales (the dock, a popup reveal) would otherwise make a new cached copy every frame.
+// scaling in the matrix: an animation that scales (a popup reveal) would otherwise make a new cached copy every frame.
 inline double scaleOf(cairo_t* cr) {
     double sx = 1, sy = 1;
     cairo_surface_get_device_scale(cairo_get_group_target(cr), &sx, &sy);

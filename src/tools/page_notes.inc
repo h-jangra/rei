@@ -7,7 +7,7 @@
 
 namespace notes_ui {
 #include "notes_portal.inc"
-constexpr double kGap = 12, kSearchH = 56, kTopH = 56, kCardR = 28, kFab = 64, kBtn = 36, kSaveDelayMs = 600, kChipMs = 8000;
+constexpr double kGap = 12, kSearchH = 56, kTopH = 56, kCardR = uimetric::kWindow, kFab = 64, kBtn = 36, kSaveDelayMs = 600, kChipMs = 8000;
 
 struct Grid { int cols = 2; double cw = 0, ch = 0, top = 0, viewH = 0; };
 
@@ -296,7 +296,7 @@ struct NotesPage final : ToolPage {
     }
 
     void drawSearch(cairo_t* cr) {
-        rrect(cr, 0, 0, W, kSearchH, kSearchH / 2);
+        rrect(cr, 0, 0, W, kSearchH, uimetric::kControl);
         src(cr, g.color("surface_container_high"));
         cairo_fill(cr);
         ::icon(cr, "magnifer", 20, (kSearchH - 24) / 2, 24, g.color("on_surface_variant"));
@@ -376,16 +376,16 @@ struct NotesPage final : ToolPage {
     void drawFab(cairo_t* cr) {
         const Rect open = openRect();
         const Color fill = g.color("secondary_container"), ink = g.color("on_secondary_container");
-        rrect(cr, open.x, open.y, open.w, open.h, 16);
+        rrect(cr, open.x, open.y, open.w, open.h, uimetric::kControl);
         src(cr, hoverOpen ? mix(ink, fill, 0.1) : fill);
         cairo_fill(cr);
         ::icon(cr, "folder-open", open.x + 14, open.y + 12, 24, ink);
         box(cr, "Open Markdown", open.x + 46, open.y + 14, open.w - 56, 0, 15, true, ink, 1, false);
         const Rect f = fabRect();
-        rrect(cr, f.x, f.y + 3, f.w, f.h, 20);
+        rrect(cr, f.x, f.y + 3, f.w, f.h, uimetric::kWindow);
         src(cr, Color{0, 0, 0}, 0.18);
         cairo_fill(cr);
-        rrect(cr, f.x, f.y, f.w, f.h, 20);
+        rrect(cr, f.x, f.y, f.w, f.h, uimetric::kWindow);
         src(cr, hoverFab ? mix(g.color("on_primary_container"), g.color("primary_container"), 0.1) : g.color("primary_container"));
         cairo_fill(cr);
         plusMark(cr, f.x + f.w / 2, f.y + f.h / 2, 12, g.color("on_primary_container"));
@@ -485,14 +485,14 @@ struct NotesPage final : ToolPage {
         if (!chipVisible()) return;
         const Rect c = chipRect();
         const bool err = !status.empty();
-        rrect(cr, c.x, c.y, c.w, c.h, c.h / 2);
+        rrect(cr, c.x, c.y, c.w, c.h, uimetric::kControl);
         src(cr, g.color(err ? "error_container" : "inverse_surface"));
         cairo_fill(cr);
         const Color fg = g.color(err ? "on_error_container" : "inverse_on_surface");
         box(cr, err ? status : "Note deleted", c.x + 24, c.y + (c.h - 20) / 2, c.w - 40, 0, 15, false, fg, 1, false);
         if (err) return;
         const Rect u = undoRect();
-        if (hoverUndo) { rrect(cr, u.x, u.y, u.w, u.h, u.h / 2); src(cr, g.color("inverse_primary"), 0.2); cairo_fill(cr); }
+        if (hoverUndo) { rrect(cr, u.x, u.y, u.w, u.h, uimetric::kControl); src(cr, g.color("inverse_primary"), 0.2); cairo_fill(cr); }
         box(cr, "Undo", u.x + 18, u.y + (u.h - 20) / 2, u.w, 0, 15, true, g.color("inverse_primary"), 1, false);
     }
     void draw(cairo_t* cr, Rect r) override {

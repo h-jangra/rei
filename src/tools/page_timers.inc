@@ -232,7 +232,7 @@ struct TimersPage final : ToolPage {
     void button(cairo_t* cr, const Rect& r, const std::string& lab, const char* ic, bool filled, Act act, int a = 0, int b = 0, bool enabled = true) {
         const bool hot = enabled && addHit(r, act, a, b);
         const Color base = g.color(filled ? "primary" : "secondary_container"), fg = g.color(filled ? "on_primary" : "on_secondary_container");
-        rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         src(cr, hot ? mix(fg, base, 0.12) : base, enabled ? 1 : 0.4);
         cairo_fill(cr);
         double tw = 0, th = 0;
@@ -244,14 +244,14 @@ struct TimersPage final : ToolPage {
     }
     void chip(cairo_t* cr, const Rect& r, const std::string& lab, bool on, Act act, int a = 0) {
         const bool hot = addHit(r, act, a);
-        rrect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, r.h / 2 - 0.5);
+        rrect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, uimetric::kControl - 0.5);
         if (on) { src(cr, g.color("secondary_container")); cairo_fill(cr); }
         else { src(cr, g.color("outline_variant")); cairo_set_line_width(cr, 1); cairo_stroke(cr); }
-        if (hot) { rrect(cr, r.x, r.y, r.w, r.h, r.h / 2); src(cr, g.color("on_surface"), 0.08); cairo_fill(cr); }
+        if (hot) { rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); src(cr, g.color("on_surface"), 0.08); cairo_fill(cr); }
         centered(cr, lab, r, 14, false, g.color(on ? "on_secondary_container" : "on_surface_variant"));
     }
     void stepper(cairo_t* cr, const Rect& r, int value, const char* unit, int which, int width2 = 2) {
-        rrect(cr, r.x, r.y, r.w, r.h, 20);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         src(cr, g.color("surface_container"));
         cairo_fill(cr);
         char b[8];
@@ -261,14 +261,14 @@ struct TimersPage final : ToolPage {
         for (int dir = 0; dir < 2; dir++) {
             const Rect br = {r.x + r.w / 2 - 18, dir == 0 ? r.y + 6 : r.y + 86, 36, 28};
             const bool hot = addHit(br, kStep, which, dir == 0 ? 1 : -1);
-            if (hot) { rrect(cr, br.x, br.y, br.w, br.h, 14); src(cr, g.color("on_surface"), 0.1); cairo_fill(cr); }
+            if (hot) { rrect(cr, br.x, br.y, br.w, br.h, uimetric::kControl); src(cr, g.color("on_surface"), 0.1); cairo_fill(cr); }
             ::icon(cr, dir == 0 ? "alt-arrow-up" : "alt-arrow-down", br.x + 8, br.y + 4, 20, g.color("on_surface_variant"));
         }
     }
     // A text box that grows to the height it is given: the text wraps, and the caret follows the end of it.
     void textBox(cairo_t* cr, const Rect& r, const char* placeholder) {
         addHit(r, kField);
-        rrect(cr, r.x, r.y, r.w, r.h, 20);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         src(cr, g.color("surface_container_highest"));
         cairo_fill_preserve(cr);
         if (fieldFocus) { src(cr, g.color("primary")); cairo_set_line_width(cr, 2); cairo_stroke(cr); } else cairo_new_path(cr);
@@ -300,7 +300,7 @@ struct TimersPage final : ToolPage {
 
     void field(cairo_t* cr, const Rect& r, const char* placeholder) {
         const bool hot = addHit(r, kField);
-        rrect(cr, r.x, r.y, r.w, r.h, 14);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         src(cr, g.color("surface_container_highest"));
         cairo_fill_preserve(cr);
         if (fieldFocus) { src(cr, g.color("primary")); cairo_set_line_width(cr, 2); cairo_stroke(cr); } else cairo_new_path(cr);
@@ -327,7 +327,7 @@ struct TimersPage final : ToolPage {
         else drawReminders(cr, r);
         if (dlg) {  // a dialog: a scrim over the page, and only the dialog takes clicks
             hits.clear();
-            rrect(cr, r.x, r.y, r.w, r.h, 28);
+            rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
             src(cr, Color{0, 0, 0}, 0.32);
             cairo_fill(cr);
             if (dlg == 1) drawDateDialog(cr, r); else drawTimeDialog(cr, r);
@@ -336,14 +336,14 @@ struct TimersPage final : ToolPage {
 
     void textBtn(cairo_t* cr, const Rect& r, const std::string& lab, Act act) {
         const bool hot = addHit(r, act);
-        if (hot) { rrect(cr, r.x, r.y, r.w, r.h, r.h / 2); src(cr, g.color("primary"), 0.08); cairo_fill(cr); }
+        if (hot) { rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); src(cr, g.color("primary"), 0.08); cairo_fill(cr); }
         centered(cr, lab, r, 14, true, g.color("primary"));
     }
 
     void drawDateDialog(cairo_t* cr, Rect pr) {
         const double W = 360, H = 568, x0 = pr.x + (pr.w - W) / 2, y0 = pr.y + (pr.h - H) / 2;
         dlgRect = {x0, y0, W, H};
-        rrect(cr, x0, y0, W, H, 28);
+        rrect(cr, x0, y0, W, H, uimetric::kWindow);
         src(cr, g.color("surface_container_high"));
         cairo_fill(cr);
         const Color var = g.color("on_surface_variant"), onS = g.color("on_surface"), prim = g.color("primary");
@@ -385,7 +385,7 @@ struct TimersPage final : ToolPage {
     void drawTimeDialog(cairo_t* cr, Rect pr) {
         const double W = 328, H = 516, x0 = pr.x + (pr.w - W) / 2, y0 = pr.y + (pr.h - H) / 2;
         dlgRect = {x0, y0, W, H};
-        rrect(cr, x0, y0, W, H, 28);
+        rrect(cr, x0, y0, W, H, uimetric::kWindow);
         src(cr, g.color("surface_container_high"));
         cairo_fill(cr);
         const Color var = g.color("on_surface_variant"), onS = g.color("on_surface");
@@ -495,14 +495,14 @@ struct TimersPage final : ToolPage {
     }
 
     void listCard(cairo_t* cr, Rect box, bool done) {
-        rrect(cr, box.x, box.y, box.w, box.h, 24);
+        rrect(cr, box.x, box.y, box.w, box.h, uimetric::kWindow);
         src(cr, g.color(done ? "primary_container" : "surface_container"));
         cairo_fill(cr);
     }
 
     void drawTimers(cairo_t* cr, Rect b) {
         const double lw = 400;
-        rrect(cr, b.x, b.y, lw, b.h, 28);
+        rrect(cr, b.x, b.y, lw, b.h, uimetric::kWindow);
         src(cr, g.color("surface_container_low"));
         cairo_fill(cr);
         text(cr, "New timer", b.x + 24, b.y + 20, 20, true, g.color("on_surface"));
@@ -530,9 +530,9 @@ struct TimersPage final : ToolPage {
     void drawList(cairo_t* cr, Rect box, int kind) {
         listRect = box;
         cairo_save(cr);
-        rrect(cr, box.x, box.y, box.w, box.h, 28);
+        rrect(cr, box.x, box.y, box.w, box.h, uimetric::kWindow);
         cairo_clip(cr);
-        rrect(cr, box.x, box.y, box.w, box.h, 28);
+        rrect(cr, box.x, box.y, box.w, box.h, uimetric::kWindow);
         src(cr, g.color("surface_container_low"));
         cairo_fill(cr);
         const double top = box.y + 64;
@@ -608,7 +608,7 @@ struct TimersPage final : ToolPage {
     }
 
     void drawStopwatch(cairo_t* cr, Rect b) {
-        rrect(cr, b.x, b.y, b.w, b.h, 28);
+        rrect(cr, b.x, b.y, b.w, b.h, uimetric::kWindow);
         src(cr, g.color("surface_container_low"));
         cairo_fill(cr);
         const double el = st.swAccum + (st.swRunning ? (tpNow() - st.swStart) / 1000.0 : 0);
@@ -625,7 +625,7 @@ struct TimersPage final : ToolPage {
         double prev = 0;
         for (size_t i = 0; i < st.laps.size(); i++) {
             const Rect c = {b.x + b.w / 2 - 260, ly, 520, 44};
-            rrect(cr, c.x, c.y, c.w, c.h, 22);
+            rrect(cr, c.x, c.y, c.w, c.h, uimetric::kControl);
             src(cr, g.color("surface_container"));
             cairo_fill(cr);
             text(cr, "Lap " + std::to_string(i + 1), c.x + 22, c.y + 12, 16, false, g.color("on_surface_variant"));
@@ -642,7 +642,7 @@ struct TimersPage final : ToolPage {
 
     void drawReminders(cairo_t* cr, Rect b) {
         const double lw = 400;
-        rrect(cr, b.x, b.y, lw, b.h, 28);
+        rrect(cr, b.x, b.y, lw, b.h, uimetric::kWindow);
         src(cr, g.color("surface_container_low"));
         cairo_fill(cr);
         text(cr, "New reminder", b.x + 24, b.y + 20, 20, true, g.color("on_surface"));
@@ -650,10 +650,10 @@ struct TimersPage final : ToolPage {
         {  // the time: a big selector that opens the time picker
             const Rect r = {b.x + 24, sy, bw, 112};
             const bool hot = addHit(r, kOpenTime);
-            rrect(cr, r.x, r.y, r.w, r.h, 16);
+            rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
             src(cr, g.color("primary_container"));
             cairo_fill(cr);
-            if (hot) { rrect(cr, r.x, r.y, r.w, r.h, 16); src(cr, g.color("on_primary_container"), 0.08); cairo_fill(cr); }
+            if (hot) { rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow); src(cr, g.color("on_primary_container"), 0.08); cairo_fill(cr); }
             char tm[8];
             if (h24) std::snprintf(tm, sizeof tm, "%02d:%02d", remH, remM); else std::snprintf(tm, sizeof tm, "%02d:%02d", remH % 12 == 0 ? 12 : remH % 12, remM);
             if (h24) centered(cr, tm, {r.x, r.y + 20, r.w, 50}, 40, true, g.color("on_primary_container"));
@@ -669,10 +669,10 @@ struct TimersPage final : ToolPage {
         {  // the day: opens the date picker (nothing chosen: it follows the repeat below)
             const Rect r = {b.x + 24 + bw + 12, sy, bw, 112};
             const bool hot = addHit(r, kOpenDate);
-            rrect(cr, r.x, r.y, r.w, r.h, 16);
+            rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
             src(cr, g.color("surface_container_highest"));
             cairo_fill(cr);
-            if (hot) { rrect(cr, r.x, r.y, r.w, r.h, 16); src(cr, g.color("on_surface"), 0.08); cairo_fill(cr); }
+            if (hot) { rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow); src(cr, g.color("on_surface"), 0.08); cairo_fill(cr); }
             ::icon(cr, "calendar", r.x + 16, r.y + 16, 22, g.color("on_surface_variant"));
             centered(cr, remDate ? tpDateText(remDate) : "Any day", {r.x, r.y + 46, r.w, 30}, 20, true, g.color("on_surface"));
             centered(cr, remDate ? "Only that day" : "Choose a date", {r.x, r.y + 78, r.w, 22}, 13, false, g.color("on_surface_variant"));

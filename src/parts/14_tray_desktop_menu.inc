@@ -1,6 +1,6 @@
 
 
-constexpr double kTmRoom = 20, kTmPad = 8, kTmRow = 40, kTmSep = 13, kTmRadius = 24, kTmIndent = 18;
+constexpr double kTmRoom = 20, kTmPad = 8, kTmRow = 40, kTmSep = 13, kTmRadius = uimetric::kWindow, kTmIndent = 18;
 
 std::string tmCleanLabel(const std::string& in) {
     std::string out;
@@ -217,7 +217,7 @@ void drawTrayMenu(App& app) {
         }
         const bool hot = T.hover == static_cast<int>(k) && n.enabled;
         if (hot) {
-            roundedRect(cr, r.x, r.y + 2, r.w, r.h - 4, 14);
+            roundedRect(cr, r.x, r.y + 2, r.w, r.h - 4, uimetric::kControl);
             setSource(cr, app.color("secondary_container"), 0.85);
             cairo_fill(cr);
         }
@@ -442,7 +442,7 @@ void dmSubGroupEnd(cairo_t* cr, double rev, const DesktopMenu& D) {
     cairo_pattern_set_matrix(cairo_get_source(cr), &m);
     cairo_paint_with_alpha(cr, std::min(1.0, rev * 6));
 }
-constexpr double kDmItemRadius = 28, kDmItemGap = 8, kDmCarPad = 8, kDmCarRadius = 36, kDmSmallMin = 40, kDmSmallMax = 56;
+constexpr double kDmItemRadius = uimetric::kControl, kDmItemGap = 8, kDmCarPad = 8, kDmCarRadius = uimetric::kWindow, kDmSmallMin = 40, kDmSmallMax = 56;
 constexpr int kDmCount = 6;
 
 cairo_surface_t* dmThumb(DesktopMenu& D, const std::string& path) {
@@ -612,7 +612,7 @@ void drawDesktopMenu(App& app) {
     auto toggleRow = [&](double rx, double ry, double rw, int id, const char* icon, const char* name, bool on) {
         D.subHits.push_back({id, Rect{rx, ry, rw, kDmTogH}});
         if (D.hoverSub == id) {
-            roundedRect(cr, rx, ry, rw, kDmTogH, 18);
+            roundedRect(cr, rx, ry, rw, kDmTogH, uimetric::kControl);
             setSource(cr, onSurf, 0.08);
             cairo_fill(cr);
         }
@@ -664,7 +664,7 @@ void drawDesktopMenu(App& app) {
     if (subGrown) popGroupBegin(cr);
     if (D.subOpen && D.subKind == 1) {
         const Rect S = D.sub;
-        roundedRect(cr, S.x, S.y, S.w, S.h, 26);
+        roundedRect(cr, S.x, S.y, S.w, S.h, uimetric::kWindow);
         setSource(cr, app.color("surface"), alpha);
         cairo_fill(cr);
         const bool states[12] = {app.cfg.widgetsLocked != 0, app.cfg.widgetShadow != 0, app.todo.open(), app.weather.open(), app.mediaW.open(), app.resW.open(), app.calW.open(), app.deskClock.open(), app.userW.open(), app.imageW.open(), app.dv.surface != nullptr, deskTextWidget()->open()};
@@ -700,7 +700,7 @@ void drawDesktopMenu(App& app) {
             dmPlaceSubmenu(D, std::min(kDmWSubH, 14 + 3 * (lh + 8) + kDmModeH + 6 + 6 + 2 * 36 + 6 + rows * 36 + 6 + 2 * (kDmTogH + 2) + 12));
         }
         const Rect S = D.sub;
-        roundedRect(cr, S.x, S.y, S.w, S.h, 26);
+        roundedRect(cr, S.x, S.y, S.w, S.h, uimetric::kWindow);
         setSource(cr, app.color("surface"), alpha);
         cairo_fill(cr);
         double y = S.y + 14;
@@ -727,10 +727,10 @@ void drawDesktopMenu(App& app) {
                 const Rect r{x, y, cw, 30};
                 D.subHits.push_back({id, r});
                 const bool sel = id == selectedId, hot = D.hoverSub == id;
-                roundedRect(cr, r.x, r.y, r.w, r.h, 15);
+                roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                 setSource(cr, sel ? primary : app.color("surface_container_highest"), sel ? 1.0 : hot ? 1.0 : 0.8);
                 cairo_fill(cr);
-                if (hot && !sel) { roundedRect(cr, r.x, r.y, r.w, r.h, 15); setSource(cr, onSurf, 0.08); cairo_fill(cr); }
+                if (hot && !sel) { roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); setSource(cr, onSurf, 0.08); cairo_fill(cr); }
                 setSource(cr, sel ? onPrimary : onSurf);
                 cairo_move_to(cr, r.x + 12, r.y + (r.h - th) / 2.0);
                 pango_cairo_show_layout(cr, layout);
@@ -746,7 +746,7 @@ void drawDesktopMenu(App& app) {
                 const Rect r{x0 + k * (cw + 8), y, cw, kDmModeH};
                 D.subHits.push_back({100 + k, r});
                 const Color bg = dark ? Color{0.105, 0.105, 0.115} : Color{0.975, 0.97, 0.985}, fg = dark ? Color{0.9, 0.9, 0.93} : Color{0.12, 0.12, 0.15};
-                roundedRect(cr, r.x, r.y, r.w, r.h, 14);
+                roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                 setSource(cr, bg);
                 cairo_fill(cr);
                 roundedRect(cr, r.x + 10, r.y + 10, 34, 6, 3);
@@ -769,7 +769,7 @@ void drawDesktopMenu(App& app) {
                 cairo_move_to(cr, r.x + 10, r.y + r.h - th - 7);
                 pango_cairo_show_layout(cr, layout);
                 if (sel || hot) {
-                    roundedRect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 13);
+                    roundedRect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, uimetric::kControl - 1);
                     setSource(cr, sel ? primary : onSurf, sel ? 1.0 : 0.35);
                     cairo_set_line_width(cr, 2);
                     cairo_stroke(cr);
@@ -793,10 +793,10 @@ void drawDesktopMenu(App& app) {
                 const int id = 200 + static_cast<int>(i);
                 D.subHits.push_back({id, r});
                 const bool sel = app.cfg.colorScheme == kSchemes[i], hot = D.hoverSub == id;
-                roundedRect(cr, r.x, r.y, r.w, r.h, 15);
+                roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                 setSource(cr, sel ? app.color("secondary_container") : app.color("surface_container_highest"), sel || hot ? 1.0 : 0.8);
                 cairo_fill(cr);
-                if (sel) { roundedRect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 14); setSource(cr, primary); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
+                if (sel) { roundedRect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, uimetric::kControl - 1); setSource(cr, primary); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
                 const auto it = colors.find(kSchemes[i]);
                 for (int k = 0; k < 3; k++) {
                     cairo_new_sub_path(cr);
@@ -851,7 +851,7 @@ void drawDesktopMenu(App& app) {
                 cairo_fill(m);
             }
             if (D.subOpen) {
-                roundedRect(m, D.sub.x, D.sub.y, D.sub.w, D.sub.h, 26);
+                roundedRect(m, D.sub.x, D.sub.y, D.sub.w, D.sub.h, uimetric::kWindow);
                 cairo_fill(m);
             }
         };
@@ -1151,7 +1151,7 @@ void dmenuScroll(App& app, int dir) {
     drawDesktopMenu(app);
 }
 
-bool clickable(Hit h) { return (h >= kHitDtp && h < kHitDtp + 100) || h == HitClock || h == HitKeyboard || h == HitWeather || (h >= kHitRes && h < kHitRes + 5) || h == HitNotif || h == HitVolume || h == HitBluetooth || h == HitDrives || h == HitPrev || h == HitPlay || h == HitNext || h == HitMedia || h == HitSettings || h == HitLauncher || h == HitPower || h == HitTools || h == HitUpdates || h == HitAvatar || h == HitTray || (h >= kHitStatus && h < kHitStatus + 2) || h == kHitStatus + 3 || h >= kHitWs; }
+bool clickable(Hit h) { return h == HitClock || h == HitKeyboard || h == HitWeather || (h >= kHitRes && h < kHitRes + 5) || h == HitNotif || h == HitVolume || h == HitBluetooth || h == HitDrives || h == HitPrev || h == HitPlay || h == HitNext || h == HitMedia || h == HitSettings || h == HitLauncher || h == HitPower || h == HitTools || h == HitUpdates || h == HitAvatar || h == HitTray || (h >= kHitStatus && h < kHitStatus + 2) || h == kHitStatus + 3 || h >= kHitWs; }
 
 void updateCursor(App& app) {
     if (!app.cursorMgr || !app.pointer) return;
@@ -1160,8 +1160,7 @@ void updateCursor(App& app) {
     const bool overSelectorItem = (app.onSelector && (app.sel.hoverTile >= 0 || app.sel.hoverChip >= 0 || app.sel.hoverMode >= 0 || app.sel.hoverNav >= 0 || app.sel.hoverBtn >= 0)) ||
                                   (app.onLauncher && (app.launcher.hover >= 0 || app.launcher.btnHover >= 0)) || (app.onPower && app.power.hover >= 0) || (app.onCc && ((app.cc.page == CcPageNone && app.cc.hover != 0 && app.cc.hover != CcMedia) || (app.cc.page != CcPageNone && !app.cc.radio.hover.empty()))) || (app.onNotif && app.np.hoverId != 0) ||
                                   (app.onPanel && (app.panel.hoverId != 0 || app.panel.hoverButton == -3 || app.panel.hoverButton == -4)) ||
-                                  (app.onMedia && app.media.hover != 0) || (app.onClockP && app.clockP.hover != 0) || (app.onTmenu && app.tmenu.hover >= 0) || (app.onAmenu && app.amenu.hover >= 0) || (app.onBtMenu && app.btMenu.hover >= 0) || (app.onIsland && app.ic.hover >= 0) || (app.onDmenu && (app.dmenu.hovered >= 0 || app.dmenu.hoverRow >= 0 || app.dmenu.hoverSub >= 0)) ||
-                                  (app.onDock && (app.dock.hover >= 0 || app.dock.menuHover >= 0));
+                                  (app.onMedia && app.media.hover != 0) || (app.onClockP && app.clockP.hover != 0) || (app.onTmenu && app.tmenu.hover >= 0) || (app.onAmenu && app.amenu.hover >= 0) || (app.onBtMenu && app.btMenu.hover >= 0) || (app.onIsland && app.ic.hover >= 0) || (app.onDmenu && (app.dmenu.hovered >= 0 || app.dmenu.hoverRow >= 0 || app.dmenu.hoverSub >= 0));
     const int shape = app.onPk ? (app.pk.hover >= 0 ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT) : app.onCap ? captureCursorShape(app) : app.onGame ? gameCursorShape(app) : app.onDesk ? deskCursorShape(app) : clickable(h) || overSelectorItem ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
     if (shape == app.cursorShape) return;
     app.cursorShape = shape;

@@ -153,6 +153,7 @@ struct MangoClientInfo {
     long long idNum = 0, pid = 0;
     int firstTag = 0, width = 0, height = 0;
     bool focused = false, visible = false, fullscreen = false, minimized = false;
+    bool tag0 = false, scratchpad = false, namedScratchpad = false;
 };
 
 void mangoSkipWs(const std::string& s, size_t& i) {
@@ -357,6 +358,8 @@ std::vector<MangoClientInfo> parseMangoClientsJson(const std::string& json) {
                 if (ck == "is_visible") return mangoReadBool(json, vp, c.visible);
                 if (ck == "is_fullscreen") return mangoReadBool(json, vp, c.fullscreen);
                 if (ck == "is_minimized") return mangoReadBool(json, vp, c.minimized);
+                if (ck == "is_scratchpad") return mangoReadBool(json, vp, c.scratchpad);
+                if (ck == "is_namedscratchpad") return mangoReadBool(json, vp, c.namedScratchpad);
                 if (ck == "width") { long long v = 0; if (mangoReadInt64(json, vp, v)) { c.width = static_cast<int>(v); return true; } return false; }
                 if (ck == "height") { long long v = 0; if (mangoReadInt64(json, vp, v)) { c.height = static_cast<int>(v); return true; } return false; }
                 if (ck == "pid") { long long v = 0; if (mangoReadInt64(json, vp, v)) { c.pid = v; return true; } return false; }
@@ -364,7 +367,11 @@ std::vector<MangoClientInfo> parseMangoClientsJson(const std::string& json) {
                     bool first = true;
                     mangoWalkArray(json, vp, [&](size_t& tp) {
                         long long v = 0;
-                        if (mangoReadInt64(json, tp, v)) { if (first) { c.firstTag = static_cast<int>(v); first = false; } return true; }
+                        if (mangoReadInt64(json, tp, v)) {
+                            if (v == 0) c.tag0 = true;  // Tag 0 is the special workspace
+                            if (first) { c.firstTag = static_cast<int>(v); first = false; }
+                            return true;
+                        }
                         return false;
                     });
                     return true;
@@ -567,7 +574,13 @@ void closeOverview(App&) {
     runDetached({"mmsg", "dispatch", "leaveoverview"});
 }
 
-// Workspaces: the bar's numbers. MangoWC's tags of the focused monitor.
+// A right click on a workspace adds it to (or removes it from) the view: its windows then show together with the current
+// ones, as MangoBar's tags do (MangoWC's `toggleview`).
+void toggleWorkspace(App&, int id) {
+    if (wmKind() != Wm::Mango || id <= 0) return;
+    const std::string c = "toggleview," + std::to_string(id);
+    runDetached({"mmsg", "dispatch", c.c_str()});
+}// Workspaces: the bar's numbers. MangoWC's tags of the focused monitor.
 void focusWorkspace(App& app, int id) {
     if (wmKind() != Wm::Mango) return;
     const std::string c = "view," + std::to_string(id);
@@ -674,6 +687,8 @@ void refreshOccupied(App& app) {
         if (!m.name.empty() && !m.layoutSymbol.empty()) app.monitorLayout[m.name] = m.layoutSymbol;
         if (m.active) {
             app.tagNum = m.tagNum;
+            app.activeWorkspaces.clear();
+            for (const int t : m.activeTags) if (t > 0) app.activeWorkspaces.insert(t);
             for (const auto& t : m.tags) if (t.clientCount > 0 && t.index > 0) app.occupied.insert(t.index);
         }
     }
@@ -681,6 +696,38 @@ void refreshOccupied(App& app) {
 
 void refreshActiveWorkspace(App& app) {
     if (const int id = wmActiveWorkspace(); id > 0) app.workspace = id;
+}
+
+// MangoWC's special workspace: Tag 0, and the scratchpad windows (hidden, Mango minimizes them and clears their tags).
+std::string mangoSpecialName(const MangoClientInfo& c) {
+    if (c.tag0) return "special";
+    return c.namedScratchpad && !c.appid.empty() ? c.appid : "scratchpad";
+}
+
+// The bar's special workspace state out of MangoWC's client list. True when anything visible changed.
+bool applyMangoSpecial(App& app, const std::vector<MangoClientInfo>& clients) {
+    wsmon::MonitorWorkspaces mw;
+    mw.focusedConnector = app.wmActiveMonitor;
+    std::vector<wsmon::SpecialWindow> windows;
+    for (const auto& c : clients) {
+        if (!c.tag0 && !c.scratchpad) continue;
+        windows.push_back({c.monitor, mangoSpecialName(c), c.minimized, c.visible});
+    }
+    std::set<std::string> occupied;
+    wsmon::addSpecialWindows(mw, occupied, windows);
+    const size_t closed = wsmon::closedSpecialCount(mw, occupied);
+    if (mw == app.monitorWorkspaces && occupied == app.occupiedSpecial && closed == app.closedSpecial) return false;
+    app.monitorWorkspaces = std::move(mw);
+    app.occupiedSpecial = std::move(occupied);
+    app.closedSpecial = closed;
+    return true;
+}
+
+void refreshSpecial(App& app) {
+    if (wmKind() != Wm::Mango) return;
+    const auto mons = mangoMonitorsNow();
+    if (const auto* act = mangoActiveMonitor(mons)) app.wmActiveMonitor = act->name;
+    applyMangoSpecial(app, mangoClientsNow());
 }
 
 // MangoWC's keyboard lines from a layout name (as `mmsg get keyboardlayout` or a Mango watch line gives it).
@@ -739,7 +786,7 @@ struct WmEvents {
     bool occupied = false;
     bool window = false;
     std::optional<std::pair<std::string, std::string>> activeTitle;
-    bool title = false;     // the title changed without changing the dock window list
+    bool title = false;     // the title changed without changing the window list
     bool focus = false;
     bool keyboard = false;
     bool covered = false;   // a window may have gone fullscreen or left it
@@ -749,6 +796,7 @@ struct WmEvents {
     // Read out of the watch line itself (mangoParseWatch): the shell need not ask `mmsg` again for what the line already says.
     bool hasOccupied = false;
     std::set<int> occupiedSet;
+    std::set<int> activeWorkspaces;
     int tagNum = 0;
     std::string keyboardName;
     std::map<std::string, std::string> monitorLayout;  // connector -> layout symbol
@@ -763,6 +811,7 @@ struct WmEvents {
 void mangoParseWatch(const std::string& line, WmEvents& e) {
     e.parsedMonitors = parseMangoMonitorsJson(line);
     e.occupiedSet.clear();
+    e.activeWorkspaces.clear();
     e.tagsSig.clear();
     e.activeMonitor.clear();
     e.activeClientId = -1;
@@ -795,6 +844,7 @@ void mangoParseWatch(const std::string& line, WmEvents& e) {
         if (!m.active) continue;
         e.activeMonitor = m.name;
         if (m.tagNum > 0) e.tagNum = m.tagNum;
+        for (const int t : m.activeTags) if (t > 0) e.activeWorkspaces.insert(t);
         if (!m.activeTags.empty() && m.activeTags[0] > 0) e.workspace = m.activeTags[0];
         if (!m.tags.empty()) {
             e.hasOccupied = true;

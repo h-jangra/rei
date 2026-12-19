@@ -90,7 +90,7 @@ void drawProgress(cairo_t* cr) {
 
 void drawNowPlaying(cairo_t* cr, const Rect& card) {
     src(cr, color("surface_container"));
-    rrect(cr, card.x, card.y, card.w, card.h, 28);
+    rrect(cr, card.x, card.y, card.w, card.h, uimetric::kWindow);
     cairo_fill(cr);
     const bool hasTrack = g.current >= 0;
     const player::TrackInfo now = hasTrack ? trackInfo(g.current) : player::TrackInfo{};
@@ -198,7 +198,7 @@ void drawNowPlaying(cairo_t* cr, const Rect& card) {
             for (const std::string& l : labels) {
                 const double w = textWidth(l, 13, true) + 28;
                 src(cr, color("surface_container_highest"));
-                rrect(cr, x, y, w, chipH, chipH / 2);
+                rrect(cr, x, y, w, chipH, uimetric::kControl);
                 cairo_fill(cr);
                 text(cr, l, x + 14, y + (chipH - 17) / 2, 13, true, color("on_surface_variant"));
                 x += w + 8;
@@ -209,7 +209,7 @@ void drawNowPlaying(cairo_t* cr, const Rect& card) {
             const Rect c{card.x + kPad, y, inner, cardH};
             const bool hov = hot(c, UpNext);
             src(cr, hov ? mix(color("on_surface"), color("surface_container_high"), 0.08) : color("surface_container_high"));
-            rrect(cr, c.x, c.y, c.w, c.h, 24);
+            rrect(cr, c.x, c.y, c.w, c.h, uimetric::kControl);
             cairo_fill(cr);
             src(cr, color("secondary_container"));
             shapePath(cr, "Cookie9Sided", c.x + 14, c.y + 14, 48);
@@ -262,12 +262,12 @@ void drawField(cairo_t* cr, const Rect& r, int id, const Field& f, int which, co
     const bool focused = g.focus == which, hov = hot(r, id);
     const Color bg = color(focused ? "surface_container_highest" : "surface_container_high");
     src(cr, hov && !focused ? mix(color("on_surface"), bg, 0.06) : bg);
-    rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
     cairo_fill(cr);
     if (focused) {
         src(cr, color("primary"));
         cairo_set_line_width(cr, 2);
-        rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, r.h / 2 - 1);
+        rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, uimetric::kControl - 1);
         cairo_stroke(cr);
     }
     icon(cr, ic, r.x + 16, r.y + (r.h - 22) / 2, 22, color("on_surface_variant"));
@@ -369,12 +369,12 @@ void drawQueue(cairo_t* cr, const Rect& whole) {
         const player::TrackInfo ti = trackInfo(i);
         const Color bg = floating ? color("surface_container_highest") : now ? color("secondary_container") : color("surface_container_high"), fg = now && !floating ? color("on_secondary_container") : color("on_surface");
         src(cr, picked && !now ? mix(fg, bg, 0.08) : bg);
-        rrect(cr, row.x, row.y, row.w, row.h, 18);
+        rrect(cr, row.x, row.y, row.w, row.h, uimetric::kControl);
         cairo_fill(cr);
         if (marked || floating) {  // the result that Enter plays, or the row that is being carried
             src(cr, color("primary"));
             cairo_set_line_width(cr, 2);
-            rrect(cr, row.x + 1, row.y + 1, row.w - 2, row.h - 2, 17);
+            rrect(cr, row.x + 1, row.y + 1, row.w - 2, row.h - 2, uimetric::kControl - 1);
             cairo_stroke(cr);
         }
         if (now) icon(cr, g.engine->state() == player::State::Playing ? "play" : "pause", row.x + 16, row.y + (rowH - 22) / 2, 22, fg);
@@ -440,7 +440,7 @@ void drawSongs(cairo_t* cr, const Rect& whole, const std::vector<std::string>& s
         const Rect b{whole.x + whole.w - 4 - allW, whole.y, allW, headH};
         const bool can = !songs.empty(), hov = can && hot(b, PlayAll);
         src(cr, hov ? mix(color("on_primary"), color("primary"), 0.12) : color("primary"), can ? 1.0 : 0.35);
-        rrect(cr, b.x, b.y, b.w, b.h, headH / 2);
+        rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
         cairo_fill(cr);
         icon(cr, "play", b.x + 18, b.y + (headH - 22) / 2, 22, color("on_primary"), can ? 1.0 : 0.6);
         text(cr, all, b.x + 48, b.y + (headH - textHeight(all, 15, true)) / 2, 15, true, color("on_primary"), can ? 1.0 : 0.6);
@@ -471,7 +471,7 @@ void drawSongs(cairo_t* cr, const Rect& whole, const std::vector<std::string>& s
         const player::TrackInfo& ti = tagsOf(path);
         const Color bg = now ? color("secondary_container") : color("surface_container_high"), fg = now ? color("on_secondary_container") : color("on_surface");
         src(cr, picked && !now ? mix(fg, bg, 0.08) : bg);
-        rrect(cr, row.x, row.y, row.w, row.h, 18);
+        rrect(cr, row.x, row.y, row.w, row.h, uimetric::kControl);
         cairo_fill(cr);
         if (now) icon(cr, g.engine->state() == player::State::Playing ? "play" : "pause", row.x + 16, row.y + (rowH - 22) / 2, 22, fg);
         else text(cr, std::to_string(k + 1), row.x + 8, row.y + (rowH - 15) / 2, 13, false, color("on_surface_variant"), 0.8, 36, 1);
@@ -512,7 +512,7 @@ void drawPlaylists(cairo_t* cr, const Rect& whole) {
         const bool hov = canSave && hot(b, SaveList);
         const Color bg = color("primary"), fg = color("on_primary");
         src(cr, hov ? mix(fg, bg, 0.12) : bg, canSave ? 1.0 : 0.35);
-        rrect(cr, b.x, b.y, b.w, b.h, 22);
+        rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
         cairo_fill(cr);
         icon(cr, "playlist", b.x + 18, b.y + 11, 22, fg, canSave ? 1.0 : 0.6);
         text(cr, saveLabel, b.x + 48, b.y + 13, 15, true, fg, canSave ? 1.0 : 0.6);
@@ -535,7 +535,7 @@ void drawPlaylists(cairo_t* cr, const Rect& whole) {
         const bool hov = hotIn(row, area, PlaylistRow, i), delHot = hotIn(del, area, PlaylistDelete, i);
         const Color bg = color("surface_container_high"), fg = color("on_surface");
         src(cr, hov ? mix(fg, bg, 0.08) : bg);
-        rrect(cr, row.x, row.y, row.w, row.h, 20);
+        rrect(cr, row.x, row.y, row.w, row.h, uimetric::kControl);
         cairo_fill(cr);
         src(cr, color("secondary_container"));
         shapePath(cr, "Cookie9Sided", row.x + 12, row.y + 10, 44);
@@ -565,7 +565,7 @@ void drawTabContent(cairo_t* cr, const Rect& area, int tab) {
 
 void drawRight(cairo_t* cr, const Rect& card) {
     src(cr, color("surface_container"));
-    rrect(cr, card.x, card.y, card.w, card.h, 28);
+    rrect(cr, card.x, card.y, card.w, card.h, uimetric::kWindow);
     cairo_fill(cr);
     const Rect area{card.x + 12, card.y + 12, card.w - 24, card.h - 24};
     if (g.slide.running()) drawSlide(cr, area, g.slide, g.hits, [&] { drawTabContent(cr, area, g.tab); });
@@ -603,7 +603,7 @@ void drawTabs(cairo_t* cr, double W, double minX, double maxX, double y, double 
     }
     const double x0 = std::clamp((W - total) / 2, minX, std::max(minX, maxX - total));
     const double by = y + (h - btnH) / 2;
-    rrect(cr, x0, y, total, h, h / 2);
+    rrect(cr, x0, y, total, h, uimetric::kControl);
     src(cr, color("surface_container_high"));
     cairo_fill(cr);
     double xs[kTabs], x = x0 + pad;
@@ -615,14 +615,14 @@ void drawTabs(cairo_t* cr, double W, double minX, double maxX, double y, double 
     g.tabHx += (xs[on] - g.tabHx) * 0.3;
     g.tabHw += (widths[on] - g.tabHw) * 0.3;
     if (!g.tabBusy) { g.tabHx = xs[on]; g.tabHw = widths[on]; }
-    rrect(cr, g.tabHx, by, g.tabHw, btnH, btnH / 2);
+    rrect(cr, g.tabHx, by, g.tabHw, btnH, uimetric::kControl);
     src(cr, color("primary"));
     cairo_fill(cr);
     for (int k = 0; k < kTabs; k++) {
         const int i = order[k];
         const Rect r{xs[k], by, widths[k], btnH};
         const bool open = g.tab == i, hov = hot(r, ids[i]);
-        if (hov && !open) { rrect(cr, r.x, r.y, r.w, r.h, btnH / 2); src(cr, color("surface_container_highest")); cairo_fill(cr); }
+        if (hov && !open) { rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); src(cr, color("surface_container_highest")); cairo_fill(cr); }
         const double over = std::clamp(1 - std::abs(r.x + r.w / 2 - (g.tabHx + g.tabHw / 2)) / (r.w / 2), 0.0, 1.0);
         const Color c = mix(color("on_primary"), color(hov ? "on_surface" : "on_surface_variant"), over);
         icon(cr, icons[i], r.x + padX, r.y + (btnH - ic) / 2, static_cast<int>(ic), c);
@@ -647,12 +647,12 @@ void drawShapeMenu(cairo_t* cr, int W, int H) {
     cairo_push_group(cr);
     hot({x, y, w, h}, ShapeMenuBg);
     src(cr, color("surface_container_high"));
-    rrect(cr, x, y, w, h, 24);
+    rrect(cr, x, y, w, h, uimetric::kWindow);
     cairo_fill(cr);
     for (int i = 0; i < kCoverShapeCount; i++) {
         const Rect r{x + pad + (i % cols) * (tile + gap), y + pad + (i / cols) * (tile + gap), tile, tile};
         const bool on = g.saved.coverShape == kCoverShapes[i], hov = hot(r, ShapeTile, i);
-        if (on || hov) { src(cr, on ? color("secondary_container") : color("surface_container_highest")); rrect(cr, r.x, r.y, r.w, r.h, 16); cairo_fill(cr); }
+        if (on || hov) { src(cr, on ? color("secondary_container") : color("surface_container_highest")); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
         shapePath(cr, kCoverShapes[i], r.x + 8, r.y + 8, tile - 16);
         src(cr, on ? color("primary") : color("on_surface_variant"), on ? 1.0 : 0.85);
         cairo_fill(cr);
@@ -683,7 +683,7 @@ void drawSongMenu(cairo_t* cr, int W, int H) {
     cairo_push_group(cr);
     hot({x, y, w, h}, MenuBg);
     src(cr, color("surface_container_high"));
-    rrect(cr, x, y, w, h, 24);
+    rrect(cr, x, y, w, h, uimetric::kWindow);
     cairo_fill(cr);
     const std::string title = ("Add to playlist");
     text(cr, title, x + pad + 12, y + pad + (titleH - textHeight(title, 13, true)) / 2, 13, true, color("on_surface_variant"), 0.9, w - 2 * pad - 24);
@@ -696,7 +696,7 @@ void drawSongMenu(cairo_t* cr, int W, int H) {
         if (r.y + rowH < list.y || r.y > list.y + list.h) continue;
         const App::MenuEntry& m = g.songMenuItems[i];
         const bool hov = hotIn(r, list, MenuItem, static_cast<int>(i));
-        if (m.has || hov) { src(cr, m.has ? color("secondary_container") : color("surface_container_highest")); rrect(cr, r.x, r.y, r.w, r.h, 14); cairo_fill(cr); }
+        if (m.has || hov) { src(cr, m.has ? color("secondary_container") : color("surface_container_highest")); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
         const Color fg = color(m.has ? "on_secondary_container" : "on_surface");
         if (i == 0) heart(cr, r.x + 12, r.y + (rowH - 20) / 2, 20, m.has, fg);
         else icon(cr, "playlist", r.x + 12, r.y + (rowH - 20) / 2, 20, fg);

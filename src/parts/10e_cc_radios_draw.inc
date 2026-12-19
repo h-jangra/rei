@@ -157,7 +157,7 @@ void rdHeader(RdCtx& g) {
 bool rdRowFrame(RdCtx& g, double y, const std::string& target, bool active, const char* tip) {
     const double top = std::max(y, kCcListTop), bottom = std::min(y + 60, kCcListBottom);
     const bool hot = rdHit(g, {16, top, 360, bottom - top}, CcHkRow, 0, target, tip);
-    roundedRect(g.cr, 16, y, 360, 60, 20);
+    roundedRect(g.cr, 16, y, 360, 60, uimetric::kControl);
     if (active) setSource(g.cr, g.app.color("secondary_container"));
     else if (hot) setSource(g.cr, g.app.color("on_surface"), 0.08);
     else { cairo_new_path(g.cr); return hot; }
@@ -377,11 +377,11 @@ void rdDialogButton(RdCtx& g, const RdButton& b, double x, double y, double w, d
     cairo_t* cr = g.cr;
     const bool hot = b.enabled && rdHit(g, {x, y, w, h}, CcHkButton, b.id, "", nullptr);
     if (b.primary) {
-        roundedRect(cr, x, y, w, h, h / 2);
+        roundedRect(cr, x, y, w, h, uimetric::kControl);
         setSource(cr, g.app.color(b.enabled ? "primary" : "on_surface"), b.enabled ? 1 : 0.12);
         cairo_fill(cr);
     } else if (hot) {
-        roundedRect(cr, x, y, w, h, h / 2);
+        roundedRect(cr, x, y, w, h, uimetric::kControl);
         setSource(cr, g.app.color("primary"), 0.12);
         cairo_fill(cr);
     }
@@ -418,7 +418,7 @@ void rdDialogDraw(RdCtx& g) {
     const double H = rdDialogPass(g, d, X, 0, false);
     const double top = (kCcH - H) / 2;
     g.R.dlgBox = {X, top, kRdDlgW, H};
-    roundedRect(g.cr, X, top, kRdDlgW, H, 28);
+    roundedRect(g.cr, X, top, kRdDlgW, H, uimetric::kWindow);
     setSource(g.cr, g.app.color("surface_container_high"));
     cairo_fill(g.cr);
     rdDialogPass(g, d, X, top, true);

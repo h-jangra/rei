@@ -129,7 +129,6 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     app->onViz = app->dv.surface && surface == app->dv.surface;
     app->onIsland = app->ic.surface && surface == app->ic.surface;
     app->onDmenu = app->dmenu.surface && surface == app->dmenu.surface;
-    app->onDock = app->dock.surface && surface == app->dock.surface;
     app->onDesk = deskFromSurface(*app, surface);
     app->wallBar = nullptr;
     for (auto& b : app->bars) if (b->wpSurface && surface == b->wpSurface) app->wallBar = b.get();
@@ -156,7 +155,6 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     if (app->onDmenu) dmenuMotion(*app);
     if (app->onDesk) deskMotion(*app, *app->onDesk);
     if (app->onViz) deskVizMotion(*app);
-    if (app->onDock) dockEnter(*app);
     updateCursor(*app);
 }
 
@@ -167,8 +165,6 @@ void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
     app->hoverBar = nullptr;
     if (app->hotCorner >= 0 && !anyPopupOpen(*app)) app->cornerLatch = -1;  // (it left the corner with nothing open)
     app->hotCorner = -1;
-    app->dtp.pressIdx = -1;
-    app->dtp.dragging = false;
     if (bar) draw(*bar);
     if (app->onPk) { app->onPk = false; app->pk.hover = -1; drawPolkit(*app); }
     if (app->onCap) { app->onCap = false; app->cap.hoverBtn = -1; if (app->cap.mode == 0) captureRedraw(*app); }
@@ -181,6 +177,7 @@ void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
     if (app->onLauncher) {
         app->onLauncher = false;
         app->launcher.hover = -1;
+        app->launcher.gridHover = -1;
         drawLauncher(*app);
     }
     if (app->onPower) {
@@ -228,7 +225,6 @@ void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
         drawBtMenu(*app);
     }
     if (app->onDrives) { app->onDrives = false; app->drivesMenu.hover = -1; drawDrivesMenu(*app); }
-    if (app->onDock) dockLeave(*app);
     app->wallBar = nullptr;
     if (app->onDesk && !app->onDesk->drag) deskLeave(*app, *app->onDesk);
     if (app->onViz && !app->dv.dragging) app->onViz = false;
@@ -314,12 +310,6 @@ void onPointerMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y)
         app->pointerX = wl_fixed_to_double(x);
         app->pointerY = wl_fixed_to_double(y);
         clockPanelMotion(*app);
-        return;
-    }
-    if (app->onDock) {
-        app->pointerX = wl_fixed_to_double(x);
-        app->pointerY = wl_fixed_to_double(y);
-        dockMotion(*app);
         return;
     }
     if (app->onTmenu) {
@@ -416,7 +406,6 @@ void onPointerMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y)
     app->pointerX = wl_fixed_to_double(x);
     app->pointerY = wl_fixed_to_double(y);
     toBarCoords(*app->hoverBar, app->pointerX, app->pointerY);
-    if (app->dtp.pressIdx >= 0) { dtpMotion(*app, *app->hoverBar); drawAll(*app); return; }
     if (before != hitTest(*app->hoverBar, app->pointerX, app->pointerY)) { drawAll(*app); updateCursor(*app); islandHoverCheck(*app); }
 }
 
@@ -473,15 +462,12 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
         if (button == kBtnLeft && app->cc.drag != 0) ccRelease(*app);
         if (button == kBtnLeft && app->clockP.sliding) app->clockP.sliding = false;
         if (button == kBtnLeft) deskRelease(*app);
-        if (button == kBtnLeft) dockRelease(*app);
-        if (button == kBtnLeft && app->dtp.pressIdx >= 0) { dtpRelease(*app); drawAll(*app); }
         return;
     }
     if (app->onCatcher && audioIconPressed(*app)) { toggleAudioMenu(*app, app->amenu.bar); return; }
     if (app->onCatcher && drivesIconPressed(*app)) { toggleDrivesMenu(*app, app->drivesMenu.bar); return; }
     if (app->onCatcher && btIconPressed(*app)) { toggleBtMenu(*app, app->btMenu.bar); return; }
     if (app->onCatcher) { closeAllPopups(*app); syncCatcher(*app); drawAll(*app); return; }
-    if (app->onDock) { dockButton(*app, button); return; }
     if (app->onTmenu) { if (button == kBtnLeft) trayMenuClick(*app); return; }
     for (DeskWidget* w : deskList(*app)) if (w != app->onDesk && w->open() && w->typing && w->typing(*w) && w->blur) w->blur(*app, *w);
     if (app->onDesk) {
@@ -496,10 +482,6 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
         return;
     }
     if (button == kBtnRight && app->wallBar) { openDesktopMenu(*app, app->wallBar); return; }
-    if (app->hoverBar) {  // an app of the bar's dock panel
-        const Hit dockHit = hitTest(*app->hoverBar, app->pointerX, app->pointerY);
-        if (dockHit >= kHitDtp && dockHit < kHitDtp + 100) { dtpPress(*app, dockHit - kHitDtp, button); drawAll(*app); return; }
-    }
     if (button == kBtnRight) {
         if (app->onCc && !popIsOut(app->cc.anim) && app->cc.page == CcPageNone) {
             const int id = ccAt(app->pointerX - app->cc.cardX, app->pointerY - app->cc.cardY);
@@ -524,6 +506,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
             pickAccent();
             return;
         }
+        else if (rh >= kHitWs && rh < kHitQuick) { if (app->hoverBar) toggleWorkspace(*app, wsIdOf(*app->hoverBar, rh - kHitWs)); }
         else if (rh == HitNone && app->hoverBar)  // the empty part of the bar: the control center opens where it was clicked
             toggleControlCenter(*app, false, app->hoverBar->connector, sideBar(*app) ? app->pointerY : app->pointerX);
         else if (rh == HitNotif) setDoNotDisturb(*app, !app->cfg.doNotDisturb);  // the alternate action of each widget
@@ -629,7 +612,6 @@ void pointerAxisStep(App* app, bool down) {
     if (app->onAmenu) { audioMenuScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onBtMenu) return;
     if (app->onIsland) { islandToggleView(*app); return; }
-    if (app->onDock && app->dock.gridOpen) { dockGridScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onCc && ccWheel(*app, value > 0 ? 1 : -1)) return;
     if (app->onCc && app->cc.page != CcPageNone) { ccRadioScroll(*app, value > 0 ? 1 : -1); return; }
     if (app->onSelector) { selectorScroll(*app, value > 0 ? 1 : -1); return; }
@@ -749,13 +731,6 @@ void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t s
         return;
     }
     if (app->cap.open()) { captureKey(*app, key); return; }
-    if (app->dock.gridOpen && !app->dock.gridClosing) {
-        if (dockGridKey(*app, key) && launcherRepeatable(key) && app->kbRate > 0) {
-            app->repeatKey = key;
-            app->repeatAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(app->kbDelay);
-        }
-        return;
-    }
     for (DeskWidget* w : deskList(*app)) {
         if (!w->open() || !w->kbFocus || !w->typing || !w->typing(*w)) continue;
         if (w->key && w->key(*app, *w, key) && launcherRepeatable(key) && app->kbRate > 0) {
@@ -800,6 +775,7 @@ void onKbKey(void* d, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t s
     }
     if (key == kKeyEsc && app->game.surface) { retractGame(*app); return; }
     if (key == kKeyEsc && app->launcher.open() && app->launcher.previewOpen && !popIsOut(app->launcher.anim)) { launcherPreviewClose(*app); return; }
+    if (key == kKeyEsc && app->launcher.open() && app->launcher.gridMode) { launcherKey(*app, key); return; }
     if (key == kKeyEsc) { retractControlCenter(*app); retractPowerMenu(*app); retractSelector(*app); retractLauncher(*app); retractNotifPanel(*app); retractMediaPanel(*app); retractClockPanel(*app); closeTrayMenu(*app); retractAudioMenu(*app); retractBtMenu(*app); retractDesktopMenu(*app); return; }
     if (app->power.open()) { powerKey(*app, key); return; }
     if (app->launcher.open()) {

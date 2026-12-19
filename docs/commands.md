@@ -5,7 +5,7 @@
 `rei` with no arguments starts the shell. With arguments it **talks to the running shell** over a socket and prints the reply, so everything here works from a terminal, a key bind or a script.
 
 > [!IMPORTANT]
-> **Put the whole command in quotes** when it has more than one word: `rei "volume up"`, `rei "brightness set 70"`, `rei "set dock 1"`. Without the quotes only the first word reaches the shell (`rei volume up` is read as `rei volume`). Commands of one word, like `rei settings` or `rei ping`, need no quotes. Every example below with arguments is meant to be written this way.
+> **Put the whole command in quotes** when it has more than one word: `rei "volume up"`, `rei "brightness set 70"`, `rei "set barPosition bottom"`. Without the quotes only the first word reaches the shell (`rei volume up` is read as `rei volume`). Commands of one word, like `rei settings` or `rei ping`, need no quotes. Every example below with arguments is meant to be written this way.
 
 ```text
 rei                          start the shell (foreground)
@@ -34,7 +34,6 @@ rei help                     the built-in summary
 rei set barPosition bottom
 rei set barStyle notch
 rei set selectorShape cookie9
-rei set dock 1
 ```
 
 ### Panels and popups
@@ -43,7 +42,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 
 | Command | Panel |
 |---|---|
-| `launcher [toggle\|open\|close\|clipboard\|emoji\|query <text>]` | Launcher; `clipboard` and `emoji` open it in that mode |
+| `launcher [toggle\|open\|close\|grid\|clipboard\|emoji\|query <text>]` | Launcher; `grid`, `clipboard` and `emoji` open it in that mode. Inside the launcher, `Tab` switches between search and the app grid and keeps the query |
 | `selector` | Wallpaper selector |
 | `control [toggle\|open\|close\|wifi\|bt]` | Control center (`wifi` / `bt` jump to that page) |
 | `media` | Media player card |
@@ -62,7 +61,6 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | `text [file]` | The text editor: a new window, with that file open if given |
 | `images [picture]` | The image viewer: a new window, with that picture open if given |
 | `calculator [expression]` | The calculator: a new window, floating in the middle, starting on that expression if given |
-| `disks` | The disk manager: a new window, floating in the middle; it also makes bootable USB drives from an ISO |
 | `viewer [file.pdf]` | The PDF viewer: a new window, with that document open if given |
 | `videos [video]` | The video player: a new window, playing that video if given |
 | `software` | The software store: a new window |
@@ -78,11 +76,10 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | `widgets lock\|unlock` | Lock or unlock the edit mode (drag and resize) |
 | `usercard image [path]` | The user card's picture (no path: back to the wallpaper) |
 
-### Bar, dock, tray and hardware
+### Bar, tray and hardware
 
 | Command | Does |
 |---|---|
-| `dock [on\|off\|toggle]` | The dock |
 | `bar [toggle\|on\|off]` | Hide and show the bar (`rei bar toggle` toggles it). With the auto mode on (Settings -> Bar -> Bar visibility: Auto), the bar also shows and hides by itself while the active window of the current workspace is fullscreen or maximized; the toggle overrides it until the next toggle or mode change |
 | `tray` | List the tray items |
 | `tray match` | Which window each tray item maps to |

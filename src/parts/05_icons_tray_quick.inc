@@ -446,7 +446,7 @@ void awinPaintM3(cairo_t* cr, const App& app, PangoLayout* layout, double x, dou
 }
 void sideStateLayer(cairo_t* cr, const App& app, double x, double y, double w, double h, bool lit) {
     if (!lit) return;
-    roundedRect(cr, x, y, w, h, 16);
+    roundedRect(cr, x, y, w, h, uimetric::kControl);
     setSource(cr, app.color("on_surface"), 0.08);
     cairo_fill(cr);
 }
@@ -579,7 +579,7 @@ void kbdPaint(cairo_t* cr, const App& app, PangoLayout* layout, double x, double
     pango_layout_get_pixel_size(layout, &tw, &th);
     Color ink = app.color("on_surface");
     if (style == "code") {
-        roundedRect(cr, x, y, w, h, 12);
+        roundedRect(cr, x, y, w, h, uimetric::kControl);
         setSource(cr, app.color(lit ? "primary_container" : "surface_container_highest"));
         cairo_fill(cr);
         ink = app.color(lit ? "on_primary_container" : "on_surface");

@@ -141,7 +141,7 @@ void resWGrid(int W, int H, double gap, double pad, int& cols, int& rows) {
 
 void resWPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     ResW& X = static_cast<ResW&>(d);
-    roundedRect(cr, 0, 0, W, H, 32);
+    roundedRect(cr, 0, 0, W, H, uimetric::kWindow);
     setSource(cr, app.color("surface_container"), 0.94);
     cairo_fill(cr);
 
@@ -189,14 +189,14 @@ void resWPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
         const double dx = i == 3 && turning ? (pass == 0 ? X.turnAnim.outDx() : X.turnAnim.inDx()) : 0;
         const double alphaMul = i == 3 && turning ? (pass == 0 ? X.turnAnim.outAlpha() : X.turnAnim.inAlpha()) : 1;
         cairo_save(cr);
-        if (passes == 2) { roundedRect(cr, tx, ty, tw, th, 24); cairo_clip(cr); }
+        if (passes == 2) { roundedRect(cr, tx, ty, tw, th, uimetric::kControl); cairo_clip(cr); }
         cairo_translate(cr, dx, 0);
         const Color base = app.color(T.warn ? "error_container" : T.base), on = app.color(T.warn ? "on_error_container" : T.on);
         const double level = std::clamp(X.shown[i], 0.0, 1.0);
         if (pass == 0) {
             cairo_save(cr);
             cairo_translate(cr, -dx, 0);
-            roundedRect(cr, tx, ty, tw, th, 24);
+            roundedRect(cr, tx, ty, tw, th, uimetric::kControl);
             ClipGroup cg1;
             beginClipGroup(cr, cg1);
             setSource(cr, base, 0.34);
@@ -327,7 +327,7 @@ void resWInit(ResW& X) {
     X.minW = 200; X.maxW = 640;
     X.minH = 200; X.maxH = 640;
     X.w = 330; X.h = 330;
-    X.radius = 32;
+    X.radius = uimetric::kWindow;
     X.blurCard = true;
     X.paint = resWPaint;
     X.onToggle = resWToggled;

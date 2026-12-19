@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "../hidpi.h"
+#include "../uimetric.h"
 #include "../shellfont.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "model.h"
@@ -55,7 +56,7 @@ namespace fs = std::filesystem;
 #include "../gui/proc.h"
 
 constexpr int kDefaultW = 1100, kDefaultH = 800, kMinW = 640, kMinH = 440;
-constexpr double kPad = 16, kRadius = 28, kHead = 44;
+constexpr double kPad = 16, kHead = 44;
 constexpr double kPageGap = 14, kPageMargin = 22, kEdge = 16;  // between pages, around a fitted page, the column from the card's edge
 constexpr double kSideW = 236, kThumbW = 150;
 constexpr size_t kKeepImages = 14;

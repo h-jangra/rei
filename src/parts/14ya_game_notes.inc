@@ -140,7 +140,7 @@ void drawGameNotes(App& app, cairo_t* cr, PangoLayout* L, const Rect& r, std::ve
     g_gn.textW = gnTextW(p);
     ed.layout(g_gn.textW);
     gnClampScroll();
-    roundedRect(cr, p.x, p.y, p.w, p.h, 20);
+    roundedRect(cr, p.x, p.y, p.w, p.h, uimetric::kControl);
     setSource(cr, app.color("surface_container_high"));
     cairo_fill(cr);
     const bool live = !g_gn.ghostDraw;
@@ -148,7 +148,7 @@ void drawGameNotes(App& app, cairo_t* cr, PangoLayout* L, const Rect& r, std::ve
     const Color ink = app.color("on_surface"), dim = app.color("on_surface_variant");
 
     cairo_save(cr);
-    roundedRect(cr, p.x, p.y, p.w, p.h, 20);
+    roundedRect(cr, p.x, p.y, p.w, p.h, uimetric::kControl);
     cairo_clip(cr);
     cairo_translate(cr, p.x + kGnPadX, p.y + kGnPadY - (g_gn.scroll + g_gn.band.over));
     if (ed.s.empty()) {

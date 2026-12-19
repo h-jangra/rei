@@ -39,6 +39,7 @@
 
 #include "../elastic.h"
 #include "../hidpi.h"
+#include "../uimetric.h"
 #include "../shellfont.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "document.h"
@@ -57,7 +58,7 @@ struct Field {
 };
 
 constexpr int kDefaultW = 1180, kDefaultH = 740, kMinW = 700, kMinH = 460;
-constexpr double kPad = 16, kRadius = 28, kSideW = 264, kStatusH = 34, kTabH = 40;
+constexpr double kPad = 16, kSideW = 264, kStatusH = 34, kTabH = 40;
 
 enum Id { None, BtnSidebar, BtnNew, BtnOpen, BtnSave, BtnFind, BtnClose, TabItem, TabClose, SideDoc, SideDocClose, SideFile, SideUp, TextArea, Gutter, Scrollbar, FindField, ReplaceField, FindClear,
           FindPrev, FindNext, FindCase, ReplaceOne, ReplaceAllBtn, FindClose, DlgSave, DlgDiscard, DlgCancel, Scrim };

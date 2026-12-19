@@ -6,8 +6,8 @@ void islandRegion(App& app);
 void retractIslandCard(App& app);
 
 constexpr double kIcW = 380, kIcH = 180, kIcPad = 22, kIcMPad = 16, kIcRoom = 20, kIcOver = 56,
-               kIcRadius = 28;
-constexpr double kIcImg = kIcH - 2 * kIcMPad, kIcImgRadius = 22;
+               kIcRadius = uimetric::kWindow;
+constexpr double kIcImg = kIcH - 2 * kIcMPad, kIcImgRadius = uimetric::kControl;
 constexpr double kIcPlay = 52, kIcSide = 44, kIcGap = 6, kIcBarH = 4;
 constexpr int kIcLeaveMs = 250;
 
@@ -390,7 +390,7 @@ void islandPowerPaint(App& app, cairo_t* cr) {
         const size_t a = static_cast<size_t>(i0), b = a + 1;
         const double left = g.left[a] + (g.left[b] - g.left[a]) * f, width = g.width[a] + (g.width[b] - g.width[a]) * f;
         const double danger = std::clamp(g_icPPos - (kPowerCount - 2), 0.0, 1.0);
-        roundedRect(cr, left + 2, kIcPPad, width - 4, kIcPSlotH, 26);
+        roundedRect(cr, left + 2, kIcPPad, width - 4, kIcPSlotH, uimetric::kControl);
         setSource(cr, mixColor(app.color("error_container"), app.color("primary_container"), danger), g_icPLit);
         cairo_fill(cr);
     }
@@ -445,7 +445,16 @@ void islandLivePaint(App& app, cairo_t* cr) {
         setSource(cr, app.color("error"));
         cairo_fill(cr);
     } else {
-        drawIcon(cr, g_icLive.icon.c_str(), kIcLivePadL, cy - kIcLiveIcon / 2, kIcLiveIcon, app.color(g_icLive.iconRole.c_str()), true);
+        const double ix = kIcLivePadL, iy = cy - kIcLiveIcon / 2;
+        if (g_icLive.key == "brightness") {
+            cairo_save(cr);
+            cairo_translate(cr, ix + kIcLiveIcon / 2.0, iy + kIcLiveIcon / 2.0);
+            cairo_rotate(cr, std::clamp(app.brightness, 0, 100) / 100.0 * M_PI);
+            drawIcon(cr, g_icLive.icon.c_str(), -kIcLiveIcon / 2.0, -kIcLiveIcon / 2.0, kIcLiveIcon, app.color(g_icLive.iconRole.c_str()), true);
+            cairo_restore(cr);
+        } else {
+            drawIcon(cr, g_icLive.icon.c_str(), ix, iy, kIcLiveIcon, app.color(g_icLive.iconRole.c_str()), true);
+        }
     }
     if (!g_icLive.label.empty()) clkText(cr, L, g_icLive.label, 13, false, kIcLivePadL + kIcLiveIcon + kIcLiveGap, cy, app.color("on_surface"));
     if (!g_icLive.value.empty()) clkText(cr, L, g_icLive.value, 14, true, 0, cy, app.color(g_icLive.valueRole.c_str()), 1, W - kIcLivePadR, 2);

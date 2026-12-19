@@ -61,7 +61,7 @@ struct AutostartPage final : ToolPage {
     }
     void pill(cairo_t* cr, Rect r, const std::string& label, const char* ic, const Color& bg, const Color& fg, bool hov, double alpha = 1) {
         src(cr, hov ? mix(fg, bg, 0.14) : bg, alpha);
-        rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         double tw = 0, th = 0;
         measure(label, 15, true, 0, tw, th);
@@ -100,9 +100,9 @@ struct AutostartPage final : ToolPage {
         cur = std::min(cur, value.size());
         const bool hv = hot(r, id, arg);
         src(cr, hv ? mix(g.color("on_surface"), g.color("surface_container"), 0.05) : g.color("surface_container"));
-        rrect(cr, r.x, r.y, r.w, r.h, 16);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
-        if (focused) { src(cr, g.color("primary")); rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 15); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
+        if (focused) { src(cr, g.color("primary")); rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, uimetric::kControl - 1); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
         const double pad = 16, inner = r.w - 2 * pad;
         if (value.empty()) trLine(cr, hint, r.x + pad, r.y + (r.h - 18) / 2, inner, 15, false, g.color("on_surface_variant"), 0.6);
         else {
@@ -137,7 +137,7 @@ struct AutostartPage final : ToolPage {
         const double al = a.on ? 1 : 0.5;
         const bool over = hot(r, Row, i) && listArea.contains(g.px - kPad, g.py - kBarH);
         src(cr, over ? mix(g.color("on_surface"), g.color("surface_container"), 0.06) : g.color("surface_container"));
-        rrect(cr, r.x, r.y, r.w, r.h, 20);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         // the order, as a number
         text(cr, std::to_string(i + 1), r.x + 18, r.y + (r.h - 18) / 2, 15, true, g.color("on_surface_variant"), 0, 0.7 * al);
@@ -166,7 +166,7 @@ struct AutostartPage final : ToolPage {
         const double chipW = wtw + 24, chipH = 26;
         const Rect wc{xr - chipW, r.y + (r.h - chipH) / 2, chipW, chipH};
         src(cr, a.ws != 0 ? g.color("secondary_container") : g.color("surface_container_highest"), al);
-        rrect(cr, wc.x, wc.y, wc.w, wc.h, chipH / 2);
+        rrect(cr, wc.x, wc.y, wc.w, wc.h, uimetric::kSmall);
         cairo_fill(cr);
         text(cr, wl, wc.x + 12, wc.y + (chipH - wth) / 2, 13, true, a.ws != 0 ? g.color("on_secondary_container") : g.color("on_surface_variant"), 0, al);
         cairo_save(cr);
@@ -250,13 +250,13 @@ struct AutostartPage final : ToolPage {
     void drawDialog(cairo_t* cr, Rect r) {
         hits.push_back({r, DlgScrim, 0});
         src(cr, Color{0, 0, 0}, 0.5);
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_fill(cr);
         const double cw = std::min(640.0, r.w - 48), ch = std::min(r.h - 20, 490.0);
         const Rect card{r.x + (r.w - cw) / 2, r.y + (r.h - ch) / 2, cw, ch};
         hits.push_back({card, DlgCard, 0});
         src(cr, g.color("surface_container_high"));
-        rrect(cr, card.x, card.y, card.w, card.h, 30);
+        rrect(cr, card.x, card.y, card.w, card.h, uimetric::kWindow);
         cairo_fill(cr);
         const double pad = 26;
         text(cr, asT(dlgIdx < 0 ? "Add app" : "Edit app"), card.x + pad, card.y + 22, 22, true, g.color("on_surface"));
@@ -324,13 +324,13 @@ struct AutostartPage final : ToolPage {
     void drawCapture(cairo_t* cr, Rect r) {
         hits.push_back({r, CapScrim, 0});
         src(cr, Color{0, 0, 0}, 0.5);
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_fill(cr);
         const double cw = std::min(700.0, r.w - 48), ch = std::min(r.h - 20, 660.0);
         const Rect card{r.x + (r.w - cw) / 2, r.y + (r.h - ch) / 2, cw, ch};
         hits.push_back({card, CapCard, 0});
         src(cr, g.color("surface_container_high"));
-        rrect(cr, card.x, card.y, card.w, card.h, 30);
+        rrect(cr, card.x, card.y, card.w, card.h, uimetric::kWindow);
         cairo_fill(cr);
         const double pad = 26;
         text(cr, asT("Save open apps"), card.x + pad, card.y + 20, 22, true, g.color("on_surface"));
@@ -365,7 +365,7 @@ struct AutostartPage final : ToolPage {
             const Rect row{capArea.x, y, capArea.w, rowH - 4};
             const bool over = hot(row, CapToggle, static_cast<int>(i)) && capArea.contains(g.px - kPad, g.py - kBarH);
             src(cr, over && !o.dup ? mix(g.color("on_surface"), g.color("surface_container"), 0.06) : g.color("surface_container"));
-            rrect(cr, row.x, row.y, row.w, row.h, 18);
+            rrect(cr, row.x, row.y, row.w, row.h, uimetric::kControl);
             cairo_fill(cr);
             picker.drawAppIcon(cr, o.app.icon, o.app.name, row.x + 30, row.y + row.h / 2, 28, al);
             const Rect sw{row.x + row.w - 12 - 42, row.y + (row.h - 24) / 2, 42, 24};
@@ -375,7 +375,7 @@ struct AutostartPage final : ToolPage {
             measure(wl, 13, true, 0, wtw, wth);
             const Rect wc{sw.x - 12 - (wtw + 24), row.y + (row.h - 26) / 2, wtw + 24, 26};
             src(cr, o.dup || o.app.ws == 0 ? g.color("surface_container_highest") : g.color("secondary_container"), al);
-            rrect(cr, wc.x, wc.y, wc.w, wc.h, 13);
+            rrect(cr, wc.x, wc.y, wc.w, wc.h, uimetric::kSmall);
             cairo_fill(cr);
             text(cr, wl, wc.x + 12, wc.y + (26 - wth) / 2, 13, true, o.dup || o.app.ws == 0 ? g.color("on_surface_variant") : g.color("on_secondary_container"), 0, al);
             const double tx = row.x + 58, tw = std::max(80.0, wc.x - tx - 12);
@@ -392,10 +392,10 @@ struct AutostartPage final : ToolPage {
         const double w = tw + 44, h = 48;
         const Rect t{r.x + (r.w - w) / 2, r.y + r.h - h - 16, w, h};
         src(cr, Color{0, 0, 0}, 0.25);
-        rrect(cr, t.x, t.y + 3, t.w, t.h, h / 2);
+        rrect(cr, t.x, t.y + 3, t.w, t.h, uimetric::kControl);
         cairo_fill(cr);
         src(cr, g.color("secondary_container"));
-        rrect(cr, t.x, t.y, t.w, t.h, h / 2);
+        rrect(cr, t.x, t.y, t.w, t.h, uimetric::kControl);
         cairo_fill(cr);
         text(cr, toast, t.x + 22, t.y + (h - th) / 2, 15, true, g.color("on_secondary_container"));
     }

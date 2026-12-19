@@ -1,6 +1,6 @@
 # rei
 
-**A light, calm shell for MangoWC.** Small, fast, and out of your way: a bar, a launcher, a dock and a handful of tools, all native Wayland (layer-shell), in C++.
+**A light, calm shell for MangoWC.** Small, fast, and out of your way: a bar, a launcher and a handful of tools, all native Wayland (layer-shell), in C++.
 
 ![Wayland](https://img.shields.io/badge/Wayland-layer--shell-4a9eff?style=flat-square)
 ![MangoWC](https://img.shields.io/badge/MangoWC-supported-7aa2f7?style=flat-square)
@@ -36,7 +36,7 @@ I wanted a shell that feels light and not cluttered. The project is still raw, b
 ## What it is
 
 - A bar that you can shape: place it on any side, split it, give it a notch or several islands, and put the modules in the order you like. [Details](docs/bar.md)
-- A grid launcher with folders and search, a dock, notifications, and a control panel (volume, brightness, Wi-Fi, Bluetooth, power). [Launcher](docs/launcher.md) · [Control center](docs/control-center.md)
+- A grid launcher with folders and search, notifications, and a control panel (volume, brightness, Wi-Fi, Bluetooth, power). [Launcher](docs/launcher.md) · [Control center](docs/control-center.md)
 - A lock screen and a login screen. [Lock & login](docs/lock-screen.md)
 - A desktop clock, live wallpapers (video and wallpaper engine), a game overlay, a clipboard, notes, a color picker and a screenshot tool. [More tools](docs/overview.md)
 - Settings that apply right away. You rarely need to edit a config file by hand. [Settings](docs/configuration.md)

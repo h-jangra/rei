@@ -10,5 +10,3 @@ player|yt-dlp
 # Video wallpaper / lock video / thumbnails
 videos|mpv
 videos|ffmpeg6
-# Disk Manager privileged helper uses pkexec (polkit agent is core)
-disks|udisks2

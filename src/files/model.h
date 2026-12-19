@@ -1177,3 +1177,33 @@ void launchDetached(const char* program, const char* arg, const char* cwd = null
         waitpid(pid, &status, 0);
     }
 }
+
+// Runs an argument list (a custom Open With command) without a shell. False when the program is not there.
+bool launchArgv(const std::vector<std::string>& argv) {
+    if (argv.empty()) return false;
+    if (argv[0].find('/') != std::string::npos) {
+        if (access(argv[0].c_str(), X_OK) != 0) return false;
+    } else {
+        gchar* found = g_find_program_in_path(argv[0].c_str());
+        const bool there = found != nullptr;
+        g_free(found);
+        if (!there) return false;
+    }
+    const pid_t pid = fork();
+    if (pid == 0) {
+        if (fork() == 0) {
+            setsid();
+            const int null = open("/dev/null", O_RDWR);
+            if (null >= 0) { dup2(null, 0); dup2(null, 1); dup2(null, 2); }
+            std::vector<char*> args;
+            for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
+            args.push_back(nullptr);
+            execvp(args[0], args.data());
+        }
+        _exit(0);
+    }
+    if (pid < 0) return false;
+    int status;
+    waitpid(pid, &status, 0);
+    return true;
+}

@@ -34,7 +34,7 @@ EXCLUDE = {
     "screenshotCopy", "screenshotWindows", "recordAudio", "recordDesktop", "recordFps", "recordEditorCompatible", "screenshotDir", "recordDir",
     "notificationTimeout", "doNotDisturb", "keepAwake", "updatesEnable", "updatesInterval",
     "weatherCity", "weatherInterval", "weatherUnit", "preferredPlayer", "terminal", "worldClocks", "searchEngine",
-    "avatarPath", "avatarPicture", "dockPinned",
+    "avatarPath", "avatarPicture",
     "trayExceptions", "barScreens", "widgetScreen",
 }
 

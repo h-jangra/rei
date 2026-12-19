@@ -143,7 +143,6 @@ web_asset=window-frame
 toast=window-frame
 bottom_navigation=window-frame
 select_window=window-frame
-dock_to_bottom=square-bottom-up
 splitscreen=square-top-down
 padding=square-top-down
 border_style=square-top-down

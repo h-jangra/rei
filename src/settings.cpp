@@ -3,6 +3,7 @@
 #include "jsonmini.h"
 #include "identity.h"
 #include "hotcorners.h"
+#include "uimetric.h"
 #include "oled.h"
 #include "bubble.h"
 #include "elastic.h"
@@ -352,23 +353,6 @@ std::vector<Page> makePages() {
         {Toggle, "lockPlayer", "Show the player", "While music plays, the lock screen shows the title, the artist and the controls on the right side.", {}},
         {Choice, "lockScreens", "Lock screen monitors", "Pick the screens that show the full lock screen. Other screens show the dimmed wallpaper.", {}},
         {Toggle, "sys:greeter", "Login screen", "The rei screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.", {}},
-        {Toggle, "dock", "Dock", "A floating dock at the edge of the screen with your pinned apps and the ones that are open."},
-        {Choice, "dockPosition", "Position", "Which edge of the screen the dock sits on.", {{"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}, {"top", "Top"}}},
-        {Choice, "dockScreen", "Dock on screen", "The screen where the dock is shown.", {}},
-        {Toggle, "dockLauncher", "Apps button", "A button at the right end of the dock. A click pops a grid of every app over it.", {}},
-        {Toggle, "dockHug", "Hug the screen", "The dock sits on the screen edge with flared corners, as the bar does in the hug style, instead of floating.", {}},
-        {Toggle, "dockBackground", "Background", "Draw the dock card behind the icons. Off leaves only the icons, with no card, shadow or border.", {}},
-        {Slider, "dockRounding", "Rounding", "How round the corners of the dock are. The highest values make a full pill.", {}, 8, 40, 1, "px"},
-        {Slider, "dockSpacing", "App spacing", "The space between the icons of the dock.", {}, 0, 24, 1, "px"},
-        {Slider, "dockBorder", "Border", "The width of a line around the dock and its apps grid. 0 for none.", {}, 0, 6, 1, "px"},
-        {Swatch, "dockBorderColor", "Border color", "The color of that line.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
-        {Toggle, "dockMedia", "Media Player", "Shows what is playing in the dock, after the pinned apps: the cover, the artist and the title, with play and pause and next buttons. Right click for previous and the full player.", {}},
-        {Toggle, "dockPin", "Pin button", "A button at the start of the dock that turns auto-hide on and off.", {}},
-        {Choice, "dockAutoHide", "Auto-hide", "Hide the dock until the pointer touches its edge of the screen. Smart: it shows while the workspace is empty and hides when a window opens. Off: it stays on screen and windows do not go under it.", {{"0", "Off"}, {"1", "Always"}, {"2", "Smart"}}},
-        {Toggle, "dockMagnify", "Magnify icons", "The icons under the pointer grow as it passes over them."},
-        {Slider, "dockMagnification", "Magnification", "How big the icon under the pointer gets.", {}, 100, 220, 10, "%"},
-        {Slider, "dockIconSize", "Icon size", "The size of the dock icons.", {}, 28, 72, 2, "px"},
-        {Text, "dockPinned", "Pinned apps", "Desktop ids or window classes, separated by commas. You can also pin from the right click menu of an icon. Type - for none."},
         {Choice, "osdPosition", "OSD position", "Where the volume and brightness bar appears.", {{"right", "Right"}, {"left", "Left"}, {"top", "Top"}, {"bottom", "Bottom"}}},
         {Slider, "osdTimeout", "OSD time", "How long the volume and brightness bar stays on screen.", {}, 500, 6000, 250, "ms"},
         {Toggle, "overviewLive", "Live windows", "The overview shows the windows moving, as they are. Off: a box with the app icon instead, which is lighter.", {}},
@@ -536,7 +520,7 @@ std::vector<Page> makePages() {
         else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"rule:add", "Rules"}, {"mangoReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
-        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"dock", "Dock"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
+        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
@@ -559,7 +543,7 @@ const ModInfo kMods[] = {{"workspaces", "Workspaces", "widget-4"}, {"media", "Pl
                          {"network", "Network", "wi-fi-router"}, {"volume", "Volume", "volume-loud"}, {"bluetooth", "Bluetooth", "bluetooth"}, {"drives", "Removable drives", "flash-drive"}, {"privacy", "Privacy indicators", "shield-check"}, {"clock", "Clock", "clock-circle"},
                          {"notifications", "Notifications", "bell"}, {"settings", "Settings", "settings"}, {"avatar", "Avatar", "user-circle"}, {"battery", "Battery", "battery-full"}, {"systray", "System tray", "widget-2"}, {"resources", "Resources", "cpu"}, {"launcher", "Launcher", "magnifer"}, {"power", "Power", "power"}, {"tools", "Tools", "ruler-pen/list"}, {"updates", "Updates", "download-square"},
                          {"weather", "Weather", "cloud-sun"}, {"keyboard", "Keyboard layout", "keyboard"}, {"activewindow", "Active window", "window-frame"}, {"divider", "Divider", "menu-dots"},
-                         {"visualizer", "Visualizer", "soundwave"}, {"docktopanel", "Dock to panel", "layers-minimalistic"}, {"layout", "Layout", "widget-5"}};
+                         {"visualizer", "Visualizer", "soundwave"}, {"layout", "Layout", "widget-5"}};
 const ModInfo* modInfo(const std::string& id) {
     for (const auto& m : kMods) if (id == m.id) return &m;
     return nullptr;
@@ -577,7 +561,7 @@ struct Hit {
 struct RowLayout { double y = 0, h = 0, ctrlX = 0, ctrlW = 0, textH = 0; std::vector<Rect> chips; Rect ctrl; double titleH = 0; };
 struct Layout { std::vector<RowLayout> rows; double contentH = 0; };
 
-constexpr double kMargin = 16, kSideW = 248, kGap = 16, kRadius = 28, kHeader = 88, kPadX = 36;
+constexpr double kMargin = 16, kSideW = 248, kGap = 16, kRadius = uimetric::kWindow, kHeader = 88, kPadX = 36;
 constexpr int kDefaultW = 1000, kDefaultH = 720;
 
 struct WebappItem { std::string id, name, url, icon; };
@@ -797,28 +781,11 @@ void loadConfig() {
     g.val.insert({"osdPosition", "right"});
     g.val.insert({"volumeOsdPosition", "default"});
     g.val.insert({"osdTimeout", "2000"});
-    g.val.insert({"dock", "0"});
-    g.val.insert({"dockAutoHide", "0"});
-    g.val.insert({"dockPin", "0"});
-    g.val.insert({"dockMedia", "0"});
-    g.val.insert({"dockLauncher", "0"});
-    g.val.insert({"dockHug", "0"});
-    g.val.insert({"dockBackground", "1"});
-    g.val.insert({"dockPosition", "bottom"});
-    g.val.insert({"dockScreen", ""});
     g.val.insert({"perMonitorWallpapers", "0"});
     g.val.insert({"wallpaperPrimaryMonitor", ""});
     g.val.insert({"wallpaperAuto", "0"});
     g.val.insert({"wallpaperAutoMin", "30"});
     g.val.insert({"wallpaperAutoFavs", "0"});
-    g.val.insert({"dockRounding", "40"});
-    g.val.insert({"dockSpacing", "6"});
-    g.val.insert({"dockBorder", "0"});
-    g.val.insert({"dockBorderColor", "primary"});
-    g.val.insert({"dockMagnify", "1"});
-    g.val.insert({"dockMagnification", "140"});
-    g.val.insert({"dockIconSize", "44"});
-    g.val.insert({"dockPinned", "kitty,firefox,org.kde.dolphin"});
     g.val.insert({"fakeRoundingSize", "0"});
     g.val.insert({"centeredWallpaper", "0"});
     g.val.insert({"centeredWallpaperShape", "Cookie7Sided"});
@@ -1105,11 +1072,6 @@ void loadScreens() {
         const auto& selected = g.val["hotCornerScreen"];
         if (g_screens.size() < 2 || std::find(g_screens.begin(), g_screens.end(), selected) == g_screens.end())
             selectHotCornerScreen("");
-    }
-    if (Row* r = rowByKey("dockScreen")) {
-        r->opts.clear();
-        r->opts.push_back({"", "First screen"});
-        for (const auto& name : g_screens) r->opts.push_back({name, name});
     }
     if (Row* r = rowByKey("widgetScreen")) {
         r->opts.clear();
@@ -1709,7 +1671,7 @@ void drawWidgetPreview(cairo_t* cr, const std::string& id, double x, double y, d
     auto disc = [&](double cx, double cy, double r, const Color& c, double a) { cairo_new_sub_path(cr); cairo_arc(cr, cx, cy, r, 0, 2 * M_PI); src(cr, c, a); cairo_fill(cr); };
     const Color onS = g.color("on_surface"), prim = g.color("primary"), outl = g.color("outline");
     cairo_save(cr);
-    rrect(cr, x, y, w, h, 16);
+    rrect(cr, x, y, w, h, uimetric::kControl);
     ClipGroup cutCard;
     beginClipGroup(cr, cutCard);
     if (id == "todo") {
@@ -2301,7 +2263,7 @@ void rebuildRuleRows() {
             for (const auto& w : g_openWindows) if (seen.insert(w.first).second) r.opts.push_back({w.first, w.first});
             char exe[4096]; const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
             const std::string dir = n > 0 ? std::string(exe, static_cast<size_t>(n)).substr(0, std::string(exe, static_cast<size_t>(n)).rfind('/') + 1) : "";
-            for (const char* name : {"settings", "tools", "player", "files", "text", "images", "calculator", "viewer", "disks", "videos", "software"}) {
+            for (const char* name : {"settings", "tools", "player", "files", "text", "images", "calculator", "viewer", "videos", "software"}) {
                 const std::string cls = std::string("rei-") + name;
                 if (!dir.empty() && access((dir + cls).c_str(), X_OK) == 0 && seen.insert(cls).second) r.opts.push_back({cls, cls});
             }
@@ -2585,11 +2547,11 @@ void drawAbout(cairo_t* cr, double scroll, bool live, bool hotTile, bool hotDots
     const double oy = -scroll, inner = cardW() - 2 * kPadX;
     {
         const double hy = heroY + oy;
-        rrect(cr, kPadX, hy, inner, kHeroH, 28);
+        rrect(cr, kPadX, hy, inner, kHeroH, uimetric::kWindow);
         src(cr, g.color("surface_container_high"));
         cairo_fill(cr);
         cairo_save(cr);
-        rrect(cr, kPadX, hy, inner, kHeroH, 28);
+        rrect(cr, kPadX, hy, inner, kHeroH, uimetric::kWindow);
         cairo_clip(cr);
         shapePath(cr, "Cookie12Sided", kPadX + inner - 190, hy - 60, 280);
         src(cr, primary, 0.08);
@@ -2625,7 +2587,7 @@ void drawAbout(cairo_t* cr, double scroll, bool live, bool hotTile, bool hotDots
             double cw = 0, ch = 0;
             measure(c, 13, false, 0, cw, ch);
             if (chipX + cw + 28 > kPadX + inner - 16) break;
-            rrect(cr, chipX, chipY, cw + 28, 32, 16);
+            rrect(cr, chipX, chipY, cw + 28, 32, uimetric::kControl);
             src(cr, g.color("surface_container_highest"));
             cairo_fill(cr);
             text(cr, c, chipX + 14, chipY + (32 - ch) / 2, 13, false, onSurface);
@@ -2638,7 +2600,7 @@ void drawAbout(cairo_t* cr, double scroll, bool live, bool hotTile, bool hotDots
             const double bw = 26 + 8 + lw + 28, bx = kPadX + inner - 20 - bw;
             const Rect b{bx, chipY, bw, 32};
             if (live) g.hits.push_back({{b.x, b.y - oy, b.w, b.h}, -1, kAboutDotsOpt, Action});
-            rrect(cr, b.x, b.y, b.w, b.h, 16);
+            rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
             src(cr, hotDots ? mix(g.color("on_primary"), primary, 0.14) : primary);
             cairo_fill(cr);
             icon(cr, "refresh", b.x + 14, b.y + 6, 20, g.color("on_primary"));
@@ -2650,7 +2612,7 @@ void drawAbout(cairo_t* cr, double scroll, bool live, bool hotTile, bool hotDots
         const bool click = std::string(a.label) == "Updates";
         const bool hot = click && hotTile;
         if (click && live) g.hits.push_back({a.r, -1, -1, Action});
-        rrect(cr, r.x, r.y, r.w, r.h, 22);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         src(cr, hot ? mix(g.color("primary"), g.color("surface_container_high"), 0.14) : g.color("surface_container_high"));
         cairo_fill(cr);
         if (click) icon(cr, "arrow-right-up", r.x + r.w - kTilePad - 20, r.y + kTilePad, 20, hot ? g.color("primary") : variant);
@@ -2692,7 +2654,6 @@ bool rowAvailable(const Row& r) {
     if (r.key == "mango:shadowBlur") return g.val["mango:shadows"] == "1";
     if (r.key == "mon:enabled") return g_mons.size() > 1;
     if (r.key == "magnifier") return false;
-    if (r.key == "dockAutoHide" || r.key == "dockPin" || r.key == "dockMedia" || r.key == "dockLauncher" || r.key == "dockMagnify" || r.key == "dockIconSize" || r.key == "dockPinned") return g.val["dock"] == "1";
     if (r.key == "groupLooksReset") return g.val["groupStyle"] == "separated" && (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom");
     if (r.key == "groupSpacing") return g.val["layoutFor"] != "v" && (g.val["groupStyle"] == "pills" || g.val["groupStyle"] == "separated");
     if (r.key == "barSpacing") return g.val["layoutFor"] != "v" && g.val["groupStyle"] != "pills" && g.val["groupStyle"] != "separated";  // (the cells set the gap)
@@ -2700,10 +2661,6 @@ bool rowAvailable(const Row& r) {
     if (r.key == "animStyle" || r.key == "animSpeed") return g.val["animEnabled"] == "1";
     if (r.key == "lockAnimationPace") return g.val["animEnabled"] == "1" && g.val["lockAnimation"] != "none";
     if (r.key == "wallpaperAutoMin" || r.key == "wallpaperAutoFavs") return g.val["wallpaperAuto"] == "1";
-    if (r.key == "dockPosition" || r.key == "dockHug" || r.key == "dockBackground" || r.key == "dockRounding" || r.key == "dockSpacing" || r.key == "dockBorder") return g.val["dock"] == "1";
-    if (r.key == "dockBorderColor") return g.val["dock"] == "1" && g.val["dockBorder"] != "0" && g.val["dockBackground"] != "0";
-    if (r.key == "dockMagnification") return g.val["dock"] == "1" && g.val["dockMagnify"] == "1";
-    if (r.key == "dockScreen") return g.val["dock"] == "1" && g_screens.size() > 1;
     if (r.key == "wallpaperPrimaryMonitor") return g_screens.size() > 1 && g.val["perMonitorWallpapers"] == "1";
     if (r.key == "hotCornerScreen") return g_screens.size() > 1 && g.val["hotCorners"] == "1";
     if (r.key == "barScreens" || r.key == "widgetScreen" || r.key == "lockScreens" || r.key == "perMonitorWallpapers") return g_screens.size() > 1;
@@ -2773,8 +2730,8 @@ bool rowShown(int pi, const Row& r) {
 }
 constexpr double kChipsY = 76, kChipH = 32, kChipGap = 8;
 constexpr bool kChipFillSlides = false;
-constexpr double kMenuRadius = 4;
-constexpr double kChoiceBtnH = 40, kChipRadius = 8;
+constexpr double kMenuRadius = uimetric::kSmall;
+constexpr double kChoiceBtnH = 40, kChipRadius = uimetric::kControl;
 double cardW();
 std::vector<Rect> chipRects(int pi) {
     std::vector<Rect> out;
@@ -2830,7 +2787,7 @@ double edChipW(const std::string& id) {
 }
 void drawDisplayMap(cairo_t* cr, int rowIdx, const Rect& canvas, double oy, bool live) {
     const Color primary = g.color("primary"), onSurface = g.color("on_surface"), variant = g.color("on_surface_variant");
-    rrect(cr, canvas.x, canvas.y + oy, canvas.w, canvas.h, 20);
+    rrect(cr, canvas.x, canvas.y + oy, canvas.w, canvas.h, uimetric::kWindow);
     src(cr, g.color("surface_container"));
     cairo_fill(cr);
     if (g_mons.empty()) {
@@ -2919,7 +2876,7 @@ void drawDisplayMap(cairo_t* cr, int rowIdx, const Rect& canvas, double oy, bool
             hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
         }
         const bool disabled = k == 1 && g_mons.size() < 2;
-        rrect(cr, b.x, b.y + oy, b.w, b.h, b.h / 2);
+        rrect(cr, b.x, b.y + oy, b.w, b.h, uimetric::kControl);
         src(cr, hot && !disabled ? mix(primary, g.color("secondary_container"), 0.14) : g.color("secondary_container"), disabled ? 0.5 : 1);
         cairo_fill(cr);
         text(cr, labels[k], b.x + 18, b.y + oy + (b.h - th) / 2, 14, true, g.color("on_secondary_container"), 0, disabled ? 0.5 : 1);
@@ -3392,7 +3349,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
         const RowLayout& rl = L.rows[i];
         const double oy = -scroll;
         if (const double lit = live ? searchFlash(pi, static_cast<int>(i)) : 0; lit > 0.01) {  // the row the search led to
-            rrect(cr, kPadX - 14, rl.y + oy + 2, cardW() - 2 * kPadX + 28, rl.h - 4, 18);
+            rrect(cr, kPadX - 14, rl.y + oy + 2, cardW() - 2 * kPadX + 28, rl.h - 4, uimetric::kControl);
             src(cr, primary, 0.28 * lit);
             cairo_fill(cr);
         }
@@ -3453,10 +3410,10 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
                 const double cy0 = y0 + oy;
-                rrect(cr, x, cy0, kWcW, kWcH, 24);
+                rrect(cr, x, cy0, kWcW, kWcH, uimetric::kWindow);
                 src(cr, on ? mix(g.color("secondary_container"), chip, 0.55) : hot ? mix(primary, chip, 0.12) : chip);
                 cairo_fill(cr);
-                if (on) { rrect(cr, x + 1, cy0 + 1, kWcW - 2, kWcH - 2, 23); src(cr, primary); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
+                if (on) { rrect(cr, x + 1, cy0 + 1, kWcW - 2, kWcH - 2, uimetric::kWindow - 1); src(cr, primary); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
                 drawWidgetPreview(cr, r.opts[k].first, x + 10, cy0 + 10, kWcW - 20, kWcH - 54);
                 text(cr, r.opts[k].second, x + 14, cy0 + kWcH - 34, 14, true, onSurface);
                 const double sx = x + kWcW - 16 - 36, sy = cy0 + kWcH - 36;
@@ -3489,15 +3446,15 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     g.hits.push_back({{x, y0, tcw, tch}, static_cast<int>(i), k, ThemeCards});
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
-                rrect(cr, x, cy0, tcw, tch, 24);
+                rrect(cr, x, cy0, tcw, tch, uimetric::kWindow);
                 src(cr, on ? mix(g.color("secondary_container"), chip, 0.55) : hot ? mix(primary, chip, 0.12) : chip);
                 cairo_fill(cr);
-                if (on) { rrect(cr, x + 1, cy0 + 1, tcw - 2, tch - 2, 23); src(cr, primary); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
+                if (on) { rrect(cr, x + 1, cy0 + 1, tcw - 2, tch - 2, uimetric::kWindow - 1); src(cr, primary); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
                 const double px = x + 10, py = cy0 + 10, pw = tcw - 20, ph = tch - 56;
                 const ThemeInfo* th = nullptr;
                 for (const auto& t : g_themes) if (t.id == id) th = &t;
                 cairo_save(cr);
-                rrect(cr, px, py, pw, ph, 16);
+                rrect(cr, px, py, pw, ph, uimetric::kControl);
                 ClipGroup cutP;
                 beginClipGroup(cr, cutP);
                 if (th) {
@@ -3532,7 +3489,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 endClipGroup(cr, cutP);
                 cairo_restore(cr);
                 if (!th && id == "+") {
-                    rrect(cr, px + 0.75, py + 0.75, pw - 1.5, ph - 1.5, 15.5);
+                    rrect(cr, px + 0.75, py + 0.75, pw - 1.5, ph - 1.5, uimetric::kControl - 0.5);
                     const double dash[2] = {5, 4};
                     cairo_set_dash(cr, dash, 2, 0);
                     src(cr, variant, 0.55); cairo_set_line_width(cr, 1.5); cairo_stroke(cr);
@@ -3549,7 +3506,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             text(cr, descOf(r), kPadX, rl.y + oy + 22, 12.5, false, variant, tw0);
             const double gy = rl.y + 22 + rl.textH + 16;
             if (r.opts.empty()) {
-                rrect(cr, kPadX, gy + oy, tw0, 64, 20);
+                rrect(cr, kPadX, gy + oy, tw0, 64, uimetric::kWindow);
                 src(cr, chip);
                 cairo_fill(cr);
                 text(cr, "No presets yet. Save the current look above.", kPadX + 20, gy + oy + 22, 14, false, variant, tw0 - 40);
@@ -3576,12 +3533,12 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     hotO = g.hoverHit == card + 1;
                     hotD = g.hoverHit == card + 2;
                 }
-                rrect(cr, x, cy0, tcw, tch, 24);
+                rrect(cr, x, cy0, tcw, tch, uimetric::kWindow);
                 src(cr, hot ? mix(primary, chip, 0.12) : chip);
                 cairo_fill(cr);
                 const double px = x + 10, py = cy0 + 10, pw = tcw - 20, ph = tch - 20 - 52;
                 cairo_save(cr);
-                rrect(cr, px, py, pw, ph, 16);
+                rrect(cr, px, py, pw, ph, uimetric::kControl);
                 ClipGroup cutP;
                 beginClipGroup(cr, cutP);
                 cairo_surface_t* pic = nullptr;
@@ -3747,7 +3704,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 const double w = bw + 28 + 22, h = kEdClearH;
                 const Rect b = {kPadX + tw0 - w, rl.y + 22 + rl.textH + kEdClearGapTop, w, h};
                 if (live) g.hits.push_back({b, static_cast<int>(i), -1, Action});
-                rrect(cr, b.x, b.y + oy, b.w, b.h, h / 2);
+                rrect(cr, b.x, b.y + oy, b.w, b.h, uimetric::kControl);
                 src(cr, armed ? g.color("error_container") : hotNow ? mix(primary, g.color("secondary_container"), 0.18) : g.color("secondary_container"));
                 cairo_fill(cr);
                 const Color ink = g.color(armed ? "on_error_container" : "on_secondary_container");
@@ -3762,12 +3719,12 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             for (int k = 0; k < 4; k++) {
                 const Rect b = G.lane[k];
                 const bool hotLane = g.drag.on && g.drag.hoverLane == k;
-                rrect(cr, b.x, b.y + oy, b.w, b.h, 20);
+                rrect(cr, b.x, b.y + oy, b.w, b.h, uimetric::kWindow);
                 src(cr, k == 3 ? g.color("surface_container") : g.color("surface_container_high"));
                 cairo_fill(cr);
-                if (hotLane) { rrect(cr, b.x + 1, b.y + oy + 1, b.w - 2, b.h - 2, 19); src(cr, primary); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
+                if (hotLane) { rrect(cr, b.x + 1, b.y + oy + 1, b.w - 2, b.h - 2, uimetric::kWindow - 1); src(cr, primary); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
                 if (k == 1 && edCenterLocked()) {
-                    rrect(cr, b.x, b.y + oy, b.w, b.h, 20);
+                    rrect(cr, b.x, b.y + oy, b.w, b.h, uimetric::kWindow);
                     src(cr, g.color("surface"), 0.55);
                     cairo_fill(cr);
                     const double sz = std::clamp(std::min(b.w - 40, b.h - 40), 40.0, 84.0);
@@ -3783,7 +3740,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             for (const EdChip& c : G.chips) {
                 const double cy = c.r.y + oy;
                 if (c.gap) {
-                    rrect(cr, c.r.x + 1, cy + 1, c.r.w - 2, c.r.h - 2, 16);
+                    rrect(cr, c.r.x + 1, cy + 1, c.r.w - 2, c.r.h - 2, uimetric::kControl);
                     src(cr, primary, 0.7); cairo_set_line_width(cr, 2); cairo_stroke(cr);
                     continue;
                 }
@@ -3793,7 +3750,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     g.hits.push_back({c.r, static_cast<int>(i), c.lane * 100 + c.idx, Widgets});
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
-                rrect(cr, c.r.x, cy, c.r.w, c.r.h, 17);
+                rrect(cr, c.r.x, cy, c.r.w, c.r.h, uimetric::kControl);
                 const Color base = c.lane == 3 ? chip : g.color("secondary_container");
                 src(cr, hot ? mix(primary, base, 0.14) : base);
                 cairo_fill(cr);
@@ -3853,7 +3810,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             const Rect b = {rl.ctrlX + rl.ctrlW - w, rl.ctrl.y + oy, w, 38};
             if (live) g.hits.push_back({{b.x, rl.ctrl.y, b.w, b.h}, static_cast<int>(i), -1, Action});
             const bool hot = live && hv.row == static_cast<int>(i);
-            rrect(cr, b.x, b.y, b.w, b.h, 19);
+            rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
             src(cr, armed ? g.color("error_container") : hot ? mix(primary, g.color("secondary_container"), 0.18) : g.color("secondary_container"));
             cairo_fill(cr);
             const Color ink = g.color(armed ? "on_error_container" : "on_secondary_container");
@@ -3863,13 +3820,13 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             const double iy = rl.y + oy + (rl.h - 32) / 2;
             if (cairo_surface_t* im = webIcon(r.unit)) {
                 cairo_save(cr);
-                rrect(cr, kPadX, iy, 32, 32, 8);
+                rrect(cr, kPadX, iy, 32, 32, uimetric::kControl);
                 cairo_clip(cr);
                 cairo_set_source_surface(cr, im, kPadX, iy);
                 cairo_paint(cr);
                 cairo_restore(cr);
             } else {
-                rrect(cr, kPadX, iy, 32, 32, 16);
+                rrect(cr, kPadX, iy, 32, 32, uimetric::kControl);
                 src(cr, chip);
                 cairo_fill(cr);
                 icon(cr, "global", kPadX + 6, iy + 6, 20, variant);
@@ -3884,14 +3841,14 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
                 const bool danger = opt == 1;
-                rrect(cr, b.x, b.y, b.w, b.h, 17);
+                rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
                 src(cr, hot ? mix(danger ? g.color("error") : primary, chip, 0.22) : chip);
                 cairo_fill(cr);
                 icon(cr, names[opt], b.x + 7, b.y + 7, 20, hot ? (danger ? g.color("error") : primary) : variant);
             }
         } else if (r.kind == Rule) {
             const double iy = rl.y + oy + (rl.h - 32) / 2;
-            rrect(cr, kPadX, iy, 32, 32, 16);
+            rrect(cr, kPadX, iy, 32, 32, uimetric::kControl);
             src(cr, chip);
             cairo_fill(cr);
             const std::string letter = r.title.empty() ? "?" : std::string(1, static_cast<char>(std::toupper(static_cast<unsigned char>(r.title[0]))));
@@ -3907,7 +3864,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
                 const bool danger = opt == 1, lit = opt == 0 && openRule;
-                rrect(cr, b.x, b.y, b.w, b.h, 17);
+                rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
                 src(cr, lit ? primary : hot ? mix(danger ? g.color("error") : primary, chip, 0.22) : chip);
                 cairo_fill(cr);
                 icon(cr, names[opt], b.x + 7, b.y + 7, 20, lit ? onPrimary : hot ? (danger ? g.color("error") : primary) : variant);
@@ -3924,11 +3881,11 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
                 c.y += oy;
-                rrect(cr, c.x, c.y, c.w, c.h, 22);
+                rrect(cr, c.x, c.y, c.w, c.h, uimetric::kWindow);
                 src(cr, active ? g.color("secondary_container") : hot ? mix(primary, chip, 0.14) : chip);
                 cairo_fill(cr);
                 if (active) {
-                    rrect(cr, c.x + 1, c.y + 1, c.w - 2, c.h - 2, 21);
+                    rrect(cr, c.x + 1, c.y + 1, c.w - 2, c.h - 2, uimetric::kWindow - 1);
                     src(cr, primary);
                     cairo_set_line_width(cr, 2);
                     cairo_stroke(cr);
@@ -3954,11 +3911,11 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
                 c.y += oy;
-                rrect(cr, c.x, c.y, c.w, c.h, 20);
+                rrect(cr, c.x, c.y, c.w, c.h, uimetric::kWindow);
                 src(cr, active ? g.color("secondary_container") : hot ? mix(primary, chip, 0.14) : chip);
                 cairo_fill(cr);
                 if (active) {
-                    rrect(cr, c.x + 1, c.y + 1, c.w - 2, c.h - 2, 19);
+                    rrect(cr, c.x + 1, c.y + 1, c.w - 2, c.h - 2, uimetric::kWindow - 1);
                     src(cr, primary);
                     cairo_set_line_width(cr, 2);
                     cairo_stroke(cr);
@@ -3991,7 +3948,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 }
                 c.y += oy;
                 const double sp = springValue("ch:" + r.key + ":" + r.opts[o].first, active ? 1.0 : 0.0), spc = std::clamp(sp, 0.0, 1.0);
-                const double radius = std::max(4.0, c.h / 2 - (c.h / 2 - 12) * sp);
+                const double radius = uimetric::kControl;
                 const Color fill = mix(primary, g.color("secondary_container"), spc), ink = mix(onPrimary, g.color("on_secondary_container"), spc);
                 rrect(cr, c.x, c.y, c.w, c.h, radius);
                 src(cr, fill);
@@ -4014,10 +3971,10 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
                 c.y += oy;
-                rrect(cr, c.x, c.y, c.w, c.h, 16);
+                rrect(cr, c.x, c.y, c.w, c.h, uimetric::kWindow);
                 src(cr, active ? mix(g.color("secondary_container"), chip, 0.55) : hot ? mix(primary, chip, 0.12) : chip);
                 cairo_fill(cr);
-                if (active) { rrect(cr, c.x + 1, c.y + 1, c.w - 2, c.h - 2, 15); src(cr, primary); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
+                if (active) { rrect(cr, c.x + 1, c.y + 1, c.w - 2, c.h - 2, uimetric::kWindow - 1); src(cr, primary); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
                 drawStyleMock(cr, r.key, r.opts[o].first, c.x + 8, c.y + 8, c.w - 16, c.h - 38);
                 double tw = 0, h2 = 0;
                 measure(r.opts[o].second, 13, active, 0, tw, h2);
@@ -4184,7 +4141,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 src(cr, g.color("surface_container"));
                 cairo_fill(cr);
                 const Rect sf = {bt.x + 8, ly + 8, bt.w - 16, 40};
-                rrect(cr, sf.x, sf.y, sf.w, sf.h, 20);
+                rrect(cr, sf.x, sf.y, sf.w, sf.h, uimetric::kControl);
                 src(cr, g.color("surface_container_highest"));
                 cairo_fill(cr);
                 icon(cr, "magnifer", sf.x + 14, sf.y + 11, 18, g.color("on_surface_variant"));
@@ -4319,10 +4276,10 @@ void drawDragGhost(cairo_t* cr) {
     const double lx = g.px - (kMargin + kSideW + kGap), ly = g.py - kMargin;
     const ModInfo* m = modInfo(g.drag.id);
     const double w = g.drag.w, x = lx - w / 2, y = ly - kEdChipH / 2;
-    rrect(cr, x + 1, y + 3, w, kEdChipH, 17);
+    rrect(cr, x + 1, y + 3, w, kEdChipH, uimetric::kControl);
     src(cr, Color{0, 0, 0}, 0.25);
     cairo_fill(cr);
-    rrect(cr, x, y, w, kEdChipH, 17);
+    rrect(cr, x, y, w, kEdChipH, uimetric::kControl);
     src(cr, g.color("primary"));
     cairo_fill(cr);
     icon(cr, m ? m->icon : "widget-4", x + 14, y + 9, 16, g.color("on_primary"));
@@ -4610,7 +4567,7 @@ void drawSearchResults(cairo_t* cr) {
         if (y + kSearchItemH < kHeader || y > cardH()) continue;
         const SearchHit& h = g_searchHits[i];
         const bool on = static_cast<int>(i) == g.searchSel;
-        if (on) { rrect(cr, 16, y + 2, cardW() - 32, kSearchItemH - 4, 20); src(cr, g.color("secondary_container")); cairo_fill(cr); }
+        if (on) { rrect(cr, 16, y + 2, cardW() - 32, kSearchItemH - 4, uimetric::kControl); src(cr, g.color("secondary_container")); cairo_fill(cr); }
         const Color ink = on ? g.color("on_secondary_container") : onSurface, sub = on ? g.color("on_secondary_container") : variant;
         icon(cr, g.pages[h.page].icon, 38, y + (kSearchItemH - 22) / 2, 22, sub);
         const double tx = 80, tw = cardW() - tx - 36;
@@ -4628,13 +4585,14 @@ void drawSearchPill(cairo_t* cr) {
     const double t = std::min(1.0, searchT());
     const Color onSurface = g.color("on_surface"), variant = g.color("on_surface_variant"), primary = g.color("primary");
     const bool hot = g.hoverSearch && !g.searchOpen;
-    // closed: the same filled circle as the close button; it opens into an outlined pill
-    rrect(cr, s.x, s.y, s.w, s.h, s.h / 2);
+    // closed: the same filled circle as the close button; it opens into an outlined field
+    const double rad = s.h / 2 + (uimetric::kControl - s.h / 2) * t;
+    rrect(cr, s.x, s.y, s.w, s.h, rad);
     const Color closed = hot ? mix(g.color("on_surface"), g.color("surface_container_highest"), 0.08) : g.color("surface_container_highest");
     src(cr, mix(g.color("surface_container_low"), closed, t));
     cairo_fill(cr);
     if (t > 0.01) {
-        rrect(cr, s.x + 0.75, s.y + 0.75, s.w - 1.5, s.h - 1.5, s.h / 2 - 0.75);
+        rrect(cr, s.x + 0.75, s.y + 0.75, s.w - 1.5, s.h - 1.5, rad - 0.75);
         src(cr, primary, std::min(1.0, t));
         cairo_set_line_width(cr, 2);
         cairo_stroke(cr);
@@ -4700,7 +4658,7 @@ void render() {
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    rrect(cr, 0, 0, W, H, 36);
+    rrect(cr, 0, 0, W, H, uimetric::kWindow);
     src(cr, g.color("background"));
     cairo_fill(cr);
 
@@ -4728,7 +4686,7 @@ void render() {
         const size_t i1 = std::min(i0 + 1, shown.size() - 1);
         const double f = std::clamp(pos - static_cast<double>(i0), 0.0, 1.0);
         const double y = shown[i0].y + (shown[i1].y - shown[i0].y) * f + (pos < 0 ? pos * 54 : pos > shown.size() - 1 ? (pos - static_cast<double>(shown.size() - 1)) * 54 : 0);
-        rrect(cr, shown[i0].x, y, shown[i0].w, shown[i0].h, 23);
+        rrect(cr, shown[i0].x, y, shown[i0].w, shown[i0].h, uimetric::kControl);
         src(cr, g.color("secondary_container"), g.pillA);
         cairo_fill(cr);
     }
@@ -4736,7 +4694,7 @@ void render() {
         if (g.pages[i].hidden) continue;
         const bool chosen = static_cast<int>(i) == g.page, hot = static_cast<int>(i) == g.hoverSide;
         const bool active = sliding ? std::fabs(g.sideAnim.pos - ordinal[i]) < 0.5 : chosen;
-        rrect(cr, sr[i].x, sr[i].y, sr[i].w, sr[i].h, 23);
+        rrect(cr, sr[i].x, sr[i].y, sr[i].w, sr[i].h, uimetric::kControl);
         if (active && !sliding) { src(cr, g.color("secondary_container")); cairo_fill(cr); }
         else if (hot && !active) { src(cr, g.color("surface_container_highest"), 0.8); cairo_fill(cr); }
         else cairo_new_path(cr);

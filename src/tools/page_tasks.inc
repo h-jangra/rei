@@ -473,10 +473,10 @@ struct TasksPage : ToolPage, TkProcessSample {
     // A tile of the machine: a big icon over a soft shape (like the hero of the resources popup), the number, and the live graph along the bottom.
     void drawTile(cairo_t* cr, const Rect& r, const char* title, const std::string& big, const std::string& sub, const std::vector<double>& h, double maxV, const char* bg, const char* fg, const char* ic) {
         src(cr, g.color(bg));
-        rrect(cr, r.x, r.y, r.w, r.h, 26);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_fill(cr);
         cairo_save(cr);
-        rrect(cr, r.x, r.y, r.w, r.h, 26);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_clip(cr);
         shapePath(cr, "Cookie9Sided", r.x + r.w - 150, r.y - 70, 190);
         src(cr, g.color(fg), 0.10);
@@ -493,7 +493,7 @@ struct TasksPage : ToolPage, TkProcessSample {
     void button(cairo_t* cr, const Rect& r, const char* label, const char* ic, bool enabled, bool hot, const char* bg, const char* fg) {
         const Color b = g.color(bg), f = g.color(fg);
         src(cr, enabled ? (hot ? mix(f, b, 0.12) : b) : g.color("surface_container_high"), 1);
-        rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         const Color c = enabled ? f : g.color("outline");
         ::icon(cr, ic, r.x + 16, r.y + (r.h - 20) / 2, 20, c);
@@ -505,7 +505,7 @@ struct TasksPage : ToolPage, TkProcessSample {
     void heat(cairo_t* cr, const Rect& r, double level) {
         if (level <= 0.02) return;
         src(cr, g.color("primary"), std::clamp(level, 0.0, 1.0) * 0.38);
-        rrect(cr, r.x, r.y + 5, r.w, r.h - 10, 10);
+        rrect(cr, r.x, r.y + 5, r.w, r.h - 10, uimetric::kSmall);
         cairo_fill(cr);
     }
 
@@ -524,13 +524,13 @@ struct TasksPage : ToolPage, TkProcessSample {
             const double tableTop = toolbar + 44 + kTkGap;
             src(cr, g.color("surface_container"));
             for (int i = 0; i < 4; ++i) {
-                rrect(cr, i * (tileW + kTkGap), 0, tileW, kTkTileH, 20);
+                rrect(cr, i * (tileW + kTkGap), 0, tileW, kTkTileH, uimetric::kWindow);
                 cairo_fill(cr);
             }
-            rrect(cr, 0, toolbar, w, 44, 22);
+            rrect(cr, 0, toolbar, w, 44, uimetric::kControl);
             cairo_fill(cr);
             const double tableHeight = std::max(0.0, r.h - tableTop);
-            rrect(cr, 0, tableTop, w, tableHeight, 26);
+            rrect(cr, 0, tableTop, w, tableHeight, uimetric::kWindow);
             cairo_fill(cr);
             cairo_save(cr);
             cairo_translate(cr, 0, tableTop);
@@ -562,12 +562,12 @@ struct TasksPage : ToolPage, TkProcessSample {
         measure(count, 14, true, 0, cwid, chh);
         const double chipW = cwid + 40;
         src(cr, g.color("surface_container_high"));
-        rrect(cr, 0, ty, chipW, th, th / 2);
+        rrect(cr, 0, ty, chipW, th, uimetric::kControl);
         cairo_fill(cr);
         text(cr, count, 20, ty + (th - chh) / 2, 14, true, g.color("on_surface_variant"));
         search = {chipW + kTkGap, ty, endBtn.x - kTkGap - (chipW + kTkGap), th};
         src(cr, g.color("surface_container_high"));
-        rrect(cr, search.x, search.y, search.w, search.h, th / 2);
+        rrect(cr, search.x, search.y, search.w, search.h, uimetric::kControl);
         cairo_fill(cr);
         ::icon(cr, "magnifer", search.x + 16, search.y + (th - 20) / 2, 20, g.color("on_surface_variant"));
         const std::string shown = filter.empty() ? tkT("Type to search apps") : filter;
@@ -587,7 +587,7 @@ struct TasksPage : ToolPage, TkProcessSample {
         const double top = ty + th + kTkGap;
         table = {0, top, w, r.h - top};
         src(cr, g.color("surface_container"));
-        rrect(cr, table.x, table.y, table.w, table.h, 26);
+        rrect(cr, table.x, table.y, table.w, table.h, uimetric::kWindow);
         cairo_fill(cr);
         drawTable(cr);
         if (askSig) drawAsk(cr, r);
@@ -606,7 +606,7 @@ struct TasksPage : ToolPage, TkProcessSample {
         const double ch = pad + 30 + 10 + 22 + 10 + bh + 10 + (askCount > 1 ? 24 : 0) + 22 + 48 + pad;
         askCard = {(r.w - cw) / 2, (r.h - ch) / 2, cw, ch};
         src(cr, g.color("surface_container_high"));
-        rrect(cr, askCard.x, askCard.y, askCard.w, askCard.h, 28);
+        rrect(cr, askCard.x, askCard.y, askCard.w, askCard.h, uimetric::kWindow);
         cairo_fill(cr);
         double y = askCard.y + pad;
         ::icon(cr, force ? "bomb-minimalistic" : "stop-circle", askCard.x + pad, y + 2, 26, g.color(askCritical || force ? "error" : "primary"));
@@ -624,14 +624,14 @@ struct TasksPage : ToolPage, TkProcessSample {
         askNo = {askYes.x - 10 - 120, by, 120, 44};
         const Color nb = g.color("surface_container_highest"), nf = g.color("on_surface");
         src(cr, askHover == 0 ? mix(nf, nb, 0.12) : nb);
-        rrect(cr, askNo.x, askNo.y, askNo.w, askNo.h, 22);
+        rrect(cr, askNo.x, askNo.y, askNo.w, askNo.h, uimetric::kControl);
         cairo_fill(cr);
         double tw = 0, th = 0;
         measure(tkT("Cancel"), 15, true, 0, tw, th);
         text(cr, tkT("Cancel"), askNo.x + (askNo.w - tw) / 2, askNo.y + (44 - th) / 2, 15, true, nf);
         const Color yb = g.color(force || askCritical ? "error" : "primary"), yf = g.color(force || askCritical ? "on_error" : "on_primary");
         src(cr, askHover == 1 ? mix(yf, yb, 0.12) : yb);
-        rrect(cr, askYes.x, askYes.y, askYes.w, askYes.h, 22);
+        rrect(cr, askYes.x, askYes.y, askYes.w, askYes.h, uimetric::kControl);
         cairo_fill(cr);
         const std::string yes = tkT(force ? "Force kill" : "End task");
         measure(yes, 15, true, 0, tw, th);
@@ -649,7 +649,7 @@ struct TasksPage : ToolPage, TkProcessSample {
             const Rect& b = colRect[c];
             const Color base = g.color(on ? "secondary_container" : "surface_container_highest");
             src(cr, hot ? mix(g.color("primary"), base, 0.2) : base);
-            rrect(cr, b.x, b.y, b.w, b.h, b.h / 2);
+            rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
             cairo_fill(cr);
             const std::string label = tkT(labels[c]) + (on ? (sortDesc ? "  ↓" : "  ↑") : "");
             double tw = 0, th = 0;
@@ -665,7 +665,7 @@ struct TasksPage : ToolPage, TkProcessSample {
         scrollY.max = std::max(0.0, total + 8 - body.h);
         scrollY.fit();
         cairo_save(cr);
-        rrect(cr, body.x, body.y, body.w, body.h, 22);
+        rrect(cr, body.x, body.y, body.w, body.h, uimetric::kWindow);
         cairo_clip(cr);
         double y = body.y - scrollY.off();
         for (int i : order) {
@@ -704,7 +704,7 @@ struct TasksPage : ToolPage, TkProcessSample {
         const bool selected = a.key == selKey && selPid == 0, hot = hover == index && !selected;
         if (selected || hot) {
             src(cr, selected ? g.color("secondary_container") : g.color("surface_container_high"));
-            rrect(cr, row.x, row.y, row.w, row.h, 16);
+            rrect(cr, row.x, row.y, row.w, row.h, uimetric::kControl);
             cairo_fill(cr);
         }
         const double nameW = table.w - 3 * 130 - kTkEdge;
@@ -747,7 +747,7 @@ struct TasksPage : ToolPage, TkProcessSample {
         (void)hot;
         if (selected) {
             src(cr, g.color("secondary_container"));
-            rrect(cr, row.x, row.y, row.w, row.h, 14);
+            rrect(cr, row.x, row.y, row.w, row.h, uimetric::kControl);
             cairo_fill(cr);
         }
         const double nameW = table.w - 3 * 130 - kTkEdge;

@@ -1,6 +1,6 @@
 // The "drives" bar module: removable drives (USB sticks, external disks, cards). The bar button shows only while one is plugged in; its popup lists
 // them to mount, open and eject (udisksctl). lsblk is read by a detached shell into a cache file, like the Bluetooth module does.
-constexpr double kDrRowH = 64, kDrHeadH = 68, kDrHeadBox = 56, kDrBtnGap = 6, kDrMarqueeSpeed = 42, kDrMarqueePause = 0.8, kDrBtn = 36, kDrRowRadius = 20;
+constexpr double kDrRowH = 64, kDrHeadH = 68, kDrHeadBox = 56, kDrBtnGap = 6, kDrMarqueeSpeed = 42, kDrMarqueePause = 0.8, kDrBtn = 36, kDrRowRadius = uimetric::kControl;
 constexpr int kDrPollS = 5, kDrMenuPollS = 2, kDrResyncS = 300;
 
 std::string drivesFile() { return ccCacheDir() + "/drives.txt"; }

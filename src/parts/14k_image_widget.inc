@@ -25,7 +25,7 @@ void imageWEditButton(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     const double iconSize = compact ? 16 : 18, height = compact ? 24 : 36;
     const double bw = compact ? 32 : labelledWidth, bx = (W - bw) / 2.0, by = H - height - 16;
     const bool hot = d.hover == kDeskTap;
-    roundedRect(cr, bx, by, bw, height, height / 2);
+    roundedRect(cr, bx, by, bw, height, uimetric::kControl);
     setSource(cr, app.color(hot ? "secondary_container" : "surface_container_highest"), hot ? 1.0 : 0.92);
     cairo_fill(cr);
     const Color ink = app.color(hot ? "on_secondary_container" : "on_surface");
@@ -112,7 +112,7 @@ void imageWInit(ImageW& X) {
     X.minW = 80; X.minH = 80;
     X.maxW = 1200; X.maxH = 900;
     X.w = 300; X.h = 220;
-    X.radius = 24;
+    X.radius = uimetric::kWindow;
     X.paint = imageWPaint;
     X.tap = imageWTap;
 }

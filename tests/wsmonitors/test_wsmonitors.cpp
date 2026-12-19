@@ -132,12 +132,42 @@ static void occupiedSpecialWorkspaces() {
     CHECK(closedSpecialCount(both, {}) == 0);
 }
 
+static void mangoSpecialWindows() {
+    MonitorWorkspaces open;
+    open.focusedConnector = "eDP-1";
+    std::set<std::string> occupied;
+    addSpecialWindows(open, occupied, {{"eDP-1", "scratchpad", false, true}});
+    CHECK(open.special.size() == 1 && open.special.at("eDP-1") == "scratchpad");
+    CHECK(open.openSpecialKeys.count("scratchpad") && occupied.size() == 1);
+    CHECK(closedSpecialCount(open, occupied) == 0);
+
+    MonitorWorkspaces hidden;  // a minimized scratchpad: it has windows, but it is not open
+    std::set<std::string> hiddenOccupied;
+    addSpecialWindows(hidden, hiddenOccupied, {{"eDP-1", "scratchpad", true, false}});
+    CHECK(hidden.special.empty() && hidden.openSpecialKeys.empty());
+    CHECK(hiddenOccupied.size() == 1 && closedSpecialCount(hidden, hiddenOccupied) == 1);
+
+    MonitorWorkspaces multi;  // Tag 0 and a named scratchpad on two monitors, then one more hidden
+    std::set<std::string> multiOccupied;
+    addSpecialWindows(multi, multiOccupied, {{"eDP-1", "special", false, true}, {"HDMI-A-1", "foot-scratch", false, true}});
+    CHECK(multi.special.size() == 2 && multi.special.at("HDMI-A-1") == "foot-scratch");
+    CHECK(multiOccupied.size() == 2 && closedSpecialCount(multi, multiOccupied) == 0);
+    addSpecialWindows(multi, multiOccupied, {{"eDP-1", "notes", true, false}});
+    CHECK(multiOccupied.size() == 3 && closedSpecialCount(multi, multiOccupied) == 1);
+
+    MonitorWorkspaces offTag;  // shown, but its tag is not in view: nothing on screen
+    std::set<std::string> offTagOccupied;
+    addSpecialWindows(offTag, offTagOccupied, {{"eDP-1", "scratchpad", false, false}});
+    CHECK(offTag.special.empty() && closedSpecialCount(offTag, offTagOccupied) == 1);
+}
+
 int main() {
     groups();
     parsing();
     specialWorkspaces();
     specialLaunchTarget();
     occupiedSpecialWorkspaces();
+    mangoSpecialWindows();
     std::printf("%d checks, %d failed\n", g_run, g_fail);
     return g_fail ? 1 : 0;
 }

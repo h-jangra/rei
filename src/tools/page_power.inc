@@ -395,10 +395,10 @@ struct PowerPage : ToolPage {
             const bool on = static_cast<int>(i) == sel, hot = static_cast<int>(i) == hover;
             const Color bg = g.color(on ? "primary_container" : "surface_container"), fg = g.color(on ? "on_primary_container" : "on_surface");
             src(cr, hot && !on ? mix(g.color("on_surface"), bg, 0.06) : bg);
-            rrect(cr, r.x, r.y, r.w, r.h, 24);
+            rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
             cairo_fill(cr);
             cairo_save(cr);
-            rrect(cr, r.x, r.y, r.w, r.h, 24);
+            rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
             cairo_clip(cr);
             shapePath(cr, "Cookie9Sided", r.x + r.w - 118, r.y - 52, r.h * 1.9);
             src(cr, g.color(on ? "primary" : "on_surface"), on ? 0.2 : 0.06);
@@ -495,10 +495,10 @@ struct PowerPage : ToolPage {
             tkChart(cr, area, {&v.series}, {c}, 100, "100%", v.prefilled && v.hasHistory && v.series.v.size() > 3 ? tkT("Last hour") : tkT("Last minutes"));
         } else {  // only a level (many mice and headsets): a card with the level instead of a graph that would be made up
             src(cr, g.color("primary_container"));
-            rrect(cr, area.x, area.y, area.w, area.h, 26);
+            rrect(cr, area.x, area.y, area.w, area.h, uimetric::kWindow);
             cairo_fill(cr);
             cairo_save(cr);
-            rrect(cr, area.x, area.y, area.w, area.h, 26);
+            rrect(cr, area.x, area.y, area.w, area.h, uimetric::kWindow);
             cairo_clip(cr);
             shapePath(cr, "Cookie9Sided", area.x + area.w - 260, area.y - 90, std::max(260.0, area.h * 1.6));
             src(cr, g.color("primary"), 0.18);

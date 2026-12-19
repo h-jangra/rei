@@ -51,7 +51,7 @@ void mediaWPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     const double pad = 22;
 
     cairo_save(cr);
-    roundedRect(cr, 0, 0, W, H, 30);
+    roundedRect(cr, 0, 0, W, H, uimetric::kWindow);
     ClipGroup cut;
     beginClipGroup(cr, cut);
     setSource(cr, have && M.cover ? M.col.layer0 : app.color("surface_container"));
@@ -123,7 +123,7 @@ void mediaWPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
 
     const double art = 80;
     cairo_save(cr);
-    roundedRect(cr, pad, pad, art, art, 22);
+    roundedRect(cr, pad, pad, art, art, uimetric::kControl);
     if (M.cover) {
         cairo_clip(cr);
         cairo_translate(cr, pad, pad);
@@ -258,7 +258,7 @@ void mediaWInit(MediaW& X) {
     X.minW = 340; X.maxW = 640;
     X.minH = 340; X.maxH = 640;
     X.w = 400; X.h = 420;
-    X.radius = 30;
+    X.radius = uimetric::kWindow;
     X.lightHandle = true;
     X.paint = mediaWPaint;
     X.click = mediaWClick;

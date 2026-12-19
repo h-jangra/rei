@@ -1,5 +1,5 @@
 
-constexpr double kBtRowH = 64, kBtRowGap = kClkGap, kBtRadius = kClkRadius, kBtRowRadius = 20, kBtDisconnectD = 36, kBtScreenMargin = 200;
+constexpr double kBtRowH = 64, kBtRowGap = kClkGap, kBtRadius = kClkRadius, kBtRowRadius = uimetric::kControl, kBtDisconnectD = 36, kBtScreenMargin = 200;
 constexpr double kBtFootH = 52;
 constexpr int kBtStatusPollS = 10, kBtListPollS = 3;
 
@@ -210,7 +210,7 @@ void btDrawHero(App& app, cairo_t* cr, PangoLayout* L) {
     const CcRadio& R = app.btMenu.radio;
     const double x = kClkPad, y = kClkPad, w = kClkW - 2 * kClkPad, h = kClkHeroH;
     cairo_save(cr);
-    roundedRect(cr, x, y, w, h, 24);
+    roundedRect(cr, x, y, w, h, uimetric::kWindow);
     setSource(cr, app.color("primary_container"));
     cairo_fill_preserve(cr);
     cairo_clip(cr);
@@ -231,7 +231,7 @@ void btDrawHero(App& app, cairo_t* cr, PangoLayout* L) {
     if (on && first && first->battery >= 0) chips.push_back(std::string(("Battery")) + " " + std::to_string(first->battery) + "%");
     for (const std::string& label : chips) {
         const int tw = clkTextWidth(L, label, 12, true);
-        roundedRect(cr, cx, y + h - 46, tw + 20, 28, 10);
+        roundedRect(cr, cx, y + h - 46, tw + 20, 28, uimetric::kControl);
         setSource(cr, ink, 0.14);
         cairo_fill(cr);
         clkText(cr, L, label, 12, true, cx + 10, y + h - 32, ink, 0.95);
@@ -267,7 +267,7 @@ void btDrawItem(App& app, cairo_t* cr, PangoLayout* L, size_t k) {
         const bool on = R.bt == "on";
         const double a = R.bt == "absent" ? 0.38 : 1;
         const Color ink = app.color("on_primary_container");
-        roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         setSource(cr, on ? app.color("primary") : ink, on ? a : 0.25 * a);
         cairo_fill(cr);
         cairo_arc(cr, on ? r.x + r.w - 16 : r.x + 16, r.y + r.h / 2, on ? 12 : 8, 0, 2 * M_PI);
@@ -296,11 +296,11 @@ void btDrawItem(App& app, cairo_t* cr, PangoLayout* L, size_t k) {
         break;
     }
     case BtMenu::Item::Kind::Footer: {
-        roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         setSource(cr, app.color("primary_container"));
         cairo_fill(cr);
         if (hot || pressed) {
-            roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+            roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
             setSource(cr, app.color("on_primary_container"), pressed ? 0.12 : 0.08);
             cairo_fill(cr);
         }

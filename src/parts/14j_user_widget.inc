@@ -180,7 +180,7 @@ void userPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
         cairo_stroke(cr);
         drawIcon(cr, "power", px + (pw - 20) / 2, by + (bh - 20) / 2, 20, app.color("on_surface"), false);
         d.hits.push_back({kUcLock, Rect{lx, by, lw, bh}});
-        roundedRect(cr, lx, by, lw, bh, bh / 2);
+        roundedRect(cr, lx, by, lw, bh, uimetric::kControl);
         setSource(cr, app.color(d.hover == kUcLock ? "primary_fixed_dim" : "primary"));
         cairo_fill(cr);
         {
@@ -296,7 +296,7 @@ void userWInit(UserW& X) {
     X.minW = 300; X.maxW = 640;
     X.minH = 240; X.maxH = 560;
     X.w = 420; X.h = 300;
-    X.radius = 30;
+    X.radius = uimetric::kWindow;
     X.paint = userPaint;
     X.click = userClick;
     X.DeskWidget::cursor = userCursor;

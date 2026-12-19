@@ -11,6 +11,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace wsmon {
 
@@ -162,6 +163,22 @@ inline OccupiedWorkspaces occupiedWorkspaces(std::string_view json) {
         if (detail::isSpecial(name)) out.special.insert(std::move(name));
     });
     return out;
+}
+
+// MangoWC: the special workspace is Tag 0, and scratchpad windows live outside the tags (hidden, they are minimized).
+// A window on screen is an open special workspace; a hidden one still counts as a closed one.
+struct SpecialWindow {
+    std::string monitor, name;
+    bool minimized = false, visible = false;
+};
+
+inline void addSpecialWindows(MonitorWorkspaces& out, std::set<std::string>& occupied, const std::vector<SpecialWindow>& windows) {
+    for (const auto& w : windows) {
+        occupied.insert(w.name);
+        if (w.minimized || !w.visible) continue;
+        out.openSpecialKeys.insert(w.name);
+        if (!w.monitor.empty()) out.special[w.monitor] = w.name;
+    }
 }
 
 inline size_t closedSpecialCount(const MonitorWorkspaces& monitors, const std::set<std::string>& occupied) {

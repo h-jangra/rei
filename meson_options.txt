@@ -3,6 +3,6 @@
 #   meson configure build -Dapps=player,files     only those two
 #   meson configure build -Dapps=                 none of them
 option('apps', type: 'array',
-  choices: ['player', 'files', 'text', 'images', 'calculator', 'disks', 'viewer', 'videos', 'software'],
+  choices: ['player', 'files', 'text', 'images', 'calculator', 'viewer', 'videos', 'software'],
   value: [],
   description: 'Which of the separate programs of the shell to build (opt-in)')

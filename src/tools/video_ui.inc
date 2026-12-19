@@ -29,7 +29,7 @@ struct PillStyle {
 
 double pill(cairo_t* cr, Rect r, const char* iconName, const std::string& caption, const PillStyle& st) {
     src(cr, st.hover ? mix(st.fg, st.bg, 0.14) : st.bg);
-    rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
     cairo_fill(cr);
     const int ic = static_cast<int>(std::lround(r.h * 0.5));
     const double tw = caption.empty() ? 0 : textWidth(caption, 15, true);
@@ -44,7 +44,7 @@ double pillWidth(const char* iconName, const std::string& caption, double h, dou
     return 2 * padX + (iconName ? ic : 0) + (iconName && !caption.empty() ? 8 : 0) + (caption.empty() ? 0 : textWidth(caption, 15, true));
 }
 
-void card(cairo_t* cr, Rect r, const Color& c, double radius = 28) {
+void card(cairo_t* cr, Rect r, const Color& c, double radius = uimetric::kWindow) {
     src(cr, c);
     rrect(cr, r.x, r.y, r.w, r.h, radius);
     cairo_fill(cr);

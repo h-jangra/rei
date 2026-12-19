@@ -127,7 +127,7 @@ struct ConverterPage final : ToolPage {
         const bool h = addHit(r, k, a);
         const Color base = g.color(on ? "secondary_container" : "surface_container_highest");
         const Color fg = g.color(on ? "on_secondary_container" : "on_surface_variant");
-        rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         src(cr, h ? mix(fg, base, 0.12) : base);
         cairo_fill(cr);
         centered(cr, label, r, 14, on, fg);
@@ -136,7 +136,7 @@ struct ConverterPage final : ToolPage {
         const bool h = enabled && addHit(r, k, a);
         const Color base = g.color(filled ? "primary" : "secondary_container");
         const Color fg = g.color(filled ? "on_primary" : "on_secondary_container");
-        rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         src(cr, h ? mix(fg, base, 0.12) : base, enabled ? 1 : 0.4);
         cairo_fill(cr);
         double tw = 0, th = 0;
@@ -162,7 +162,7 @@ struct ConverterPage final : ToolPage {
 
     void drawQueue(cairo_t* cr, Rect r) {
         if (eng.items.empty()) { drawDropZone(cr, r); return; }
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         src(cr, g.color("surface_container"));
         cairo_fill(cr);
         const std::string count = std::to_string(eng.items.size());
@@ -178,11 +178,11 @@ struct ConverterPage final : ToolPage {
     void drawDropZone(cairo_t* cr, Rect r) {
         const bool h = addHit(r, kChoose);
         const Color fg = g.color("on_primary_container");
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         src(cr, h ? mix(fg, g.color("primary_container"), 0.08) : g.color("primary_container"));
         cairo_fill(cr);
         cairo_save(cr);
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_clip(cr);
         shapePath(cr, "Cookie12Sided", r.w - 200, r.h - 190, 320);
         src(cr, fg, 0.08);
@@ -222,7 +222,7 @@ struct ConverterPage final : ToolPage {
     void drawThumb(cairo_t* cr, const conv::Item& it, double x, double y) {
         const double s = 48;
         cairo_save(cr);
-        rrect(cr, x, y, s, s, 12);
+        rrect(cr, x, y, s, s, uimetric::kControl);
         cairo_clip_preserve(cr);
         src(cr, g.color("surface_container_highest"));
         cairo_fill(cr);
@@ -246,7 +246,7 @@ struct ConverterPage final : ToolPage {
     void drawRow(cairo_t* cr, const conv::Item& it, int index, Rect r) {
         const bool inView = r.y + r.h / 2 >= listRect.y && r.y + r.h / 2 <= listRect.y + listRect.h;
         const bool h = inView && addHit(r, kRow, index);
-        rrect(cr, r.x, r.y, r.w, r.h, 18);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         src(cr, g.color("surface_container_high"), h ? 1.0 : 0.7);
         cairo_fill(cr);
         drawThumb(cr, it, r.x + 8, r.y + 5);
@@ -282,14 +282,14 @@ struct ConverterPage final : ToolPage {
         double tw = 0, th = 0;
         measure(note, 15, true, 0, tw, th);
         const double w = tw + 40, x = r.x + (r.w - w) / 2, y = r.h - 62;
-        rrect(cr, x, y, w, 40, 20);
+        rrect(cr, x, y, w, 40, uimetric::kControl);
         src(cr, g.color("error_container"));
         cairo_fill(cr);
         text(cr, note, x + 20, y + (40 - th) / 2, 15, true, g.color("on_error_container"));
     }
 
     void drawOptions(cairo_t* cr, Rect r) {
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         src(cr, g.color("surface_container"));
         cairo_fill(cr);
         const double pad = 20, x = r.x + pad, w = r.w - 2 * pad;
@@ -363,7 +363,7 @@ struct ConverterPage final : ToolPage {
     }
 
     void drawProgress(cairo_t* cr, Rect r) {
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         src(cr, g.color("surface_container"));
         cairo_fill(cr);
         const int done = eng.doneCount(), total = static_cast<int>(eng.items.size());
@@ -381,7 +381,7 @@ struct ConverterPage final : ToolPage {
     }
 
     void drawSummary(cairo_t* cr, Rect r) {
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         src(cr, g.color("surface_container"));
         cairo_fill(cr);
         long long before = 0;

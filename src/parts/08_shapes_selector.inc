@@ -31,7 +31,7 @@ void shapePath(cairo_t* cr, const std::string& name, double x, double y, double 
     cairo_close_path(cr);
 }
 
-constexpr int kSelW = 1400, kSelH = 812, kSelRadius = 32;
+constexpr int kSelW = 1400, kSelH = 812, kSelRadius = uimetric::kWindow;
 constexpr int kMainX = 252, kMainW = kSelW - kMainX - 16;
 constexpr int kTileW = 216, kTileH = 122, kTileGap = 12, kCols = 5, kVisRows = 3;
 constexpr int kSearchY = 16, kSearchH = 44, kHeroY = 72, kHeroH = 282, kHeadY = 370, kGridTop = 406;
@@ -854,7 +854,7 @@ void drawSelector(App& app) {
         cairo_restore(cr);
     };
 
-    roundedRect(cr, 12, 12, 216, H - 24, 24);
+    roundedRect(cr, 12, 12, 216, H - 24, uimetric::kWindow);
     setSource(cr, app.color("surface_container"), 0.7);
     cairo_fill(cr);
     constexpr double kShapeBox = 44;
@@ -874,7 +874,7 @@ void drawSelector(App& app) {
         const size_t i0 = static_cast<size_t>(std::clamp(static_cast<int>(std::floor(pos)), 0, static_cast<int>(G.nav.size()) - 1));
         const size_t i1 = std::min(i0 + 1, G.nav.size() - 1);
         const double f = std::clamp(pos - static_cast<double>(i0), 0.0, 1.0);
-        roundedRect(cr, G.nav[i0].x, G.nav[i0].y + (G.nav[i1].y - G.nav[i0].y) * f, G.nav[i0].w, G.nav[i0].h, 20);
+        roundedRect(cr, G.nav[i0].x, G.nav[i0].y + (G.nav[i1].y - G.nav[i0].y) * f, G.nav[i0].w, G.nav[i0].h, uimetric::kControl);
         setSource(cr, app.color("secondary_container"));
         cairo_fill(cr);
     }
@@ -883,11 +883,11 @@ void drawSelector(App& app) {
         const bool on = navSliding ? std::fabs(sel.navAnim.pos - static_cast<double>(i)) < 0.5 : static_cast<int>(i) == sel.cat;
         const std::string& kind = sel.cats[i].second;
         if (on && !navSliding) {
-            roundedRect(cr, r.x, r.y, r.w, r.h, 20);
+            roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
             setSource(cr, app.color("secondary_container"));
             cairo_fill(cr);
         } else if (!on && sel.hoverNav == static_cast<int>(i)) {
-            roundedRect(cr, r.x, r.y, r.w, r.h, 20);
+            roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
             setSource(cr, app.color("on_surface"), 0.08);
             cairo_fill(cr);
         }
@@ -904,7 +904,7 @@ void drawSelector(App& app) {
     }
     cairo_restore(cr);
 
-    roundedRect(cr, G.search.x, G.search.y, G.search.w, G.search.h, 22);
+    roundedRect(cr, G.search.x, G.search.y, G.search.w, G.search.h, uimetric::kControl);
     setSource(cr, app.color("surface_container_high"));
     cairo_fill(cr);
     drawIcon(cr, "magnifer", G.search.x + 16, G.search.y + 13, 18, app.color("on_surface_variant"));
@@ -957,14 +957,14 @@ void drawSelector(App& app) {
         cairo_paint(cr);
         cairo_pattern_destroy(shade);
         cairo_pop_group_to_source(cr);
-        roundedRect(cr, h.x, h.y, h.w, h.h, 28);
+        roundedRect(cr, h.x, h.y, h.w, h.h, uimetric::kWindow);
         cairo_fill(cr);
         cairo_restore(cr);
 
         const double tx = h.x + 28;
         const std::string badge = hasOverrides ? "Default wallpaper" : "Now using";
         const double badgeW = hasOverrides ? textW(badge, "Sans Bold 9").first + 40 : 112;
-        roundedRect(cr, tx, h.y + 26, badgeW, 28, 14);
+        roundedRect(cr, tx, h.y + 26, badgeW, 28, uimetric::kSmall);
         setSource(cr, white, 0.16);
         cairo_fill(cr);
         cairo_arc(cr, tx + 16, h.y + 40, 4, 0, 2 * M_PI);
@@ -984,12 +984,12 @@ void drawSelector(App& app) {
 
         if (!sel.onlineProvider.empty()) {
             auto chip = [&](const Rect& r, const std::string& label, bool on, bool hot) {
-                roundedRect(cr, r.x, r.y, r.w, r.h, 17);
+                roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                 if (on) setSource(cr, app.color("primary"));
                 else setSource(cr, Color{0, 0, 0}, hot ? 0.62 : 0.42);
                 cairo_fill(cr);
                 if (!on) {
-                    roundedRect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, 16.5);
+                    roundedRect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, uimetric::kControl - 0.5);
                     setSource(cr, white, hot ? 0.30 : 0.14);
                     cairo_set_line_width(cr, 1);
                     cairo_stroke(cr);
@@ -1003,7 +1003,7 @@ void drawSelector(App& app) {
             for (int i = 0; i < 3; i++) chip(G.resChips[i], kOnlineResLabels[i], i == sel.onlineRes, sel.hoverBtn == 30 + i);
         } else {
         const bool shuffleHot = sel.hoverBtn == 0;
-        roundedRect(cr, G.shuffle.x, G.shuffle.y, G.shuffle.w, G.shuffle.h, 23);
+        roundedRect(cr, G.shuffle.x, G.shuffle.y, G.shuffle.w, G.shuffle.h, uimetric::kControl);
         setSource(cr, app.color(shuffleHot ? "primary_fixed_dim" : "primary"));
         cairo_fill(cr);
         drawIcon(cr, "shuffle", G.shuffle.x + 22, G.shuffle.y + 13, 20, app.color("on_primary"), true);
@@ -1081,7 +1081,7 @@ void drawSelector(App& app) {
                 const double right = kMainX + kMainW - 4;
                 const auto [mw, mh] = textW(msg, "Sans 10");
                 const double bw = std::min<double>(mw + 28, right - kMainX - 200), bx = right - bw, by = kHeadY - 8;
-                roundedRect(cr, bx, by, bw, 32, 16);
+                roundedRect(cr, bx, by, bw, 32, uimetric::kControl);
                 setSource(cr, isErr ? app.color("error_container") : app.color("secondary_container"), alpha);
                 cairo_fill(cr);
                 text(msg, "Sans 10", bx + 14, by + (32 - mh) / 2.0, isErr ? app.color("on_error_container") : app.color("on_secondary_container"), alpha, bw - 28);
@@ -1097,7 +1097,7 @@ void drawSelector(App& app) {
                         : "No wallpapers in " + app.cfg.wallpaperDir;
         text(msg, "Sans 11", kMainX + 4, sel.gridY + 24, app.color(onlineList && sel.onlineState == 2 ? "error" : "on_surface_variant"));
         if (onlineList && sel.onlineState == 2) {
-            roundedRect(cr, G.retry.x, G.retry.y, G.retry.w, G.retry.h, 20);
+            roundedRect(cr, G.retry.x, G.retry.y, G.retry.w, G.retry.h, uimetric::kControl);
             setSource(cr, app.color("secondary_container"), sel.hoverBtn == 10 ? 1.0 : 0.7);
             cairo_fill(cr);
             const auto [rw, rh] = textW("Try again", "Sans Bold 10");
@@ -1182,7 +1182,7 @@ void drawSelector(App& app) {
                 text("Downloading…", "Sans Bold 10", t.x + (t.w - dw) / 2.0, t.y + (t.h - dh) / 2.0, white);
             }
             cairo_pop_group_to_source(cr);
-            roundedRect(cr, t.x, t.y, t.w, t.h, 18);
+            roundedRect(cr, t.x, t.y, t.w, t.h, uimetric::kControl);
             cairo_fill(cr);
             cairo_restore(cr);
             const bool fav = !oit && !folderTile && isFavourite(sel, sel.files[idx]);
@@ -1194,13 +1194,13 @@ void drawSelector(App& app) {
                 drawIcon(cr, "star", t.x + t.w - 33, t.y + 13, 20, fav ? app.color("primary") : white, fav);
             }
             if (sel.kbFocus && idx == sel.focusIdx) {
-                roundedRect(cr, t.x - 4, t.y - 4, t.w + 8, t.h + 8, 22);
+                roundedRect(cr, t.x - 4, t.y - 4, t.w + 8, t.h + 8, uimetric::kControl);
                 setSource(cr, app.color("tertiary"));
                 cairo_set_line_width(cr, 2.5);
                 cairo_stroke(cr);
             }
             if (sel.files[idx] == wallpaper) {
-                roundedRect(cr, t.x + 1.5, t.y + 1.5, t.w - 3, t.h - 3, 17);
+                roundedRect(cr, t.x + 1.5, t.y + 1.5, t.w - 3, t.h - 3, uimetric::kControl - 1);
                 setSource(cr, app.color("primary"));
                 cairo_set_line_width(cr, 3);
                 cairo_stroke(cr);
@@ -1221,7 +1221,7 @@ void drawSelector(App& app) {
         setSource(cr, Color{0, 0, 0}, 0.58);
         cairo_fill(cr);
         const Rect& c = G.dlgCard;
-        roundedRect(cr, c.x, c.y, c.w, c.h, 28);
+        roundedRect(cr, c.x, c.y, c.w, c.h, uimetric::kWindow);
         setSource(cr, app.color("surface_container_high"));
         cairo_fill(cr);
         cairo_save(cr);
@@ -1232,7 +1232,7 @@ void drawSelector(App& app) {
         cairo_paint(cr);
         if (cairo_surface_t* th = thumbFor(app, sel.confirmPath)) cover(th, G.dlgPreview.x, G.dlgPreview.y, G.dlgPreview.w, G.dlgPreview.h);
         cairo_pop_group_to_source(cr);
-        roundedRect(cr, G.dlgPreview.x, G.dlgPreview.y, G.dlgPreview.w, G.dlgPreview.h, 18);
+        roundedRect(cr, G.dlgPreview.x, G.dlgPreview.y, G.dlgPreview.w, G.dlgPreview.h, uimetric::kControl);
         cairo_fill(cr);
         cairo_restore(cr);
         const std::string name = baseName(sel.confirmPath, false);
@@ -1248,14 +1248,14 @@ void drawSelector(App& app) {
             text(hint, "Sans 9", c.x + (c.w - hw) / 2.0, c.y + 330, app.color("on_surface_variant"), 0.8);
             (void)hh;
         }
-        roundedRect(cr, G.dlgCancel.x, G.dlgCancel.y, G.dlgCancel.w, G.dlgCancel.h, 23);
+        roundedRect(cr, G.dlgCancel.x, G.dlgCancel.y, G.dlgCancel.w, G.dlgCancel.h, uimetric::kControl);
         setSource(cr, app.color("secondary_container"), sel.hoverBtn == 14 ? 1.0 : 0.7);
         cairo_fill(cr);
         {
             const auto [lw, lh] = textW("Cancel", "Sans Bold 11");
             text("Cancel", "Sans Bold 11", G.dlgCancel.x + (G.dlgCancel.w - lw) / 2.0, G.dlgCancel.y + (G.dlgCancel.h - lh) / 2.0, app.color("on_secondary_container"));
         }
-        roundedRect(cr, G.dlgOk.x, G.dlgOk.y, G.dlgOk.w, G.dlgOk.h, 23);
+        roundedRect(cr, G.dlgOk.x, G.dlgOk.y, G.dlgOk.w, G.dlgOk.h, uimetric::kControl);
         setSource(cr, app.color("error"), sel.hoverBtn == 15 ? 1.0 : 0.88);
         cairo_fill(cr);
         {
@@ -1268,7 +1268,7 @@ void drawSelector(App& app) {
 
     if (G.targetButton.w > 0) {
         const Rect& button = G.targetButton;
-        roundedRect(cr, button.x, button.y, button.w, button.h, 18);
+        roundedRect(cr, button.x, button.y, button.w, button.h, uimetric::kControl);
         setSource(cr, app.color(sel.wallpaperMenuOpen || sel.hoverBtn == 39 ? "secondary_container" : "surface_container_high"));
         cairo_fill(cr);
         const Color ink = app.color(sel.wallpaperMenuOpen || sel.hoverBtn == 39 ? "on_secondary_container" : "on_surface");
@@ -1279,7 +1279,7 @@ void drawSelector(App& app) {
     }
     if (!G.targets.empty()) {
         const Rect& menu = G.targetMenu;
-        roundedRect(cr, menu.x, menu.y, menu.w, menu.h, 18);
+        roundedRect(cr, menu.x, menu.y, menu.w, menu.h, uimetric::kWindow);
         setSource(cr, app.color("surface_container_high"));
         cairo_fill(cr);
         for (size_t i = 0; i < G.targets.size(); ++i) {

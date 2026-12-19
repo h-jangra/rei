@@ -40,7 +40,7 @@ void todoPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     T.scrollY = std::clamp(T.scrollY, 0.0, todoMaxScroll(T));
     T.list = {0, g.listTop, static_cast<double>(W), g.listBottom - g.listTop};
 
-    roundedRect(cr, 0, 0, W, H, 32);
+    roundedRect(cr, 0, 0, W, H, uimetric::kWindow);
     setSource(cr, app.color("surface_container"), 0.9);
     cairo_fill(cr);
 
@@ -93,7 +93,7 @@ void todoPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
         const Rect row{g.pad - 8, y + 2, W - 2.0 * (g.pad - 8), g.rowH - 4};
         const bool hot = T.hover == static_cast<int>(i) || T.hover == 1000 + static_cast<int>(i);
         if (hot) {
-            roundedRect(cr, row.x, row.y, row.w, row.h, 18);
+            roundedRect(cr, row.x, row.y, row.w, row.h, uimetric::kControl);
             setSource(cr, app.color("surface_container_high"), 0.9);
             cairo_fill(cr);
         }
@@ -355,7 +355,7 @@ void todoInit(Todo& T) {
     T.name = "todo";
     T.wantsKeys = true;
     T.moveZone = 66;
-    T.radius = 32;
+    T.radius = uimetric::kWindow;
     T.blurCard = true;
     T.paint = todoPaint;
     T.click = todoClick;

@@ -2,7 +2,7 @@
 // The crosshair is a separate surface that stays on the screen after the overlay closes, and lets every click through. Only the way it opens
 // comes from end-4's overlay: the content zooms in from 108% to 100% while the dimming fades in.
 constexpr double kGameZoom = 1.08, kGameZoomMs = 320, kGameDimMs = 200, kGameCloseMs = 180, kGameDim = 0.5;
-constexpr double kGameBarY = 50, kGameBtn = 44, kGameCardW = 340, kGameRadius = 28;
+constexpr double kGameBarY = 50, kGameBtn = 44, kGameCardW = 340, kGameRadius = uimetric::kWindow;
 constexpr int kGameCross = 56;
 
 struct GameHit { Rect r; int id = 0, arg = 0; };
@@ -217,7 +217,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
     const double bx = r.x + kGameCardPad, bw = r.w - 2 * kGameCardPad;
     double y = hy + kGameBadge + 12;
     const auto tile = [&](double h) {
-        roundedRect(cr, bx, y, bw, h, 20);
+        roundedRect(cr, bx, y, bw, h, uimetric::kControl);
         setSource(cr, app.color("surface_container_high"));
         cairo_fill(cr);
     };
@@ -269,7 +269,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
                 hits.push_back({b, GhMixTab, t});
                 const bool on = G.mixTab == t, hot = G.hover == GhMixTab * 10 + t;
                 if (on || hot) {
-                    roundedRect(cr, b.x, b.y, b.w, b.h, b.h / 2);
+                    roundedRect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
                     setSource(cr, app.color(on ? "secondary_container" : "surface_container_highest"), on ? 1 : 0.7);
                     cairo_fill(cr);
                 }
@@ -310,7 +310,7 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
             const double h = kMixDevH + (G.mixDevOpen ? static_cast<double>(devs.size()) * kMixDevRow + 6 : 0);
             tile(h);
             hits.push_back({{bx, y, bw, kMixDevH}, GhMixDev, 0});
-            if (G.hover == GhMixDev * 10) { roundedRect(cr, bx, y, bw, kMixDevH, 20); setSource(cr, ink, 0.06); cairo_fill(cr); }
+            if (G.hover == GhMixDev * 10) { roundedRect(cr, bx, y, bw, kMixDevH, uimetric::kControl); setSource(cr, ink, 0.06); cairo_fill(cr); }
             cairo_arc(cr, bx + 12 + 16, y + kMixDevH / 2, 16, 0, 2 * M_PI);
             setSource(cr, app.color("tertiary_container"));
             cairo_fill(cr);
@@ -378,10 +378,10 @@ void drawGameCard(App& app, cairo_t* cr, PangoLayout* L, int w, std::vector<Game
         const bool rec = app.recording;
         const auto button = [&](const Rect& p, const char* icon, const std::string& label, const char* bg, const char* fgName, int id) {
             hits.push_back({p, id, 0});
-            roundedRect(cr, p.x, p.y, p.w, p.h, p.h / 2);
+            roundedRect(cr, p.x, p.y, p.w, p.h, uimetric::kControl);
             setSource(cr, app.color(bg));
             cairo_fill(cr);
-            if (G.hover == id * 10) { roundedRect(cr, p.x, p.y, p.w, p.h, p.h / 2); setSource(cr, app.color(fgName), 0.1); cairo_fill(cr); }
+            if (G.hover == id * 10) { roundedRect(cr, p.x, p.y, p.w, p.h, uimetric::kControl); setSource(cr, app.color(fgName), 0.1); cairo_fill(cr); }
             const Color fg = app.color(fgName);
             const int tw = clkTextWidth(L, label, 16, true);
             const double x0 = p.x + (p.w - 30 - tw) / 2;
@@ -440,7 +440,7 @@ void drawGame(App& app) {
     cairo_push_group(cr);
     {  // the taskbar
         const Rect t = gameTaskbarRect(app, G);
-        roundedRect(cr, t.x, t.y, t.w, t.h, 26);
+        roundedRect(cr, t.x, t.y, t.w, t.h, uimetric::kWindow);
         setSource(cr, app.color("surface_container"), 0.97);
         cairo_fill_preserve(cr);
         setSource(cr, app.color("outline_variant"), 0.6);

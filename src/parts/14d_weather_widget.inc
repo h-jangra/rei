@@ -83,7 +83,7 @@ void weatherPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     const WeatherData& w = X.data;
     Color top, bottom;
     weatherSky(app, w, top, bottom);
-    roundedRect(cr, 0, 0, W, H, 28);
+    roundedRect(cr, 0, 0, W, H, uimetric::kWindow);
     cairo_pattern_t* grad = cairo_pattern_create_linear(0, 0, 0, H);
     cairo_pattern_add_color_stop_rgb(grad, 0, top.r, top.g, top.b);
     cairo_pattern_add_color_stop_rgb(grad, 1, bottom.r, bottom.g, bottom.b);

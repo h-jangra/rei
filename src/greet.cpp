@@ -17,6 +17,7 @@
 #include "cairoutil.h"
 #include "uitext.h"
 #include "hidpi.h"
+#include "uimetric.h"
 #include "oled.h"
 #include "shellfont.h"
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -533,7 +534,7 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
     {
         const double pillY = leftY + clockBlockH + 24 * S;
         const double pillX = leftX + (leftW - pillW) / 2;
-        rrect(cr, pillX, pillY, pillW, 44 * S, 22 * S);
+        rrect(cr, pillX, pillY, pillW, 44 * S, uimetric::kControl * S);
         srcRole(cr, "surface_container_high", 0.95);
         cairo_fill(cr);
         text(cr, dateText, pillX + (pillW - dateS.w) / 2, pillY + (44 * S - dateS.h) / 2, 11 * S, true, onSurf, 1, true, 0.12);
@@ -566,7 +567,7 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
         const bool pressed = g.press && g.press->second == act;
         const bool hover = g.hoverAct == act;
         const double inset = pressed ? 3 * S : 0;
-        rrect(cr, x + inset, y + inset, 180 * S - 2 * inset, 76 * S - 2 * inset, 38 * S);
+        rrect(cr, x + inset, y + inset, 180 * S - 2 * inset, 76 * S - 2 * inset, uimetric::kWindow * S);
         srcRole(cr, pressed ? "primary" : selected ? "primary_container" : hover ? "surface_container_high" : "surface_container", 0.95);
         cairo_fill(cr);
         zone(o, x, y, 180 * S, 76 * S, act);
@@ -586,7 +587,7 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
     tile(rightX + 196 * S, gridY + 92 * S, ActSleep, "SLEEP", "SUSPEND", 3);
 
     const double cardX = rightX + shakeX, cardY = gridY + 168 * S + 24 * S, cardW = 376 * S, cardH = 180 * S;
-    rrect(cr, cardX, cardY, cardW, cardH, 32 * S);
+    rrect(cr, cardX, cardY, cardW, cardH, uimetric::kWindow * S);
     srcRole(cr, "surface_container_lowest", 0.97);
     cairo_fill(cr);
     const double ix = cardX + 20 * S, iw = cardW - 40 * S;
@@ -611,7 +612,7 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
     const double boxY = cardY + 46 * S, boxH = 52 * S;
     const bool wrongEmpty = g.phase == Phase::Pass && g.fails > 0 && g.field.empty();
     const bool showError = wrongEmpty || (g.statusBad && !g.statusText.empty());
-    rrect(cr, ix, boxY, iw, boxH, boxH / 2);
+    rrect(cr, ix, boxY, iw, boxH, uimetric::kControl * S);
     srcRole(cr, "surface_container", 0.95);
     cairo_fill_preserve(cr);
     if (showError) { srcRole(cr, "error", 0.95); cairo_set_line_width(cr, 2 * S); cairo_stroke(cr); }
@@ -619,7 +620,7 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
     zone(o, ix, boxY, iw, boxH, ActField);
     const bool masked = g.phase == Phase::Pass || (g.phase == Phase::Prompt && g.promptHidden);
     cairo_save(cr);
-    rrect(cr, ix, boxY, iw, boxH, boxH / 2);
+    rrect(cr, ix, boxY, iw, boxH, uimetric::kControl * S);
     cairo_clip(cr);
     if (g.field.empty()) {
         std::string hint;
@@ -685,7 +686,7 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
         const double chipW = ls.w + 32 * S;
         const bool pressed = g.press && g.press->second == ActUserNext;
         const bool hover = g.hoverAct == ActUserNext;
-        rrect(cr, ix, rowY, chipW, rowH, rowH / 2);
+        rrect(cr, ix, rowY, chipW, rowH, uimetric::kControl * S);
         srcRole(cr, pressed ? "primary" : hover ? "surface_container_high" : "surface_container", 0.95);
         cairo_fill(cr);
         zone(o, ix, rowY, chipW, rowH, ActUserNext);
@@ -695,7 +696,7 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
         const double ux = ix + chipW + 12 * S, uw = iw - chipW - 12 * S;
         const bool upressed = g.press && g.press->second == ActUnlock;
         const bool uhover = g.hoverAct == ActUnlock;
-        rrect(cr, ux, rowY, uw, rowH, rowH / 2);
+        rrect(cr, ux, rowY, uw, rowH, uimetric::kControl * S);
         srcRole(cr, upressed ? "primary" : uhover ? "secondary_container" : "primary_container", 0.95);
         cairo_fill(cr);
         zone(o, ux, rowY, uw, rowH, ActUnlock);
@@ -718,10 +719,10 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
         for (const auto& s : g.sessions) mw = std::max(mw, double(text(cr, s.name, 0, 0, 16 * S, false, onSurf, 1, false).w + 40 * S));
         const double mh = g.sessions.size() * rowH + 16 * S;
         const double mx = rightX + 196 * S, my = gridY + 76 * S + 8 * S;
-        rrect(cr, mx, my + 6 * S, mw, mh, 16 * S);
+        rrect(cr, mx, my + 6 * S, mw, mh, uimetric::kWindow * S);
         cairo_set_source_rgba(cr, 0, 0, 0, 0.32);
         cairo_fill(cr);
-        rrect(cr, mx, my, mw, mh, 16 * S);
+        rrect(cr, mx, my, mw, mh, uimetric::kWindow * S);
         srcRole(cr, "surface_container_high", 0.97);
         cairo_fill_preserve(cr);
         srcRole(cr, "outline", 0.45);
@@ -731,7 +732,7 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
             const double ry = my + 8 * S + static_cast<double>(i) * rowH;
             const bool sel = static_cast<int>(i) == static_cast<int>(g.selSession);
             if (sel || static_cast<int>(i) == g.menuHover) {
-                rrect(cr, mx + 6 * S, ry, mw - 12 * S, rowH, 12 * S);
+                rrect(cr, mx + 6 * S, ry, mw - 12 * S, rowH, uimetric::kControl * S);
                 srcRole(cr, sel ? "primary_container" : "surface_container_highest", 0.95);
                 cairo_fill(cr);
             }

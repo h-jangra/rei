@@ -328,7 +328,7 @@ struct VideoPage final : ToolPage {
     void drawEmpty(cairo_t* cr, Rect r) {
         vid::card(cr, r, g.color("primary_container"));
         cairo_save(cr);
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_clip(cr);
         shapePath(cr, "Cookie12Sided", r.x + r.w - 300, r.y + r.h - 260, 420);
         src(cr, g.color("on_primary_container"), 0.08);
@@ -382,7 +382,7 @@ struct VideoPage final : ToolPage {
     void drawPreview(cairo_t* cr, Rect r) {
         vid::card(cr, r, g.color("surface_container_lowest"));
         cairo_save(cr);
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_clip(cr);
         drawFrame(cr, r);
         cairo_restore(cr);
@@ -412,7 +412,7 @@ struct VideoPage final : ToolPage {
     }
 
     void drawTile(cairo_t* cr, Rect t, const char* key, const std::string& value) {
-        vid::card(cr, t, g.color("surface_container_highest"), 18);
+        vid::card(cr, t, g.color("surface_container_highest"), uimetric::kControl);
         const bool compact = t.h < 46;
         if (!compact) vid::label(cr, key, t.x + 14, t.y + t.h * 0.30, 12, false, g.color("on_surface_variant"));
         vid::label(cr, value, t.x + 14, t.y + (compact ? t.h / 2 : t.h * 0.68), compact ? 15 : 17, true, g.color("on_surface"), t.w - 28);
@@ -482,9 +482,9 @@ struct VideoPage final : ToolPage {
     void drawField(cairo_t* cr, Rect f, const char* key, int which, const std::string& value) {
         const bool edit = which >= 0 && editing == which, isHot = which >= 0 && hot(which == 0 ? kStart : kEnd);
         src(cr, isHot ? g.color("surface_bright") : g.color("surface_container_highest"));
-        rrect(cr, f.x, f.y, f.w, f.h, f.h / 2);
+        rrect(cr, f.x, f.y, f.w, f.h, uimetric::kControl);
         cairo_fill(cr);
-        if (edit) { rrect(cr, f.x + 1, f.y + 1, f.w - 2, f.h - 2, f.h / 2); src(cr, g.color("primary")); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
+        if (edit) { rrect(cr, f.x + 1, f.y + 1, f.w - 2, f.h - 2, uimetric::kControl); src(cr, g.color("primary")); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
         const double lw = vid::label(cr, key, f.x + 16, f.y + f.h / 2, 12, false, g.color("on_surface_variant"));
         vid::label(cr, edit ? editBuf + "|" : value, f.x + 16 + lw + 8, f.y + f.h / 2, 15, true, g.color("on_surface"));
     }

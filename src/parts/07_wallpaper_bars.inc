@@ -793,7 +793,6 @@ void applyConfig(App& app) {
     }
     videoPauseSync(app, true);  // (the pause settings may have changed)
     applyCorners(app);
-    app.dtp.dirty = true;
     {
         static std::string lastFont = "\x01";
         const std::string font = app.cfg.fontFamily + "|" + std::to_string(app.cfg.fontWeightText) + "|" + std::to_string(app.cfg.fontWeightTitle);
@@ -861,7 +860,6 @@ void applyConfig(App& app) {
             if (!first) { clearGlobalIconMasks(); deskRedrawAll(app); }
         }
     }
-    dockApply(app);
     weatherSvcConfigure(app);
     placeNotifSurface(app);
     static std::string lastQuick = "?";

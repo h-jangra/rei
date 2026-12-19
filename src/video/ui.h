@@ -53,7 +53,7 @@ void drawToast(cairo_t* cr, int W, int H) {
     if (std::chrono::duration<double>(Clock::now() - g.toastAt).count() > 2.2) { g.toast.clear(); return; }
     const double w = std::min(W - 48.0, textWidth(g.toast, 15, true) + 40), x = (W - w) / 2, y = 78;
     src(cr, color("inverse_surface"), 0.94);
-    rrect(cr, x, y, w, 40, 20);
+    rrect(cr, x, y, w, 40, uimetric::kControl);
     cairo_fill(cr);
     text(cr, g.toast, x, y + 10, 15, true, color("inverse_on_surface"), 1, w, 1);
 }
@@ -149,7 +149,7 @@ void drawControls(cairo_t* cr, int W, int H, bool overVideo) {
         const Rect b{rx - w, rowY + 4, w, 36};
         const bool hov = hot(b, BtnSpeed);
         src(cr, ink, hov ? 0.22 : 0.12);
-        rrect(cr, b.x, b.y, b.w, b.h, 18);
+        rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
         cairo_fill(cr);
         text(cr, label, b.x, b.y + 8, 14, true, ink, 1, b.w, 1);
     }

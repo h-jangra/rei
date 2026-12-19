@@ -181,7 +181,7 @@ void drawLink(cairo_t* cr, const ff::Items& items, const ff::Item& link, const C
     cairo_fill(cr);
     ff::Box box;
     if (!linkLabelBox(items, link, editing, box)) return;
-    rrect(cr, box.x, box.y, box.w, box.h, box.h / 2);
+    rrect(cr, box.x, box.y, box.w, box.h, uimetric::kControl);
     src(cr, bg);
     cairo_fill_preserve(cr);
     src(cr, c);
@@ -211,7 +211,7 @@ void drawBoard(cairo_t* cr, const ff::Items& items, const Color& bg, int editing
 }
 
 void drawSelection(cairo_t* cr, const ff::Box& b, const Color& c) {
-    rrect(cr, b.x - 6, b.y - 6, b.w + 12, b.h + 12, 12);
+    rrect(cr, b.x - 6, b.y - 6, b.w + 12, b.h + 12, uimetric::kControl);
     src(cr, c);
     cairo_set_line_width(cr, 1.5);
     const double dash[2] = {6, 4};

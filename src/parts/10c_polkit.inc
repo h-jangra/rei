@@ -360,7 +360,7 @@ void drawPolkit(App& app) {
     l.x = (W - l.w) / 2;
     l.y = (H - l.h) / 2;
 
-    roundedRect(cr, l.x, l.y, l.w, l.h, 28);
+    roundedRect(cr, l.x, l.y, l.w, l.h, uimetric::kWindow);
     setSource(cr, app.color("surface_container_high"));
     cairo_fill(cr);
 
@@ -389,7 +389,7 @@ void drawPolkit(App& app) {
     }
 
     const double fx = l.x + kPkPad, fy = l.y + l.fieldY;
-    roundedRect(cr, fx, fy, inner, 52, 26);
+    roundedRect(cr, fx, fy, inner, 52, uimetric::kControl);
     setSource(cr, app.color("surface_container_highest"));
     cairo_fill(cr);
     if (P.busy && !P.prompting) {
@@ -447,8 +447,8 @@ void drawPolkit(App& app) {
         int bw = 0, bth = 0;
         pango_layout_get_pixel_size(layout, &bw, &bth);
         const double w = bw + 36, x = right - w;
-        if (filled) { roundedRect(cr, x, by, w, bh, bh / 2); setSource(cr, app.color("primary"), hot ? 0.88 : 1); cairo_fill(cr); }
-        else if (hot) { roundedRect(cr, x, by, w, bh, bh / 2); setSource(cr, app.color("primary"), 0.14); cairo_fill(cr); }
+        if (filled) { roundedRect(cr, x, by, w, bh, uimetric::kControl); setSource(cr, app.color("primary"), hot ? 0.88 : 1); cairo_fill(cr); }
+        else if (hot) { roundedRect(cr, x, by, w, bh, uimetric::kControl); setSource(cr, app.color("primary"), 0.14); cairo_fill(cr); }
         setSource(cr, app.color(filled ? "on_primary" : "primary"));
         cairo_move_to(cr, x + 18, by + (bh - bth) / 2.0);
         pango_cairo_show_layout(cr, layout);

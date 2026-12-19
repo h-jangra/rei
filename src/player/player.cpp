@@ -36,6 +36,7 @@
 
 #include "../elastic.h"
 #include "../hidpi.h"
+#include "../uimetric.h"
 #include "../shellfont.h"
 #include "engine.h"
 #include "mpris.h"
@@ -61,7 +62,7 @@ struct Field {
 constexpr int kDefaultW = 1000, kDefaultH = 640, kMinW = 820, kMinH = 520;
 // kPad: the padding inside the cards. kEdge, kGap and kTop: the margin of the window, the space between the cards and where they start: the same as in Files.
 constexpr double kDragEdge = 36, kDragScroll = 10;  // dragging a song: the strip at the edge of the list that scrolls it, and how much per turn of the loop
-constexpr double kPad = 24, kRadius = 36, kLeftW = 400, kEdge = 16, kGap = 12, kTop = 72;
+constexpr double kPad = 24, kLeftW = 400, kEdge = 16, kGap = 12, kTop = 72;
 
 enum Id { None, BtnOpen, BtnClose, TabQueue, TabPlaylists, BtnShuffle, BtnPrev, BtnPlay, BtnNext, BtnRepeat, Progress, VolumeBar, QueueRow, SearchField, SearchClear, NameField, SaveList, PlaylistRow, PlaylistDelete, TabFavorites, ScrollThumb, SongRow, SongFav, SongRemove, ListBack, PlayAll, MenuItem, MenuBg, QueueFav, QueueRemove, QueueGrip, UpNext, ShapeTile, ShapeMenuBg, TabDownloads, DlUrl, DlUrlClear, DlAdd, DlFormat, DlQuality, DlFolder, DlCancel, DlRetry, DlPlay, DlClear, DlCopy };
 struct Hit { Rect r; int id, arg; };

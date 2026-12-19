@@ -156,7 +156,7 @@ struct KeybindsPage final : ToolPage {
     }
     void pill(cairo_t* cr, Rect r, const std::string& label, const char* ic, const Color& bg, const Color& fg, bool hov, double alpha = 1) {
         src(cr, hov ? mix(fg, bg, 0.14) : bg, alpha);
-        rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         double tw = 0, th = 0;
         measure(label, 15, true, 0, tw, th);
@@ -212,9 +212,9 @@ struct KeybindsPage final : ToolPage {
         cur = std::min(cur, value.size());
         const bool hv = hot(r, id, arg);
         src(cr, hv ? mix(g.color("on_surface"), g.color("surface_container"), 0.05) : g.color("surface_container"));
-        rrect(cr, r.x, r.y, r.w, r.h, 16);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
-        if (focused) { src(cr, g.color("primary")); rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 15); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
+        if (focused) { src(cr, g.color("primary")); rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, uimetric::kControl - 1); cairo_set_line_width(cr, 2); cairo_stroke(cr); }
         const double pad = 16, inner = r.w - 2 * pad;
         if (value.empty()) { trLine(cr, hint, r.x + pad, r.y + (r.h - 18) / 2, inner, 15, false, g.color("on_surface_variant"), 0.6); }
         else {
@@ -240,7 +240,7 @@ struct KeybindsPage final : ToolPage {
         const bool inList = listArea.contains(g.px - kPad, g.py - kBarH);
         const bool over = hot(r, Row, i) && inList;
         src(cr, over ? mix(g.color("on_surface"), g.color("surface_container"), 0.06) : g.color("surface_container"));
-        rrect(cr, r.x, r.y, r.w, r.h, 20);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         const KbKind* k = kbKind(b.kind);
         src(cr, g.color("primary_container"), a);
@@ -364,7 +364,7 @@ struct KeybindsPage final : ToolPage {
         const Rect s{0, 0, sw, h};
         const bool focus = !dlg;
         src(cr, g.color("surface_container_high"));
-        rrect(cr, s.x, s.y, s.w, s.h, h / 2);
+        rrect(cr, s.x, s.y, s.w, s.h, uimetric::kControl);
         cairo_fill(cr);
         hits.push_back({s, Search, 0});
         ::icon(cr, "magnifer", 18, (h - 22) / 2, 22, g.color("on_surface_variant"));
@@ -414,12 +414,12 @@ struct KeybindsPage final : ToolPage {
     void drawCapture(cairo_t* cr, Rect r) {
         const bool hv = hot(r, DlgCapture);
         src(cr, hv ? mix(g.color("on_surface"), g.color("surface_container"), 0.05) : g.color("surface_container"));
-        rrect(cr, r.x, r.y, r.w, r.h, 22);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         if (capturing) {
             const double pulse = 0.55 + 0.45 * std::sin(std::chrono::duration<double>(Clock::now() - capStart).count() * 5);
             src(cr, g.color("primary"), pulse);
-            rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 21);
+            rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, uimetric::kControl - 1);
             cairo_set_line_width(cr, 2.5);
             cairo_stroke(cr);
             bool logo, ctrl, shift, alt;
@@ -461,13 +461,13 @@ struct KeybindsPage final : ToolPage {
     void drawDialog(cairo_t* cr, Rect r) {
         hits.push_back({r, DlgScrim, 0});
         src(cr, Color{0, 0, 0}, 0.5);
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_fill(cr);
         const double cw = std::min(880.0, r.w - 48), ch = std::min(r.h - 20, 640.0);
         const Rect card{r.x + (r.w - cw) / 2, r.y + (r.h - ch) / 2, cw, ch};
         hits.push_back({card, DlgCapture + 100, 0});  // (a click inside the card is not a click on the scrim)
         src(cr, g.color("surface_container_high"));
-        rrect(cr, card.x, card.y, card.w, card.h, 30);
+        rrect(cr, card.x, card.y, card.w, card.h, uimetric::kWindow);
         cairo_fill(cr);
         const double pad = 26;
         // title
@@ -600,10 +600,10 @@ struct KeybindsPage final : ToolPage {
         const double uw = canUndo ? pillW(kbT("Undo"), false) : 0, w = tw + 44 + (canUndo ? uw + 12 : 0), h = 48;
         const Rect t{r.x + (r.w - w) / 2, r.y + r.h - h - 16, w, h};
         src(cr, Color{0, 0, 0}, 0.25);
-        rrect(cr, t.x, t.y + 3, t.w, t.h, h / 2);
+        rrect(cr, t.x, t.y + 3, t.w, t.h, uimetric::kControl);
         cairo_fill(cr);
         src(cr, g.color("secondary_container"));
-        rrect(cr, t.x, t.y, t.w, t.h, h / 2);
+        rrect(cr, t.x, t.y, t.w, t.h, uimetric::kControl);
         cairo_fill(cr);
         text(cr, toast, t.x + 22, t.y + (h - 20) / 2, 15, true, g.color("on_secondary_container"));
         if (canUndo) {

@@ -432,7 +432,7 @@ void drawCapture(App& app) {
         const auto [tw, th] = measure(hint, "Sans Bold 11");
         const double bw = tw + 40, bh = th + 22, bx = (W - bw) / 2, by = 36;
         capPaintWindowPicker(cr, app, layout, {bx, by, bw, bh});
-        roundedRect(cr, bx, by, bw, bh, bh / 2);
+        roundedRect(cr, bx, by, bw, bh, uimetric::kControl);
         setSource(cr, app.color("surface_container"), 0.94);
         cairo_fill(cr);
         text(hint, "Sans Bold 11", bx + 20, by + 11, app.color("on_surface"));
@@ -461,20 +461,20 @@ void drawCapture(App& app) {
             const std::string label = std::to_string(std::max(1, static_cast<int>(std::lround(c.sw * kx)))) + " × " + std::to_string(std::max(1, static_cast<int>(std::lround(c.sh * ky))));
             const auto [tw, th] = measure(label, "Sans Bold 10");
             const double bw = tw + 22, bh = th + 12, bx = std::clamp(c.sx, 6.0, std::max(6.0, W - bw - 6.0)), by = c.sy - bh - 8 >= 6 ? c.sy - bh - 8 : c.sy + 8;
-            roundedRect(cr, bx, by, bw, bh, bh / 2);
+            roundedRect(cr, bx, by, bw, bh, uimetric::kControl);
             setSource(cr, app.color("surface_container"), 0.94);
             cairo_fill(cr);
             text(label, "Sans Bold 10", bx + 11, by + 6, app.color("on_surface"));
         }
         if (c.record && capBarsShown(c)) {
             const RecGeom g = capRecGeom(c);
-            roundedRect(cr, g.bar.x + 1, g.bar.y + 3, g.bar.w, g.bar.h, g.bar.h / 2);
+            roundedRect(cr, g.bar.x + 1, g.bar.y + 3, g.bar.w, g.bar.h, uimetric::kWindow);
             setSource(cr, Color{0, 0, 0}, 0.28);
             cairo_fill(cr);
-            roundedRect(cr, g.bar.x, g.bar.y, g.bar.w, g.bar.h, g.bar.h / 2);
+            roundedRect(cr, g.bar.x, g.bar.y, g.bar.w, g.bar.h, uimetric::kWindow);
             setSource(cr, app.color("surface_container"), 0.97);
             cairo_fill(cr);
-            roundedRect(cr, g.bar.x + 0.5, g.bar.y + 0.5, g.bar.w - 1, g.bar.h - 1, g.bar.h / 2 - 0.5);
+            roundedRect(cr, g.bar.x + 0.5, g.bar.y + 0.5, g.bar.w - 1, g.bar.h - 1, uimetric::kWindow - 0.5);
             setSource(cr, app.color("outline_variant"), 0.6);
             cairo_set_line_width(cr, 1);
             cairo_stroke(cr);
@@ -502,7 +502,7 @@ void drawCapture(App& app) {
                 } else if (i >= rFps0 && i <= rFps3) {
                     const int fps = kRecFps[i - rFps0];
                     const bool on = c.recFps == fps;
-                    roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+                    roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                     if (on) setSource(cr, app.color("secondary_container"));
                     else if (hot) setSource(cr, app.color("surface_container_highest"));
                     else setSource(cr, app.color("surface_container"), 0);
@@ -511,7 +511,7 @@ void drawCapture(App& app) {
                     const auto [tw, th] = measure(label, "Sans Bold 10");
                     text(label, "Sans Bold 10", cx - tw / 2.0, cy - th / 2.0, app.color(on ? "on_secondary_container" : "on_surface_variant"));
                 } else if (i == rStart) {
-                    roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+                    roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                     setSource(cr, app.color(hot ? "error" : "error"), hot ? 1.0 : 0.9);
                     cairo_fill(cr);
                     const auto [tw, th] = measure("Record", "Sans Bold 11");
@@ -530,13 +530,13 @@ void drawCapture(App& app) {
         if (!c.record && capBarsShown(c)) {
             const CapGeom g = capGeom(c);
             auto pill = [&](const Rect& r) {
-                roundedRect(cr, r.x + 1, r.y + 3, r.w, r.h, r.h / 2);
+                roundedRect(cr, r.x + 1, r.y + 3, r.w, r.h, uimetric::kWindow);
                 setSource(cr, Color{0, 0, 0}, 0.28);
                 cairo_fill(cr);
-                roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+                roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                 setSource(cr, app.color("surface_container"), 0.97);
                 cairo_fill(cr);
-                roundedRect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, r.h / 2 - 0.5);
+                roundedRect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, uimetric::kWindow - 0.5);
                 setSource(cr, app.color("outline_variant"), 0.6);
                 cairo_set_line_width(cr, 1);
                 cairo_stroke(cr);

@@ -201,7 +201,7 @@ void textWInit() {
     X.minW = 60; X.minH = 30;
     X.maxW = 2400; X.maxH = 1400;
     X.w = 360; X.h = 120;
-    X.radius = 14;
+    X.radius = uimetric::kWindow;
     X.noShadow = true;
     X.lightHandle = true;
     X.paint = textWPaint;

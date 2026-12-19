@@ -88,7 +88,7 @@ void drawConfirmCard(App& app) {
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
     PangoLayout* L = pango_cairo_create_layout(cr);
-    roundedRect(cr, 0, 0, kCfW, G.h, 28);
+    roundedRect(cr, 0, 0, kCfW, G.h, uimetric::kWindow);
     setSource(cr, app.color("surface_container_high"), 0.99);
     cairo_fill(cr);
     const double cx = kCfW / 2;
@@ -106,7 +106,7 @@ void drawConfirmCard(App& app) {
     g_object_unref(B);
     const auto button = [&](const Rect& r, const char* label, bool hot, bool danger) {
         if (hot) {
-            roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+            roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
             setSource(cr, app.color(danger ? "error" : "primary"), 0.12);
             cairo_fill(cr);
         }

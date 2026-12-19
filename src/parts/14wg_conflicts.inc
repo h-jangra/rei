@@ -11,7 +11,6 @@ constexpr CfKnown kCfKnown[] = {
     {"swaybg", "swaybg", "Wallpaper daemon"}, {"wpaperd", "wpaperd", "Wallpaper daemon"}, {"mpvpaper", "mpvpaper", "Wallpaper daemon"},
     {"polkit-gnome-au", "polkit-gnome", "Polkit agent"}, {"polkit-kde-auth", "polkit-kde", "Polkit agent"}, {"hyprpolkitagent", "hyprpolkitagent", "Polkit agent"},
     {"lxqt-policykit-", "lxqt-policykit", "Polkit agent"}, {"swayosd-server", "swayosd", "On-screen display"}, {"avizo-service", "avizo", "On-screen display"},
-    {"nwg-dock-hyprla", "nwg-dock-hyprland", "Dock"},
 };
 
 struct CfGeom { Rect later, never, close; double h; };
@@ -66,7 +65,7 @@ void drawConflicts(App& app) {
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
     PangoLayout* L = pango_cairo_create_layout(cr);
-    roundedRect(cr, 0, 0, kCfgW, G.h, 28);
+    roundedRect(cr, 0, 0, kCfgW, G.h, uimetric::kWindow);
     setSource(cr, app.color("surface_container_high"), 0.99);
     cairo_fill(cr);
     cairo_new_path(cr);
@@ -90,7 +89,7 @@ void drawConflicts(App& app) {
     g_object_unref(B);
     double y = ty + 30 + 14 + 40 + 12;
     for (const CfItem& it : S.items) {
-        roundedRect(cr, kCfgPad, y, kCfgW - 2 * kCfgPad, kCfgRow - 8, 16);
+        roundedRect(cr, kCfgPad, y, kCfgW - 2 * kCfgPad, kCfgRow - 8, uimetric::kControl);
         setSource(cr, app.color("surface_container"));
         cairo_fill(cr);
         clkText(cr, L, it.name, 15, true, kCfgPad + 16, y + (kCfgRow - 8) / 2.0, app.color("on_surface"), 1);
@@ -112,7 +111,7 @@ void drawConflicts(App& app) {
     const auto button = [&](const Rect& r, const char* label, int id, bool filled) {
         const bool hot = S.hover == id;
         if (filled || hot) {
-            roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+            roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
             if (filled) setSource(cr, app.color("primary"), hot ? 0.88 : 1.0);
             else setSource(cr, app.color("primary"), 0.12);
             cairo_fill(cr);

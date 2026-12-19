@@ -44,7 +44,7 @@ void drawPowerMenu(App& app) {
     popGroupBegin(cr);
     const PowerLayout l = powerLayout(P);
     const int lit = powerLit(P);
-    roundedRect(cr, l.rowX, l.rowY, l.rowW, l.rowH, 40);
+    roundedRect(cr, l.rowX, l.rowY, l.rowW, l.rowH, uimetric::kWindow);
     setSource(cr, app.color("surface_container"), 0.78);
     cairo_fill(cr);
 
@@ -53,7 +53,7 @@ void drawPowerMenu(App& app) {
         const bool on = i == lit, danger = i == kPowerCount - 1;
         const Rect r = powerSlot(l, i, on);
         if (on) {
-            roundedRect(cr, r.x, r.y, r.w, r.h, 40);
+            roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
             setSource(cr, app.color(danger ? "error_container" : "primary_container"));
             cairo_fill(cr);
         }
@@ -443,7 +443,7 @@ void ccDrawDashboard(App& app, cairo_t* cr, PangoLayout* layout) {
 
     auto wide = [&](int id, const char* icon, const std::string& title, const std::string& sub, bool active, bool absent) {
         const Rect r = rectOf(id);
-        roundedRect(cr, r.x, r.y, r.w, r.h, 30);
+        roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         setSource(cr, app.color(hot(id) && !absent ? "surface_container_highest" : "surface_container_high"));
         cairo_fill(cr);
         const double a = absent ? 0.4 : 1.0, d = r.h >= 80 ? 56 : 44;
@@ -479,7 +479,7 @@ void ccDrawDashboard(App& app, cairo_t* cr, PangoLayout* layout) {
     {
         const Rect first = rectOf(CcPrev), last = rectOf(CcNext), play = rectOf(CcPlay);
         const double mx = first.x - 10, my = first.y + 56 - kCcRowH, mw = last.x + last.w + 10 - mx;
-        roundedRect(cr, mx, my, mw, kCcRowH, 30);
+        roundedRect(cr, mx, my, mw, kCcRowH, uimetric::kWindow);
         setSource(cr, app.color("surface_container_high"));
         cairo_fill(cr);
         const bool playing = app.musicStatus == "Playing", have = !app.musicStatus.empty();
@@ -492,7 +492,7 @@ void ccDrawDashboard(App& app, cairo_t* cr, PangoLayout* layout) {
         cairo_surface_t* cover = C.cover ? C.cover : app.musicArt;
         const double coverPx = C.cover ? 96 : kMusicArt;
         cairo_save(cr);
-        roundedRect(cr, mx + 14, my + 14, art, art, 14);
+        roundedRect(cr, mx + 14, my + 14, art, art, uimetric::kControl);
         if (cover) {
             cairo_clip(cr);
             const double sc = art / coverPx;
@@ -511,7 +511,7 @@ void ccDrawDashboard(App& app, cairo_t* cr, PangoLayout* layout) {
         if (have) label(app.musicArtist, "Sans 9", mx + 14, ty + th + 1, variant, 1, mw - 28);
         for (int id : {CcPrev, CcNext}) {
             const Rect r = rectOf(id);
-            if (hot(id)) { roundedRect(cr, r.x, r.y, r.w, r.h, 14); setSource(cr, app.color("surface_container_highest")); cairo_fill(cr); }
+            if (hot(id)) { roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); setSource(cr, app.color("surface_container_highest")); cairo_fill(cr); }
             drawIcon(cr, id == CcPrev ? "skip-previous" : "skip-next", r.x + (r.w - 24) / 2, r.y + (r.h - 24) / 2, 24, onSurf);
         }
         circle(play.x + play.w / 2, play.y + play.h / 2, play.w / 2 - (hot(CcPlay) ? 0 : 2), primary);
@@ -525,7 +525,7 @@ void ccDrawDashboard(App& app, cairo_t* cr, PangoLayout* layout) {
     };
     {
         const Rect a = rectOf(CcAwake), b = rectOf(CcShot);
-        roundedRect(cr, kCcPad, a.y - 16, 196, b.y + b.h + 16 - (a.y - 16), 30);
+        roundedRect(cr, kCcPad, a.y - 16, 196, b.y + b.h + 16 - (a.y - 16), uimetric::kWindow);
         setSource(cr, app.color("surface_container_high"));
         cairo_fill(cr);
     }
@@ -538,11 +538,11 @@ void ccDrawDashboard(App& app, cairo_t* cr, PangoLayout* layout) {
     const Color tertiary = app.color("tertiary"), onTertiary = app.color("on_tertiary");
     auto slider = [&](int id, double value, const char* icon, bool muted, bool loud = false, double mark = -1) {
         const Rect r = rectOf(id);
-        roundedRect(cr, r.x, r.y, r.w, r.h, 30);
+        roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         setSource(cr, app.color(hot(id) || C.drag == id ? "surface_container_highest" : "surface_container_high"));
         cairo_fill(cr);
         cairo_save(cr);
-        roundedRect(cr, r.x, r.y, r.w, r.h, 30);
+        roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_clip(cr);
         const double fh = std::max(0.0, std::min(1.0, value)) * r.h;
         setSource(cr, loud ? tertiary : primary, muted ? 0.35 : 1);
@@ -556,7 +556,16 @@ void ccDrawDashboard(App& app, cairo_t* cr, PangoLayout* layout) {
         }
         cairo_restore(cr);
         const bool onFill = fh > 27;
-        drawIcon(cr, icon, r.x + (r.w - 26) / 2, r.y + r.h - 40, 26, onFill && !muted ? (loud ? onTertiary : onPrimary) : onSurf, false);
+        const double iix = r.x + (r.w - 26) / 2, iiy = r.y + r.h - 40;
+        if (id == CcBright) {
+            cairo_save(cr);
+            cairo_translate(cr, iix + 13, iiy + 13);
+            cairo_rotate(cr, std::clamp(app.brightness, 0, 100) / 100.0 * M_PI);
+            drawIcon(cr, icon, -13, -13, 26, onFill && !muted ? (loud ? onTertiary : onPrimary) : onSurf, false);
+            cairo_restore(cr);
+        } else {
+            drawIcon(cr, icon, iix, iiy, 26, onFill && !muted ? (loud ? onTertiary : onPrimary) : onSurf, false);
+        }
     };
     slider(CcBright, app.brightness < 0 ? 0 : app.brightness / 100.0, "sun", false);
     slider(CcVol, app.muted ? 0.0 : volFrac(app, app.volume), app.muted || app.volume == 0 ? "volume-cross" : app.volume < 50 ? "volume-small" : "volume-loud", app.muted,
@@ -580,16 +589,16 @@ void ccPaintContent(App& app, cairo_surface_t* surface) {
     cairo_t* cr = mkcr(surface);
     cairo_set_user_data(cr, &kPanelIcons, &C.icons, nullptr);
     ccClearFrame(cr);
-    if (!C.shadow) C.shadow = makeShadowMask(kCcW, kCcH, 32);
+    if (!C.shadow) C.shadow = makeShadowMask(kCcW, kCcH, uimetric::kWindow);
     setSource(cr, app.color("shadow"), 0.3);
     cairo_mask_surface(cr, C.shadow, C.cardX - kLaunShadow, C.cardY - kLaunShadow + 2);
     cairo_translate(cr, C.cardX, C.cardY);
     cairo_save(cr);
-    roundedRect(cr, 0, 0, kCcW, kCcH, 32);
+    roundedRect(cr, 0, 0, kCcW, kCcH, uimetric::kWindow);
     cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
     cairo_fill(cr);
     cairo_restore(cr);
-    roundedRect(cr, 0, 0, kCcW, kCcH, 32);
+    roundedRect(cr, 0, 0, kCcW, kCcH, uimetric::kWindow);
     setSource(cr, app.color("surface"), app.cfg.barOpacity / 100.0);
     cairo_fill(cr);
 
@@ -597,7 +606,7 @@ void ccPaintContent(App& app, cairo_surface_t* surface) {
     const double view = easeInOutCubic(C.slide);
     if (view < 1) {
         cairo_save(cr);
-        roundedRect(cr, 0, 0, kCcW, kCcH, 32);
+        roundedRect(cr, 0, 0, kCcW, kCcH, uimetric::kWindow);
         cairo_clip(cr);
         cairo_translate(cr, -view * kCcW, 0);
         ccDrawDashboard(app, cr, layout);
@@ -605,7 +614,7 @@ void ccPaintContent(App& app, cairo_surface_t* surface) {
     } else C.ticking = false;
     if (C.page != CcPageNone && C.slide > 0) {
         cairo_save(cr);
-        roundedRect(cr, 0, 0, kCcW, kCcH, 32);
+        roundedRect(cr, 0, 0, kCcW, kCcH, uimetric::kWindow);
         cairo_clip(cr);
         ccDrawRadioPage(app, cr, layout, (1 - view) * kCcW);
         cairo_restore(cr);
@@ -630,7 +639,7 @@ void ccUpdateBlur(App& app, double rev, double gox, double goy) {
         if (rev <= 0.001) return;
         popPaintMask(m, rev, gox, goy, C.cardX + kCcW / 2.0, C.cardY + kCcH / 2.0, [&] {
             cairo_translate(m, C.cardX, C.cardY);
-            roundedRect(m, 0, 0, kCcW, kCcH, 32);
+            roundedRect(m, 0, 0, kCcW, kCcH, uimetric::kWindow);
             cairo_fill(m);
         });
     });
@@ -792,7 +801,6 @@ void openText(const std::string& argument);
 void openImages(const std::string& argument);
 void openCalculator(const std::string& argument);
 void openViewer(const std::string& argument);
-void openDisks();
 void openVideos(const std::string& argument);
 void openSoftware();
 pid_t mediaSend(App& app, std::initializer_list<const char*> args);

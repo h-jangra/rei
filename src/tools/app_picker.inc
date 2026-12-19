@@ -61,13 +61,13 @@ struct ToolsAppPicker {
     void draw(Page& page, cairo_t* cr, Rect r) {
         page.hits.push_back({r, Page::PickScrim, 0});
         src(cr, Color{0, 0, 0}, 0.5);
-        rrect(cr, r.x, r.y, r.w, r.h, 28);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_fill(cr);
         const double cw = std::min(640.0, r.w - 48), ch = std::min(r.h - 20, 640.0);
         const Rect card{r.x + (r.w - cw) / 2, r.y + (r.h - ch) / 2, cw, ch};
         page.hits.push_back({card, Page::PickCard, 0});
         src(cr, g.color("surface_container_high"));
-        rrect(cr, card.x, card.y, card.w, card.h, 30);
+        rrect(cr, card.x, card.y, card.w, card.h, uimetric::kWindow);
         cairo_fill(cr);
         const double pad = 26;
         text(cr, ("Choose an app"), card.x + pad, card.y + 22, 22, true, g.color("on_surface"));
@@ -94,7 +94,7 @@ struct ToolsAppPicker {
             if (y + rowH > area.y && y < area.y + area.h) {
                 const AsDesk& a = installed[static_cast<size_t>(i)];
                 const Rect row{area.x, y, area.w, rowH - 4};
-                if (page.hot(row, Page::PickItem, i) && area.contains(g.px - kPad, g.py - kBarH)) { src(cr, g.color("on_surface"), 0.08); rrect(cr, row.x, row.y, row.w, row.h, 16); cairo_fill(cr); }
+                if (page.hot(row, Page::PickItem, i) && area.contains(g.px - kPad, g.py - kBarH)) { src(cr, g.color("on_surface"), 0.08); rrect(cr, row.x, row.y, row.w, row.h, uimetric::kControl); cairo_fill(cr); }
                 drawAppIcon(cr, a.icon, a.name, row.x + 28, row.y + row.h / 2, 28, 1);
                 trLine(cr, a.name, row.x + 56, row.y + 8, row.w - 70, 15, true, g.color("on_surface"));
                 trLine(cr, a.id, row.x + 56, row.y + 28, row.w - 70, 12, false, g.color("on_surface_variant"), 0.7);

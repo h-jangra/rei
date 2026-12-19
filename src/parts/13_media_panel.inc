@@ -2,7 +2,7 @@
 
 constexpr double kMediaCardW = 420, kMediaCardH = 140, kMediaRoom = 20;
 constexpr int kMediaSurfW = static_cast<int>(kMediaCardW + 2 * kMediaRoom), kMediaSurfH = static_cast<int>(kMediaCardH + 50 + 2 * kMediaRoom);
-constexpr double kMediaPad = 13, kMediaArt = 114, kMediaGap = 15, kMediaRadius = 19;
+constexpr double kMediaPad = 13, kMediaArt = 114, kMediaGap = 15, kMediaRadius = uimetric::kWindow;
 constexpr double kMediaBtn = 24, kMediaPlay = 44, kMediaRowGap = 5;
 constexpr int kMediaPollMs = 500, kMediaFrameMs = 33;
 
@@ -1084,15 +1084,6 @@ void openViewer(const std::string& argument) {
     path = path.substr(0, path.rfind('/') + 1) + "rei-viewer";
     if (argument.empty()) runDetached({path.c_str()});
     else runDetached({path.c_str(), argument.c_str()});
-}
-
-// The disk manager (rei-disks): every call opens a window.
-void openDisks() {
-    char exe[4096];
-    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    std::string path = n > 0 ? std::string(exe, n) : "";
-    path = path.substr(0, path.rfind('/') + 1) + "rei-disks";
-    runDetached({path.c_str()});
 }
 
 // The video player (rei-videos): every call opens a window (playing the file given, if any).

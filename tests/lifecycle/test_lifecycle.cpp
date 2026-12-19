@@ -1,5 +1,5 @@
 // Headless lifecycle integration tests: session bus discovery, SNI tray watcher/activation,
-// launcher/dock desktop spawning hygiene, and multi-window / empty-appid / minimized window matching.
+// launcher desktop spawning hygiene, and multi-window / empty-appid / minimized window matching.
 #define main rei_application_main
 #include "../../src/main.cpp"
 #undef main
@@ -272,7 +272,7 @@ int main(int argc, char** argv) {
         refreshTray(app);
     }
 
-    // 3. Test mock MangoWC + multi-monitor + minimized/unfocused + empty-appid window matching & dock.
+    // 3. Test mock MangoWC + multi-monitor + minimized/unfocused + empty-appid window matching.
     {
         std::ofstream f(binDir / "mmsg");
         f << "#!/bin/sh\n"
@@ -335,13 +335,10 @@ int main(int argc, char** argv) {
           << "{\"id\":11,\"pid\":9002,\"title\":\"Easy Effects\",\"appid\":\"com.github.wwmm.easyeffects\",\"monitor\":\"HDMI-A-1\",\"tags\":[1],\"is_visible\":true,\"is_focused\":false,\"is_minimized\":false}"
           << "]}";
     }
-    const auto dWins = dockWindows();
-    CHECK(dWins.size() == 1);  // active monitor window with empty appid falls back to title
-    if (!dWins.empty()) {
-        CHECK(dWins[0].address == "10");
-        CHECK(dWins[0].cls == "AndroidMic");
-        CHECK(dockEntryFor(app, dWins[0].cls) != nullptr);
-    }
+    const std::string wins = wmWindowsTsv();
+    CHECK(wins.find("10\tAndroidMic\t") != std::string::npos);  // active monitor window with empty appid falls back to title
+    CHECK(wins.find("11\t") == std::string::npos);  // secondary monitor window excluded
+    CHECK(appEntryForClass(app, "AndroidMic") != nullptr);
 
     // Secondary monitor EasyEffects icon must be found and focused by trayFocusWindow!
     TrayIcon eeIcon;
@@ -373,6 +370,53 @@ int main(int argc, char** argv) {
         f << "{\"clients\":[{\"id\":12,\"pid\":9003,\"title\":\"Easy Effects\",\"appid\":\"com.github.wwmm.easyeffects\",\"monitor\":\"eDP-1\",\"tags\":[1],\"is_visible\":true,\"is_focused\":true,\"is_minimized\":false}]}";
     }
     CHECK(!trayFocusWindow(app, eeIcon));
+
+    // Launcher app grid: prefix-first filtering, case-insensitive contains, grid geometry.
+    {
+        AppEntry editor;
+        editor.id = "mic-editor";
+        editor.name = "Mic Editor";
+        editor.generic = "Audio Utility";
+        editor.exec = "mic-editor";
+        app.apps.push_back(editor);
+        Launcher& L = app.launcher;
+        L.gridMode = true;
+        L.gridApps = {0, 1};
+        L.text = "mic";
+        gridFilter(app);
+        CHECK(L.gridShown.size() == 2);
+        if (L.gridShown.size() == 2) {
+            CHECK(app.apps[L.gridShown[0]].name == "Mic Editor");  // prefix match before contains
+            CHECK(app.apps[L.gridShown[1]].name == "AndroidMic");
+        }
+        L.text = "AUDIO";
+        gridFilter(app);
+        CHECK(L.gridShown.size() == 1 && L.gridShown[0] == 1);  // generic name, case-insensitive
+        L.text.clear();
+        gridFilter(app);
+        CHECK(L.gridShown.size() == 2);
+        const LaunLayout g = launcherLayoutTarget(app);
+        CHECK(g.pw == kGridCols * kGridCellW + 2 * kGridPad);
+        CHECK(g.ph == kLaunBarH + 1 + kGridRows * kGridCellH + 2 * kGridPad);
+
+        // Switching to the grid from search keeps the query, cursor and filtered apps.
+        L.gridMode = false;
+        L.text = "mic";
+        L.cursor = 2;
+        L.anchor = 2;
+        app.appsCheckedAt = std::chrono::steady_clock::now();
+        launcherToggleGrid(app);
+        CHECK(L.gridMode && !L.gridClosing);
+        CHECK(L.text == "mic" && L.cursor == 2 && L.anchor == 2);
+        CHECK(L.gridShown.size() == 2);
+        // Toggling back leaves the grid (closing toward search) and still keeps the query.
+        launcherToggleGrid(app);
+        CHECK(L.gridMode && L.gridClosing);
+        CHECK(L.text == "mic" && L.cursor == 2 && L.anchor == 2);
+        L.gridMode = false;
+        L.gridClosing = false;
+        L.gridT = 0;
+    }
 
     sd_bus_unref(app.bus);
     app.bus = nullptr;

@@ -131,7 +131,7 @@ struct UnitsPage final : ToolPage {
     }
     static void pill(cairo_t* cr, Rect r, const std::string& label, const char* ic, const Color& bg, const Color& fg, bool hov, double alpha = 1) {
         src(cr, hov ? mix(fg, bg, 0.14) : bg, alpha);
-        rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         double tw = 0, th = 0;
         measure(label, 15, true, 0, tw, th);
@@ -164,7 +164,7 @@ struct UnitsPage final : ToolPage {
         const Rect r{card.x + 16, card.y + 16, w, 44};
         const bool hov = hot(r, id);
         src(cr, hov ? mix(fg, bg, 0.12) : bg);
-        rrect(cr, r.x, r.y, r.w, r.h, 22);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         trLine(cr, label, r.x + 20, r.y + (r.h - th) / 2, r.w - 66, 16, true, fg);
         ::icon(cr, "alt-arrow-down", r.x + r.w - 38, r.y + 10, 24, fg);
@@ -193,7 +193,7 @@ struct UnitsPage final : ToolPage {
     void drawFrom(cairo_t* cr) {
         const Rect c = fromCard;
         src(cr, g.color("surface_container_high"));
-        rrect(cr, c.x, c.y, c.w, c.h, 28);
+        rrect(cr, c.x, c.y, c.w, c.h, uimetric::kWindow);
         cairo_fill(cr);
         const Color fg = g.color("on_surface");
         drawUnitChip(cr, c, fromU(), FromChip, g.color("surface_container_highest"), fg);
@@ -231,7 +231,7 @@ struct UnitsPage final : ToolPage {
         const Rect c = toCard;
         const Color base = g.color("primary_container"), fg = g.color("on_primary_container");
         src(cr, base);
-        rrect(cr, c.x, c.y, c.w, c.h, 28);
+        rrect(cr, c.x, c.y, c.w, c.h, uimetric::kWindow);
         cairo_fill(cr);
         drawUnitChip(cr, {c.x + 24, c.y, c.w - 24, c.h}, toU(), ToChip, mix(fg, base, 0.14), fg);  // (the swap button overlaps the card's left edge)
         const Rect box{c.x + 48, c.y + 78, c.w - 72, 90};
@@ -277,7 +277,7 @@ struct UnitsPage final : ToolPage {
     void drawGrid(cairo_t* cr) {
         const Rect c = gridCard;
         src(cr, g.color("surface_container"));
-        rrect(cr, c.x, c.y, c.w, c.h, 28);
+        rrect(cr, c.x, c.y, c.w, c.h, uimetric::kWindow);
         cairo_fill(cr);
         text(cr, "All conversions", c.x + 24, c.y + 18, 18, true, g.color("on_surface"));
         gridList = {c.x + 12, c.y + 58, c.w - 24, c.h - 68};
@@ -301,7 +301,7 @@ struct UnitsPage final : ToolPage {
             const Color bg = on ? g.color("secondary_container") : g.color("surface_container_high"), fg = on ? g.color("on_secondary_container") : g.color("on_surface");
             const bool hov = hot(r, Cell, static_cast<int>(i)) && gridList.contains(g.px, g.py);
             src(cr, hov ? mix(fg, bg, 0.08) : bg);
-            rrect(cr, r.x, r.y, r.w, r.h, 20);
+            rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
             cairo_fill(cr);
             trLine(cr, fmt(convert(v, *a, *others[i])) + " " + others[i]->sym, r.x + 16, r.y + 10, r.w - 32, 18, true, fg);
             trLine(cr, others[i]->name, r.x + 16, r.y + 36, r.w - 32, 13, false, fg, 0.7);
@@ -325,7 +325,7 @@ struct UnitsPage final : ToolPage {
         const Rect card = popup == 1 ? fromCard : toCard;
         popArea = {card.x + 10, card.y + 66, card.w - 20, card.h - 76};
         src(cr, g.color("surface_container_highest"));
-        rrect(cr, popArea.x, popArea.y, popArea.w, popArea.h, 22);
+        rrect(cr, popArea.x, popArea.y, popArea.w, popArea.h, uimetric::kWindow);
         cairo_fill(cr);
         const auto items = popupItems();
         const double pad = 10, gap = 5, chH = 38, searchH = cats[static_cast<size_t>(cat)].units.size() > 14 ? 34 : 0;
@@ -358,7 +358,7 @@ struct UnitsPage final : ToolPage {
             const Color bg = on ? g.color("primary") : g.color("surface_container_high"), fg = on ? g.color("on_primary") : g.color("on_surface");
             const bool hov = hot(r, PopItem, items[k]) && list.contains(g.px, g.py);
             src(cr, hov ? mix(fg, bg, 0.14) : bg);
-            rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+            rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
             cairo_fill(cr);
             trLine(cr, cat == 0 ? u.sym + "  " + u.name : u.name + "  ·  " + u.sym, r.x + 16, r.y + 9, r.w - 32, 14, true, fg);
         }

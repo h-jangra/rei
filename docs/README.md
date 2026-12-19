@@ -10,7 +10,6 @@
 | [Files](files.md) | The file manager: places, thumbnails, conversions, archives, trash |
 | [Text](text.md) | The text editor: tabs, sidebar, find and replace, syntax highlighting |
 | [Calculator](calculator.md) | The calculator: basic, scientific, programming and unit modes, history, variables and functions |
-| [Disk Manager](disks.md) | The disk manager: disks, partitions and bootable USB drives from an ISO |
 | [Viewer](viewer.md) | The PDF viewer: search, links, outline, thumbnails, text selection |
 | [Software](software.md) | The software store: Flatpak, pacman and the AUR in one place, with updates |
 | [Videos](videos.md) | The video player: controls that go away while it plays, folder playlist, subtitles and audio tracks |

@@ -452,7 +452,7 @@ struct PhonePage final : ToolPage {
     }
     void card(cairo_t* cr, Rect r) {
         src(cr, g.color("surface_container"));
-        rrect(cr, r.x, r.y, r.w, r.h, 24);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_fill(cr);
     }
     double pillW(const std::string& s, bool ic) const {
@@ -463,7 +463,7 @@ struct PhonePage final : ToolPage {
     void pill(cairo_t* cr, Rect r, const std::string& label, const char* ic, bool filled, bool hov, double alpha = 1) {
         const Color bg = filled ? g.color("primary") : g.color("secondary_container"), fg = filled ? g.color("on_primary") : g.color("on_secondary_container");
         src(cr, hov ? mix(fg, bg, 0.14) : bg, alpha);
-        rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         double tw = 0, th = 0;
         measure(label, 15, true, 0, tw, th);
@@ -485,7 +485,7 @@ struct PhonePage final : ToolPage {
     }
     void drawQr(cairo_t* cr, Rect box) {
         src(cr, {1, 1, 1});
-        rrect(cr, box.x, box.y, box.w, box.h, 16);
+        rrect(cr, box.x, box.y, box.w, box.h, uimetric::kWindow);
         cairo_fill(cr);
         if (!qrImage || qrModules <= 0) return;
         const double side = box.w - 20;
@@ -502,11 +502,11 @@ struct PhonePage final : ToolPage {
         portBox = r;
         const bool hv = hot(r, PortField);
         src(cr, g.color(hv || portFocus ? "surface_container_highest" : "surface_container_high"));
-        rrect(cr, r.x, r.y, r.w, r.h, 14);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         if (portFocus) {
             src(cr, g.color("primary"));
-            rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 13);
+            rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, uimetric::kControl - 1);
             cairo_set_line_width(cr, 2);
             cairo_stroke(cr);
         }
@@ -538,7 +538,7 @@ struct PhonePage final : ToolPage {
             drawQr(cr, qr);
         } else {
             src(cr, g.color("surface_container_high"));
-            rrect(cr, qr.x, qr.y, qr.w, qr.h, 16);
+            rrect(cr, qr.x, qr.y, qr.w, qr.h, uimetric::kWindow);
             cairo_fill(cr);
             ::icon(cr, "qr-code", qr.x + (qr.w - 56) / 2, qr.y + (qr.h - 56) / 2 - 8, 56, dim);
             const std::string hint = !shown.running ? "" : qrJob.running() ? phT("Making the QR code") + "\xE2\x80\xA6" : qrError;
@@ -564,7 +564,7 @@ struct PhonePage final : ToolPage {
                 if (chip.x + chip.w > tx + tw) break;
                 const bool sel = i == addrIndex;
                 src(cr, sel ? primary : g.color("surface_container_high"));
-                rrect(cr, chip.x, chip.y, chip.w, chip.h, 12);
+                rrect(cr, chip.x, chip.y, chip.w, chip.h, uimetric::kControl);
                 cairo_fill(cr);
                 text(cr, a, chip.x + 10, chip.y + (chip.h - ah) / 2, 12, sel, sel ? g.color("on_primary") : dim);
                 hot(chip, AddrChip, static_cast<int>(i));
@@ -598,7 +598,7 @@ struct PhonePage final : ToolPage {
     void drawRow(cairo_t* cr, Rect c, double& y, const std::string& name, const std::string& detail, double frac, bool done) {
         const Rect r{c.x + 12, y, c.w - 24, 52};
         src(cr, g.color("surface_container_high"));
-        rrect(cr, r.x, r.y, r.w, r.h, 16);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         const Color fg = g.color("on_surface"), dim = g.color("on_surface_variant");
         ::icon(cr, done ? "check-circle" : "file-send", r.x + 16, r.y + 14, 24, done ? g.color("primary") : dim);
@@ -627,7 +627,7 @@ struct PhonePage final : ToolPage {
             if (rows++ >= 4 || y + 44 > c.y + c.h - 180) break;
             const Rect r{c.x + 12, y, c.w - 24, 44};
             src(cr, g.color("surface_container_high"));
-            rrect(cr, r.x, r.y, r.w, r.h, 14);
+            rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
             cairo_fill(cr);
             ::icon(cr, "file", r.x + 14, r.y + 10, 24, dim);
             line(cr, conv::baseName(path), r.x + 48, r.y + 12, 14, false, fg, r.w - 48 - 110);

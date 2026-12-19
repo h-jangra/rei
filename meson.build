@@ -80,6 +80,7 @@ text_input = [
     command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
 ]
 gio = dependency('gio-2.0')
+gio_unix = dependency('gio-unix-2.0')
 executable('rei-tools', 'src/tools.cpp', text_input,
   dependencies: [wlproto_dep, common_deps, threads, gio],
   install: true)
@@ -202,9 +203,11 @@ endif
 if 'files' in apps
   # Files: the file manager (src/files/). Light on purpose: no libraries beyond the ones every window of the shell already uses.
   executable('rei-files', 'src/files/files.cpp',
-    dependencies: [wlproto_dep, common_deps, threads, gio],
+    dependencies: [wlproto_dep, common_deps, threads, gio, gio_unix],
     install: true)
   test('files-git', executable('files-git-test', 'tests/files/test_git.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
+  test('files-openwith', executable('files-openwith-test', 'tests/files/test_openwith.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
+  test('files-appdefault', executable('files-appdefault-test', 'tests/files/test_appdefault.cpp', cpp_args: ['-O1'], dependencies: [gio, gio_unix], install: false), timeout: 30)
 
   # The file chooser of the system (src/portal_chooser.c): xdg-desktop-portal asks it for the dialogs of other programs and it opens Files in --pick mode.
   executable('rei-portal-filechooser', 'src/portal_chooser.c', dependencies: [sdbus], install: true)
@@ -232,16 +235,6 @@ if 'calculator' in apps
     dependencies: [wlproto_dep, common_deps, threads],
     install: true)
   test('calc', executable('calc-test', 'tests/calc/test_calc.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
-endif
-
-if 'disks' in apps
-  # Disk Manager: the disk manager (src/disks/). `lsblk` is read in a thread of its own; the reading and the rules of what may be written to are tested alone.
-  executable('rei-disks', 'src/disks/disks.cpp',
-    dependencies: [wlproto_dep, common_deps, threads],
-    install: true)
-  # The program that runs as root to write an image to a drive (started with pkexec by Disk Manager); it checks the drive again by itself.
-  executable('rei-disks-write', 'src/disks/bootwrite.cpp', install: true)
-  test('disks', executable('disks-test', 'tests/disks/test_disks.cpp', cpp_args: ['-O1'], install: false), timeout: 30)
 endif
 
 # Viewer: the document viewer (src/pdf/). poppler reads and draws the pages in a thread of its own; where the pages go (zoom, turn, fit) is tested alone.

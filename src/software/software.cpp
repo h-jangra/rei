@@ -45,6 +45,7 @@
 
 #include "../elastic.h"
 #include "../hidpi.h"
+#include "../uimetric.h"
 #include "../icontheme.h"
 #include "../shellfont.h"
 #include "cursor-shape-v1-client-protocol.h"
@@ -62,7 +63,7 @@ using sw::Source;
 #include "../gui/proc.h"
 
 constexpr int kDefaultW = 1100, kDefaultH = 760, kMinW = 720, kMinH = 520;
-constexpr double kPad = 16, kHead = 44, kTabsY = 76, kTabH = 36, kContentY = 126, kRadius = 28;
+constexpr double kPad = 16, kHead = 44, kTabsY = 76, kTabH = 36, kContentY = 126;
 
 enum Id { None, BtnSettings, BtnHelp, BtnClose, SearchBox, SearchClear, TabBtn, FilterBtn, SortBtn, CatBtn, Card, HeroCard, ToggleBtn, AurHelperBtn, DialogClose, DialogMain, DialogSecond, DialogThird, PackageWebsite, AurPageLink, AurConfirm, AurRetry,
           AurCopy, UpdateAll, UpdateWithAur, Refresh, TransactionDetails, TransactionClose, TransactionYes, TransactionNo, TransactionSend, Scrim, Content };

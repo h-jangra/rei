@@ -265,7 +265,7 @@ void deskDraw(App& app, DeskWidget& d, bool force) {
         const bool icons = buttonW != labelW;
         auto button = [&](const Rect& box, const char* label, const char* icon, int id, bool filled) {
             const bool hot = d.hover == id;
-            roundedRect(cr, box.x, box.y, box.w, box.h, box.h / 2);
+            roundedRect(cr, box.x, box.y, box.w, box.h, uimetric::kControl);
             if (filled) setSource(cr, accent, hot ? 1.0 : 0.92);
             else { setSource(cr, app.color("surface_container_highest"), hot ? 1.0 : 0.92); }
             cairo_fill(cr);

@@ -7,11 +7,11 @@ constexpr int kBarShadowBlur = 12, kBarShadowOffset = 2;
 constexpr int kBarShadowRoom = kBarShadowBlur + kBarShadowOffset;
 constexpr double kBarShadowAlpha = 0.55;
 constexpr int kBarGap = 5;
-constexpr double kFloatRadius = 18;
+constexpr double kFloatRadius = uimetric::kWindow;
 constexpr double kHugRadius = 20;
 constexpr double kNotchEar = 16;
 constexpr double kNotchPad = 5;
-constexpr double kGroupPad = 2, kGroupMidRadius = 6;  // (a cell is the box of the widget plus kGroupPad on each side)
+constexpr double kGroupPad = 2, kGroupMidRadius = uimetric::kSmall;  // (a cell is the box of the widget plus kGroupPad on each side)
 constexpr double kIslandPad = 5;
 constexpr int kButtonMargin = 8;
 constexpr const char* kCollageDefaultTree = R"({"t":"leaf","id":1,"img":""})";
@@ -162,7 +162,7 @@ int g_iconScale = 100;  // % of the size every icon is asked for (Settings > App
 const std::vector<std::string> kSchemes = {"scheme-tonal-spot", "scheme-neutral", "scheme-content", "scheme-expressive", "scheme-fidelity",
                                            "scheme-fruit-salad", "scheme-monochrome", "scheme-rainbow", "scheme-vibrant", "scheme-smart"};
 const std::vector<std::string> kCornerActions = {"none", "controlcenter", "media", "wallpapers", "launcher", "overview", "notifications", "power", "lock", "settings", "tasks"};
-const std::vector<std::string> kModules = {"workspaces", "media", "quickactions", "network", "volume", "clock", "notifications", "settings", "avatar", "battery", "systray", "resources", "launcher", "power", "tools", "weather", "keyboard", "activewindow", "divider", "visualizer", "updates", "bluetooth", "docktopanel", "drives", "privacy", "layout"};
+const std::vector<std::string> kModules = {"workspaces", "media", "quickactions", "network", "volume", "clock", "notifications", "settings", "avatar", "battery", "systray", "resources", "launcher", "power", "tools", "weather", "keyboard", "activewindow", "divider", "visualizer", "updates", "bluetooth", "drives", "privacy", "layout"};
 
 inline bool validNotifPosition(const std::string& p) {
     for (const char* n : {"top_left", "top_center", "top_right", "bottom_left", "bottom_center", "bottom_right", "widget"})
@@ -495,23 +495,6 @@ struct Config {
     int widgetsLocked = 0;
     int keepAwake = 0;
     std::string uiBackground = "themed";
-    int dock = 0;
-    std::string dockPinned = "kitty,firefox,org.kde.dolphin";
-    int dockIconSize = 44;
-    int dockMagnify = 1;
-    int dockMagnification = 140;
-    int dockHug = 0;
-    int dockSpacing = 6;
-    int dockRounding = 40;
-    int dockBackground = 1;
-    int dockBorder = 0;
-    std::string dockPosition = "bottom";
-    std::string dockScreen;
-    std::string dockBorderColor = "primary";
-    int dockLauncher = 0;
-    int dockMedia = 0;
-    int dockPin = 0;
-    int dockAutoHide = 0;
 };
 
 struct AppAction { std::string name, icon, exec; };
@@ -602,6 +585,12 @@ struct Launcher {
     double prevScroll = 0, prevMax = 0;  // the text preview scrolls (pixels, and how far it can go)
     double prevBtn[2][4] = {};  // hit boxes of the Back and Copy buttons (x, y, w, h)
     int prevHover = -1;
+    bool gridMode = false, gridClosing = false;
+    std::chrono::steady_clock::time_point gridStart{};
+    double gridT = 0;
+    int gridScroll = 0, gridHover = -1;
+    std::vector<int> gridApps, gridShown;
+    size_t gridAppsFor = 0;
     bool open() const { return surface != nullptr; }
 };
 
@@ -1269,7 +1258,7 @@ struct DeskWidget {
     bool noShadow = false;
     bool blurCard = false;               // the card is translucent: the compositor blurs what is behind it (02b_blur_region.inc)
     BlurSurface bgBlur;
-    int radius = 28;
+    int radius = static_cast<int>(uimetric::kWindow);
     cairo_surface_t* shadow = nullptr;
     int shadowW = 0, shadowH = 0;
     int moveZone = -1;
@@ -1500,21 +1489,6 @@ struct ImageW : DeskWidget {
     std::chrono::steady_clock::time_point lastClick{};
 };
 
-struct DockItem {
-    std::string key;
-    std::string name;
-    std::string iconName;
-    std::string entryId, exec;
-    int special = 0;
-    bool terminal = false, pinned = false, separator = false, running = false, focused = false;
-    std::vector<std::string> addresses;
-    std::shared_ptr<cairo_surface_t> icon;
-    double scale = 1, vel = 0, target = 1;
-    double extra = 0;
-    double baseCx = 0;
-    Rect slot;
-    double shift = 0, shiftVel = 0;
-};
 struct OskState {  // the on-screen keyboard
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
@@ -1627,64 +1601,6 @@ struct GameOverlay {  // the game overlay (SUPER + G)
     bool framePending = false, dirty = false, needFull = false, partialRequest = false, pendValid = false;
     double pendX0 = 0, pendY0 = 0, pendX1 = 0, pendY1 = 0;
 };
-struct DockPanelState {  // the "docktopanel" bar module: the dock's apps in the bar
-    std::vector<DockItem> items;
-    std::map<std::string, std::shared_ptr<cairo_surface_t>> icons;
-    bool dirty = true;
-    int pressIdx = -1;
-    bool dragging = false;
-    int dragFrom = -1, dragTo = -1;
-    double pressX = 0, dragX = 0;
-};
-enum DockMenuKind { DockMenuPin, DockMenuUnpin, DockMenuNew, DockMenuClose, DockMenuPrev, DockMenuNext, DockMenuPlayer };
-struct DockState {
-    uint64_t layerGen = 0;
-    int gapOut = 5;  // the gap the dock keeps from the screen edge (matches the window gap)
-    wl_surface* surface = nullptr;
-    hidpi::SurfaceScale scale;
-    hidpi::PopupRender rendering;
-    BlurSurface blur;
-    cairo_surface_t* shadowMask = nullptr;
-    std::string shadowSig;
-    zwlr_layer_surface_v1* layer = nullptr;
-    wl_output* output = nullptr;
-    bool configured = false;
-    bool barHere = false;
-    int pos = 0;
-    int w = 0, h = 0;
-    int reqH = 0, reqW = 0;
-    double squeeze = 1;
-    double slide = 0, slideVel = 0, slideTarget = 0;
-    bool moving = false;
-    bool hideArmed = false;
-    std::chrono::steady_clock::time_point lastStep{}, hideAt{}, nextRefresh{};
-    std::vector<DockItem> items;
-    Rect pill;
-    int hover = -1;
-    int pressIdx = -1;
-    bool dragging = false;
-    std::string dragKey;
-    double pressX = 0, dragGrab = 0, dragCx = 0;
-    std::map<std::string, std::shared_ptr<cairo_surface_t>> icons;
-    bool menuOpen = false;
-    int menuItem = -1, menuHover = -1;
-    double menuX = 0;
-    std::vector<std::pair<DockMenuKind, std::string>> menuRows;
-    std::vector<Rect> menuRects;
-    bool gridOpen = false, gridClosing = false;
-    std::chrono::steady_clock::time_point gridStart{};
-    double gridT = 0;
-    int gridScroll = 0, gridHover = -1;
-    std::vector<int> gridApps;
-    std::vector<int> gridShown;
-    std::string gridText;
-    size_t gridAppsFor = 0;
-    Rect gridCard;
-    Rect mediaPlay, mediaNext;
-    std::vector<std::pair<Rect, int>> gridCells;
-    bool open() const { return surface != nullptr; }
-};
-
 struct App {
     wl_display* display = nullptr;
     wl_registry* registry = nullptr;
@@ -1752,6 +1668,7 @@ struct App {
     std::vector<double> vizShown;
     std::chrono::steady_clock::time_point vizNext{};
     int workspace = 1;  // fed by the compositor event watch
+    std::set<int> activeWorkspaces;  // every tag in the view (a right click adds one; the first is the current one)
     std::set<int> occupied;
     int wsCount = 0;
     int tagNum = 0;  // the compositor's own workspace count (MangoWC's tag_num): the bar shows at most cfg.workspaces of them
@@ -1884,8 +1801,6 @@ struct App {
     ClockPanel clockP;
     ClockTimer timer;
     bool onClockP = false;
-    DockState dock;
-    DockPanelState dtp;
     OskState osk;
     QrState qr;
     ConfirmState confirm;
@@ -1894,7 +1809,6 @@ struct App {
     std::chrono::steady_clock::time_point conflictCheckAt{};
     GameOverlay game;
     DeskViz dv;
-    bool onDock = false;
     ClockW deskClock;
     UserW userW;
     ImageW imageW;
@@ -1994,7 +1908,6 @@ void closeAllPopups(App& app);
 bool anyPopupOpen(const App& app);
 void syncCatcher(App& app);
 void closeOsd(App& app);
-void dockApply(App& app);
 void closeLauncher(App& app);
 void closeNotifPanel(App& app);
 void closeMediaPanel(App& app);
@@ -2145,7 +2058,7 @@ inline std::string dividerLooksWith(const std::string& looks, int n, const Divid
     return out;
 }
 
-constexpr Hit HitNone = 0, HitClock = 1, HitVolume = 2, HitPrev = 3, HitPlay = 4, HitNext = 5, HitNetwork = 6, HitNotif = 7, HitMedia = 8, HitSettings = 9, HitAvatar = 10, HitTray = 11, HitLauncher = 12, HitPower = 13, HitWeather = 14, HitDivider = 16, HitKeyboard = 17, HitActiveWindow = 18, HitTools = 15, HitUpdates = 19, HitBluetooth = 24, HitDrives = 26, HitPrivacy = 27, HitIsland = 25, HitSpecialWs = 28, HitSpecialWsCompact = 29, HitSpecialWsClosed = 30, HitLayout = 31, kHitViz = 60, kHitStatus = 20, kHitRes = 40, kHitWs = 100, kHitQuick = 300, kHitTray = 600, kHitDtp = 800, kHitDiv = 1200;
+constexpr Hit HitNone = 0, HitClock = 1, HitVolume = 2, HitPrev = 3, HitPlay = 4, HitNext = 5, HitNetwork = 6, HitNotif = 7, HitMedia = 8, HitSettings = 9, HitAvatar = 10, HitTray = 11, HitLauncher = 12, HitPower = 13, HitWeather = 14, HitDivider = 16, HitKeyboard = 17, HitActiveWindow = 18, HitTools = 15, HitUpdates = 19, HitBluetooth = 24, HitDrives = 26, HitPrivacy = 27, HitIsland = 25, HitSpecialWs = 28, HitSpecialWsCompact = 29, HitSpecialWsClosed = 30, HitLayout = 31, kHitViz = 60, kHitStatus = 20, kHitRes = 40, kHitWs = 100, kHitQuick = 300, kHitTray = 600, kHitDiv = 1200;
 
 std::string widgetStyle(const App& app, const std::string& mod);
 double roundBtnW(const App& app, const char* mod) { return kQuickBox + (!sideBar(app) && widgetStyle(app, mod) == "m3" ? kM3Box - kQuickBox : 0); }
@@ -2382,7 +2295,7 @@ std::vector<int> wsIds(const Bar& bar) {
     std::vector<int> ids; ids.reserve(shown);
     for (int i = 1; i <= shown; i++) {
         const int id = base + i - 1;
-        if (!app.cfg.hideEmptyWorkspaces || app.occupied.count(id) || id == active) ids.push_back(id);
+        if (!app.cfg.hideEmptyWorkspaces || app.occupied.count(id) || id == active || app.activeWorkspaces.count(id)) ids.push_back(id);
     }
     if (ids.empty()) ids.push_back(active > 0 ? active : base);
     return ids;
@@ -2420,6 +2333,11 @@ int wsSlotOf(const Bar& bar, int id) {
     return id - wsBaseOf(bar) + 1;
 }
 bool wsIsActive(const Bar& bar, int slot) { return wsIdOf(bar, slot) == wsActiveId(bar); }
+// A workspace that shares the view with the current one (MangoWC's multiple selected tags): highlighted lighter.
+bool wsInView(const Bar& bar, int slot) {
+    const int id = wsIdOf(bar, slot);
+    return id == wsActiveId(bar) || bar.app->activeWorkspaces.count(id) > 0;
+}
 double wsWidth(const App& app, int slot, bool active) {
     if (m3Ws(app)) return kM3Cell;
     if (pillStyle(app)) return kPillCell;

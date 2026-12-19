@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "../hidpi.h"
+#include "../uimetric.h"
 #include "../shellfont.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "util.h"

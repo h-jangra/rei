@@ -80,10 +80,10 @@ std::string tkSpeedBits(double bytesPerSec) {
 // A chart: the series one over the other, grid and a label of the top value. `maxV` is the value of the top line.
 void tkChart(cairo_t* cr, const Rect& r, const std::vector<const TkSeries*>& series, const std::vector<Color>& colors, double maxV, const std::string& topLabel, const std::string& timeLabel) {
     src(cr, g.color("surface_container"));
-    rrect(cr, r.x, r.y, r.w, r.h, 22);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
     cairo_save(cr);
-    rrect(cr, r.x, r.y, r.w, r.h, 22);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_clip(cr);
     const Rect in = {r.x + 14, r.y + 30, r.w - 28, r.h - 54};
     src(cr, g.color("outline_variant"), 0.5);
@@ -154,7 +154,7 @@ void tkStatGrid(cairo_t* cr, const Rect& a, const std::vector<std::pair<std::str
         const Rect b = {a.x + c * (w + gap), a.y + rr * (ch + gap), w, ch};
         if (boxes) boxes->push_back(b);
         src(cr, g.color("surface_container"));
-        rrect(cr, b.x, b.y, b.w, b.h, 20);
+        rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
         cairo_fill(cr);
         text(cr, st[i].first, b.x + 16, b.y + 12, 13, false, g.color("on_surface_variant"));
         double px = std::clamp(b.h * 0.34, 18.0, 28.0), tw = 0, th = 0;
@@ -662,10 +662,10 @@ struct TkPerf : TkPerfSample {
             const Color bg = g.color(on ? "primary_container" : "surface_container");
             const Color fg = g.color(on ? "on_primary_container" : "on_surface");
             src(cr, hot && !on ? mix(g.color("on_surface"), bg, 0.06) : bg);
-            rrect(cr, r.x, r.y, r.w, r.h, 24);
+            rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
             cairo_fill(cr);
             cairo_save(cr);
-            rrect(cr, r.x, r.y, r.w, r.h, 24);
+            rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
             cairo_clip(cr);
             shapePath(cr, "Cookie9Sided", r.x + r.w - 118, r.y - 52, r.h * 1.9);
             src(cr, g.color(on ? "primary" : "on_surface"), on ? 0.2 : 0.06);
@@ -792,7 +792,7 @@ struct TkPerf : TkPerfSample {
             noteH = nh + 22;
             y -= gap + noteH;
             src(cr, g.color("surface_container"));
-            rrect(cr, d.x, y, d.w, noteH, 16);
+            rrect(cr, d.x, y, d.w, noteH, uimetric::kControl);
             cairo_fill(cr);
             text(cr, note, d.x + 16, y + 11, 13, false, g.color("on_surface_variant"), d.w - 32);
         }
@@ -815,10 +815,10 @@ struct TkPerf : TkPerfSample {
             for (int i = 0; i < cores; i++) {
                 const Rect c = {d.x + (i % perRow) * (cellW + 8), cy + (i / perRow) * (cellH + 8), cellW, cellH};
                 src(cr, g.color("surface_container"));
-                rrect(cr, c.x, c.y, c.w, c.h, 14);
+                rrect(cr, c.x, c.y, c.w, c.h, uimetric::kControl);
                 cairo_fill(cr);
                 cairo_save(cr);
-                rrect(cr, c.x, c.y, c.w, c.h, 14);
+                rrect(cr, c.x, c.y, c.w, c.h, uimetric::kControl);
                 cairo_clip(cr);
                 const std::vector<double>& h = core[i].use.v;
                 if (h.size() > 1) {

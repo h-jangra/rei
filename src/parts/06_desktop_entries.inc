@@ -235,6 +235,11 @@ void drawWsAppIcon(cairo_t* cr, cairo_surface_t* icon, double cx, double cy, dou
     cairo_restore(cr);
 }
 
+// The primary softened: the workspaces that share the view with the current one are highlighted lighter.
+Color wsSoftColor(const App& app) {
+    const Color p = app.color("primary"), b = app.color("surface_container_high");
+    return {p.r * 0.5 + b.r * 0.5, p.g * 0.5 + b.g * 0.5, p.b * 0.5 + b.b * 0.5};
+}
 double wsTickLen(const Bar& bar, int slot) {
     const App& app = *bar.app;
     const int id = wsIdOf(bar, slot);
@@ -243,6 +248,7 @@ double wsTickLen(const Bar& bar, int slot) {
 Color wsTickColor(const Bar& bar, int slot) {
     const App& app = *bar.app;
     if (wsIsActive(bar, slot)) return app.color("primary");
+    if (wsInView(bar, slot)) return wsSoftColor(app);
     if (app.occupied.count(wsIdOf(bar, slot))) return app.color("on_surface");
     const Color a = app.color("on_surface_variant"), b = app.color("surface_container_low");
     return Color{a.r * 0.45 + b.r * 0.55, a.g * 0.45 + b.g * 0.55, a.b * 0.45 + b.b * 0.55};
@@ -298,7 +304,7 @@ void drawSpecialWorkspace(cairo_t* cr, PangoContext* context, const Bar& bar, co
     const bool closed = badge == HitSpecialWsClosed;
     const bool localUnfocused = badge == HitSpecialWsCompact && bar.connector != monitors.focusedConnector && monitors.special.contains(bar.connector);
     const Color fg = app.color(name ? "on_primary_container" : localUnfocused ? "on_secondary_container" : "on_surface_variant");
-    roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+    roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kSmall);
     setSource(cr, app.color(name ? "primary_container" : localUnfocused ? "secondary_container" : "surface_container_high"));
     cairo_fill(cr);
     PangoLayout* layout = wsSpecialLayout(context);
@@ -335,16 +341,10 @@ void drawSpecialWorkspace(cairo_t* cr, PangoContext* context, const Bar& bar, co
 
 constexpr double kSideClockM3H = 78;
 double sideBatteryH(const App& app) { return app.cfg.batteryPercent ? 58 : 40; }
-double dtpSideHeight(const App& app);  // (14s_dock_panel.inc)
-std::vector<std::pair<int, Rect>> dtpSideRects(const App& app, double x, double y);
-void dtpDrawItem(cairo_t* cr, App& app, const DockItem& it, double bx, double by, bool hot, double alpha);
-void dtpBarPaint(cairo_t* cr, App& app, const Bar& bar, Hit hot);
-std::vector<DockItem>& dtpItems(const App& app);
 double sideModuleH(const Bar& bar, const std::string& m) {
     const App& app = *bar.app;
     if (m == "workspaces") return wsPlacement(bar, sideWsTotal(bar), true).total;
     if (m == "media") return mediaBarVisible(app) ? 40 : 0;
-    if (m == "docktopanel") return dtpSideHeight(app);
     if (m == "quickactions") { const size_t n = quickShown(app).size(); return n ? n * 44 - 4.0 : 0; }
     if (m == "network") return netVisible(app) ? netExtent(app, true) : 0;
     if (m == "volume" || m == "notifications" || m == "settings" || m == "avatar" || m == "launcher" || m == "power" || m == "tools" || m == "bluetooth" || m == "layout") return 40;
@@ -441,7 +441,6 @@ std::vector<SideItem> sideLayout(const Bar& bar, std::vector<std::pair<double, d
                 }
             }
             else if (m == "media") v.push_back({HitMedia, {x, y, 40, 40}});
-            else if (m == "docktopanel") for (const auto& p : dtpSideRects(app, x, y)) v.push_back({p.first, p.second});
             else if (m == "quickactions") { const auto q = quickShown(app); for (size_t k = 0; k < q.size(); k++) v.push_back({kHitQuick + q[k], {x, y + k * 44.0, 40, 40}}); }
             else if (m == "network") v.push_back({HitNetwork, {x, y, 40, netExtent(app, true)}});
             else if (m == "volume") v.push_back({HitVolume, {x, y, 40, 40}});
@@ -509,7 +508,7 @@ void drawResource(cairo_t* cr, const App& app, const ResItem& it, double cx, dou
     if (look == "pill") {
         const double h = box, w = app.cfg.resValue ? h + 18 : h, x = cx - h / 2, y = cy - h / 2;
         cairo_save(cr);
-        roundedRect(cr, x, y, w, h, h / 2);
+        roundedRect(cr, x, y, w, h, uimetric::kControl);
         cairo_clip(cr);
         setSource(cr, app.color("secondary_container"));
         cairo_paint(cr);
@@ -1442,7 +1441,7 @@ void updatesSidePaint(cairo_t* cr, const App& app, PangoLayout* layout, const Re
     const double top = r.y + (r.h - (box + kGap + th)) / 2.0;
     Color ink = app.color("on_surface");
     if (m3) {
-        roundedRect(cr, r.x, r.y, r.w, r.h, 16);
+        roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         setSource(cr, app.color("primary_container"));
         cairo_fill(cr);
         cairo_new_sub_path(cr);
@@ -1473,7 +1472,7 @@ void weatherSidePaint(cairo_t* cr, const App& app, PangoLayout* layout, const Re
     const double top = r.y + (r.h - (box + kGap + th)) / 2.0;
     Color ink = app.color("on_surface");
     if (m3) {
-        roundedRect(cr, r.x, r.y, r.w, r.h, 16);
+        roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         setSource(cr, app.color("primary_container"));
         cairo_fill(cr);
         cairo_new_sub_path(cr);
@@ -1567,6 +1566,12 @@ void sideM3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* lay
     if (activeSlot >= 1 && activeSlot <= n) {
         roundedRect(cr, pillX, focusY, kM3WsPill, kM3WsPill, kM3WsPill / 2);
         setSource(cr, focus);
+        cairo_fill(cr);
+    }
+    for (int id = 1; id <= n; id++) {  // the other workspaces sharing the view: the same pill, lighter
+        if (wsIsActive(bar, id) || !wsInView(bar, id)) continue;
+        roundedRect(cr, pillX, cellY(id) + (W - kM3WsPill) / 2, kM3WsPill, kM3WsPill, kM3WsPill / 2);
+        setSource(cr, focus, 0.28);
         cairo_fill(cr);
     }
     PangoFontDescription* nf = pango_font_description_from_string("Sans Bold 11");
@@ -1736,7 +1741,7 @@ void drawSide(Bar& bar) {
             Color ink = app.color("on_primary_container");
             if (widgetStyle(app, "clock") == "outline") ink = styleFrame(cr, app, "outline", r.x, r.y, r.w, r.h, false, true);
             else {
-                roundedRect(cr, r.x, r.y, r.w, r.h, 16);
+                roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                 setSource(cr, app.color("primary_container"));
                 cairo_fill(cr);
             }
@@ -1760,6 +1765,7 @@ void drawSide(Bar& bar) {
             const int slot = it.id - kHitWs;
             const int id = wsIdOf(bar, slot);
             const bool active = wsIsActive(bar, slot);
+            const bool inView = wsInView(bar, slot);
             const int activeSlot = wsSlotOf(bar, wsActiveId(bar));
             if (m3Ws(app)) {
                 if (slot == 1) sideM3WsPaint(cr, app, bar, layout, r.x, r.y, r.w, hit);
@@ -1780,12 +1786,13 @@ void drawSide(Bar& bar) {
                     }
                 }
                 if (hot && !active) { roundedRect(cr, r.x + (r.w - kPillInner - 4) / 2, r.y + (kPillCell - kPillInner) / 2, kPillInner + 4, kPillInner, kPillInner / 2); setSource(cr, app.color("on_surface"), 0.1); cairo_fill(cr); }
+                else if (inView && !active) { roundedRect(cr, r.x + (r.w - kPillInner - 4) / 2, r.y + (kPillCell - kPillInner) / 2, kPillInner + 4, kPillInner, kPillInner / 2); setSource(cr, app.color("primary"), 0.25); cairo_fill(cr); }
                 const double near = std::max(0.0, 1.0 - std::abs(bar.wsPill - slot));
                 if (cairo_surface_t* icon = wsAppIcon(app, id)) {
                     drawWsAppIcon(cr, icon, r.x + r.w / 2.0, r.y + kPillCell / 2.0, 18);
                     continue;
                 }
-                const Color a = app.color(hot ? "on_surface" : occ ? "on_surface_variant" : "outline"), b = app.color("on_primary");
+                const Color a = app.color(hot || inView ? "on_surface" : occ ? "on_surface_variant" : "outline"), b = app.color("on_primary");
                 setSource(cr, Color{a.r + (b.r - a.r) * near, a.g + (b.g - a.g) * near, a.b + (b.b - a.b) * near});
                 const std::string num = wsNumberText(app, id);
                 PangoFontDescription* f = pango_font_description_from_string("Sans Bold 10");
@@ -1804,6 +1811,7 @@ void drawSide(Bar& bar) {
                 if (numberedStyle(app) || ringStyleWs(app)) {
                     roundedRect(cr, vx, vy, sh.vw, sh.h, ringStyleWs(app) ? sh.vw / 2 : active ? 10 : 8);
                     if (active) { setSource(cr, app.color("primary")); cairo_fill(cr); }
+                    else if (inView) { setSource(cr, wsSoftColor(app)); cairo_fill(cr); }
                     else if (!ringStyleWs(app)) {
                         if (hot || occ) { setSource(cr, app.color(hot ? "secondary_container" : "surface_container_high")); cairo_fill(cr); }
                         cairo_new_path(cr);
@@ -1817,7 +1825,7 @@ void drawSide(Bar& bar) {
                         drawWsAppIcon(cr, icon, vx + sh.vw / 2.0, vy + sh.h / 2.0, ringStyleWs(app) ? 17 : 18);
                         continue;
                     }
-                    setSource(cr, app.color(active ? "on_primary" : hot ? (ringStyleWs(app) ? "on_surface" : "on_secondary_container") : occ ? "on_surface_variant" : "outline_variant"));
+                    setSource(cr, app.color(active ? "on_primary" : inView ? "on_surface" : hot ? (ringStyleWs(app) ? "on_surface" : "on_secondary_container") : occ ? "on_surface_variant" : "outline_variant"));
                     const std::string num = wsNumberText(app, id);
                     PangoFontDescription* f = pango_font_description_from_string("Sans Bold 11");
                     setWsNumber(layout, f, num);
@@ -1833,17 +1841,19 @@ void drawSide(Bar& bar) {
                     cairo_fill(cr);
                 } else {
                     roundedRect(cr, vx, vy, sh.vw, sh.h, sh.vw / 2);
-                    setSource(cr, app.color(active ? "primary" : hot ? "on_surface" : occ ? "on_surface_variant" : "outline_variant"));
+                    if (active) setSource(cr, app.color("primary"));
+                    else if (inView) setSource(cr, wsSoftColor(app));
+                    else setSource(cr, app.color(hot ? "on_surface" : occ ? "on_surface_variant" : "outline_variant"));
                     cairo_fill(cr);
                 }
                 continue;
             }
-            if (active || hot) {
-                roundedRect(cr, r.x, r.y, r.w, r.h, 14);
+            if (active || inView || hot) {
+                roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                 setSource(cr, app.color(active ? "surface_container_highest" : "surface_container_high"));
                 cairo_fill(cr);
             }
-            const Color c = app.color(active ? "on_surface" : hot ? "on_surface" : app.occupied.count(id) ? "on_surface_variant" : "outline");
+            const Color c = app.color(active || inView || hot ? "on_surface" : app.occupied.count(id) ? "on_surface_variant" : "outline");
             if (cairo_surface_t* icon = wsAppIcon(app, id)) drawWsAppIcon(cr, icon, r.x + r.w / 2.0, r.y + r.h / 2.0, 20);
             else if (id >= 1 && id <= 10) drawIcon(cr, kSideWsIcons[id - 1], r.x + (r.w - 22) / 2.0, r.y + (r.h - 22) / 2.0, 22, c, active);
             else {
@@ -1873,7 +1883,7 @@ void drawSide(Bar& bar) {
                 framed = app.color(hot || rec ? "on_primary" : "primary");
             }
             else if (hot || rec) {
-                roundedRect(cr, r.x, r.y, r.w, r.h, 14);
+                roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                 if (rec) {
                     const Color e = app.color("error"), base = app.color("surface_container_high");
                     setSource(cr, Color{e.r * 0.3 + base.r * 0.7, e.g * 0.3 + base.g * 0.7, e.b * 0.3 + base.b * 0.7});
@@ -1945,21 +1955,17 @@ void drawSide(Bar& bar) {
             }
         } else if (it.id == HitTray) {
             if (hot) {
-                roundedRect(cr, r.x, r.y, r.w, r.h, 14);
+                roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                 setSource(cr, app.color("surface_container_high"));
                 cairo_fill(cr);
             }
             drawIcon(cr, (app.trayOpen == trayForward(app, true)) ? "alt-arrow-up" : "alt-arrow-down", r.x + (r.w - 22) / 2.0, r.y + (r.h - 22) / 2.0, 22, app.color("on_surface"), hot);
-        } else if (it.id >= kHitDtp && it.id < kHitDtp + 100) {
-            const auto& dockItems = dtpItems(app);
-            const size_t k = it.id - kHitDtp;
-            if (k < dockItems.size()) dtpDrawItem(cr, app, dockItems[k], r.x + (r.w - 28) / 2.0, r.y, hot, 1);
         } else if (it.id >= kHitTray && it.id < kHitTray + 100) {
             const size_t k = it.id - kHitTray;
             const double p = 1 - std::pow(1 - app.trayT, 3);
             if (k < app.tray.size()) {
                 if (hot) {
-                    roundedRect(cr, r.x, r.y, r.w, r.h, 14);
+                    roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                     setSource(cr, app.color("surface_container_high"));
                     cairo_fill(cr);
                 }
@@ -2002,7 +2008,7 @@ void drawSide(Bar& bar) {
                 cairo_fill(cr);
                 if (!low && !app.batCharging) ink = app.color("on_secondary_container");
             } else if (k == 3 && batStyle == "badge" && low) {
-                roundedRect(cr, r.x, r.y + dy, r.w, r.h, 16);
+                roundedRect(cr, r.x, r.y + dy, r.w, r.h, uimetric::kControl);
                 setSource(cr, app.color(hot ? "error_container" : "error"));
                 cairo_fill(cr);
                 ink = app.color(hot ? "on_error_container" : "on_error");
@@ -2010,7 +2016,7 @@ void drawSide(Bar& bar) {
                 const Color framed = styleFrame(cr, app, batStyle, r.x, r.y + dy, r.w, r.h, hot, true);
                 if (!low && !app.batCharging) ink = framed;
             } else if (hot) {
-                roundedRect(cr, r.x, r.y + dy, r.w, r.h, 14);
+                roundedRect(cr, r.x, r.y + dy, r.w, r.h, uimetric::kControl);
                 setSource(cr, app.color("surface_container_high"));
                 cairo_fill(cr);
             }
@@ -2533,6 +2539,12 @@ void m3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout,
         setSource(cr, focus);
         cairo_fill(cr);
     }
+    for (int id = 1; id <= n; id++) {  // the other workspaces sharing the view: the same pill, lighter
+        if (wsIsActive(bar, id) || !wsInView(bar, id)) continue;
+        roundedRect(cr, cellX(id) + (W - kM3WsPill) / 2, pillY, kM3WsPill, kM3WsPill, kM3WsPill / 2);
+        setSource(cr, focus, 0.28);
+        cairo_fill(cr);
+    }
     PangoFontDescription* nf = pango_font_description_from_string("Sans Bold 11");
     for (int id = 1; id <= n; id++) {
         if (cairo_surface_t* icon = wsAppIcon(app, wsIdOf(bar, id))) {
@@ -2622,16 +2634,18 @@ void draw(Bar& bar) {
         else for (int id = 1; id <= wsVisibleCount(bar); id++) {
             const double wx = wsXOf(bar, id), ww = wsWidth(app, id, wsIsActive(bar, id));
             const bool active = wsIsActive(bar, id);
+            const bool inView = wsInView(bar, id);
             const int wid = wsIdOf(bar, id);
             if (pillStyle(app)) {
                 const bool hot = hit == kHitWs + id, occ = app.occupied.count(wid) > 0;
                 if (hot && !active) { roundedRect(cr, wx, (bar.height - kPillInner) / 2.0, ww, kPillInner, kPillInner / 2); setSource(cr, app.color("on_surface"), 0.1); cairo_fill(cr); }
+                else if (inView && !active) { roundedRect(cr, wx, (bar.height - kPillInner) / 2.0, ww, kPillInner, kPillInner / 2); setSource(cr, app.color("primary"), 0.25); cairo_fill(cr); }
                 if (cairo_surface_t* icon = wsAppIcon(app, wid)) {
                     drawWsAppIcon(cr, icon, wx + ww / 2.0, bar.height / 2.0, 18);
                     continue;
                 }
                 const double near = std::max(0.0, 1.0 - std::abs(bar.wsPill - id));
-                const Color a = app.color(hot ? "on_surface" : occ ? "on_surface_variant" : "outline"), b = app.color("on_primary");
+                const Color a = app.color(hot || inView ? "on_surface" : occ ? "on_surface_variant" : "outline"), b = app.color("on_primary");
                 setSource(cr, Color{a.r + (b.r - a.r) * near, a.g + (b.g - a.g) * near, a.b + (b.b - a.b) * near});
                 const std::string num = wsNumberText(app, wid);
                 setWsNumber(layout, numFont, num);
@@ -2642,12 +2656,12 @@ void draw(Bar& bar) {
             } else if (iconStyleWs(app)) {
                 const double wy = (bar.height - kIcoH) / 2.0;
                 const bool hot = hit == kHitWs + id;
-                if (active || hot) {
-                    roundedRect(cr, wx, wy, ww, kIcoH, 12);
+                if (active || inView || hot) {
+                    roundedRect(cr, wx, wy, ww, kIcoH, uimetric::kControl);
                     setSource(cr, app.color(active ? "surface_container_highest" : "surface_container_high"));
                     cairo_fill(cr);
                 }
-                const Color c = app.color(active || hot ? "on_surface" : app.occupied.count(wid) ? "on_surface_variant" : "outline");
+                const Color c = app.color(active || inView || hot ? "on_surface" : app.occupied.count(wid) ? "on_surface_variant" : "outline");
                 if (cairo_surface_t* icon = wsAppIcon(app, wid)) {
                     drawWsAppIcon(cr, icon, wx + ww / 2.0, wy + kIcoH / 2.0, 20);
                 } else if (wid >= 1 && wid <= 10) {
@@ -2669,6 +2683,9 @@ void draw(Bar& bar) {
                 if (active) {
                     setSource(cr, app.color("primary"));
                     cairo_fill(cr);
+                } else if (inView) {
+                    setSource(cr, wsSoftColor(app));
+                    cairo_fill(cr);
                 } else if (!ringStyleWs(app)) {
                     if (hot || app.occupied.count(wid)) { setSource(cr, app.color(hot ? "secondary_container" : "surface_container_high")); cairo_fill(cr); }
                     cairo_new_path(cr);
@@ -2685,7 +2702,7 @@ void draw(Bar& bar) {
                     drawWsAppIcon(cr, icon, wx + ww / 2.0, wy + wh / 2.0, ringStyleWs(app) ? 17 : 18);
                     continue;
                 }
-                setSource(cr, app.color(active ? "on_primary" : hot ? (ringStyleWs(app) ? "on_surface" : "on_secondary_container") : app.occupied.count(wid) ? "on_surface_variant" : "outline_variant"));
+                setSource(cr, app.color(active ? "on_primary" : inView ? "on_surface" : hot ? (ringStyleWs(app) ? "on_surface" : "on_secondary_container") : app.occupied.count(wid) ? "on_surface_variant" : "outline_variant"));
                 {
                     const std::string num = wsNumberText(app, wid);
                     setWsNumber(layout, numFont, num);
@@ -2703,6 +2720,7 @@ void draw(Bar& bar) {
                 const double hh = kWsDot, wy = (bar.height - hh) / 2.0;
                 roundedRect(cr, wx, wy, ww, hh, hh / 2);
                 if (active) setSource(cr, app.color("primary"));
+                else if (inView) setSource(cr, wsSoftColor(app));
                 else if (hit == kHitWs + id) setSource(cr, app.color("on_surface"));
                 else if (app.occupied.count(wid)) setSource(cr, app.color("on_surface_variant"));
                 else setSource(cr, app.color("outline_variant"));
@@ -3055,7 +3073,6 @@ void draw(Bar& bar) {
     }
 
     const Hit hotNow = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
-    dtpBarPaint(cr, app, bar, hotNow);
     if (hasSlot(bar, "weather")) { weatherBarPaint(cr, app, layout, slotX(bar, "weather"), bar.height / 2.0, hotNow == HitWeather); pango_layout_set_font_description(layout, font); }
     if (hasSlot(bar, "updates")) { updatesBarPaint(cr, app, layout, slotX(bar, "updates"), bar.height / 2.0, hotNow == HitUpdates); pango_layout_set_font_description(layout, font); }
     if (hasSlot(bar, "activewindow")) { awinPaint(cr, app, layout, slotX(bar, "activewindow"), (bar.height - kQuickBox) / 2.0, awinBarW(app), kQuickBox, false); pango_layout_set_font_description(layout, font); }

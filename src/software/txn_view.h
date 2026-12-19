@@ -47,7 +47,7 @@ void drawSteps(cairo_t* cr, double x, double y, double w) {
 
 void drawStat(cairo_t* cr, const Rect& r, const std::string& label, const std::string& value) {
     src(cr, color("surface_container"));
-    rrect(cr, r.x, r.y, r.w, r.h, 16);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
     cairo_fill(cr);
     text(cr, label, r.x + 14, r.y + 10, 12, false, color("on_surface_variant"), 1, r.w - 28);
     text(cr, value, r.x + 14, r.y + 30, 17, true, color("on_surface"), 1, r.w - 28);
@@ -71,7 +71,7 @@ void drawPackages(cairo_t* cr, const Rect& box) {
     for (int i = first; i < static_cast<int>(list.size()) && y < box.y + box.h; i++, y += kRowH) {
         const sw::TxnPackage& p = list[static_cast<size_t>(i)];
         const bool now = p.name == g.txn.current || (p.name == g.txn.liveName && !p.downloaded);
-        if (now) { src(cr, color("surface_container")); rrect(cr, box.x, y + 2, box.w, kRowH - 4, 14); cairo_fill(cr); }
+        if (now) { src(cr, color("surface_container")); rrect(cr, box.x, y + 2, box.w, kRowH - 4, uimetric::kControl); cairo_fill(cr); }
         const double mx = box.x + 22, my = y + kRowH / 2;
         if (p.installed) icon(cr, "check-circle", mx - 10, my - 10, 20, color("primary"));
         else if (now) spinner(cr, mx, my, 8, color("primary"));
@@ -93,7 +93,7 @@ void drawPackages(cairo_t* cr, const Rect& box) {
 
 void drawLog(cairo_t* cr, const Rect& box) {
     src(cr, color("surface_container_lowest"));
-    rrect(cr, box.x, box.y, box.w, box.h, 12);
+    rrect(cr, box.x, box.y, box.w, box.h, uimetric::kControl);
     cairo_fill(cr);
     const int count = static_cast<int>(g.transactionLog.size());
     const int rows = std::max(1, static_cast<int>((box.h - 14) / 19));
@@ -164,7 +164,7 @@ void drawTransaction(cairo_t* cr, int W, int H) {
     if (asking) {
         const double ch = 70;
         src(cr, color("tertiary_container"));
-        rrect(cr, x, y, width, ch, 18);
+        rrect(cr, x, y, width, ch, uimetric::kControl);
         cairo_fill(cr);
         icon(cr, "question-circle", x + 16, y + (ch - 24) / 2, 24, color("on_tertiary_container"));
         text(cr, g.transactionPartial, x + 52, y + (ch - 20) / 2, 14, true, color("on_tertiary_container"), 1, width - 52 - 16);

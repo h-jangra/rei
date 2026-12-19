@@ -198,7 +198,7 @@ void drawOsk(App& app) {
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
     PangoLayout* L = pango_cairo_create_layout(cr);
-    roundedRect(cr, 0, 0, G.w, G.h, 26);
+    roundedRect(cr, 0, 0, G.w, G.h, uimetric::kWindow);
     setSource(cr, app.color("surface_container"), 0.97);
     cairo_fill(cr);
     // the top bar: a handle to drag by, a button that puts the keyboard back at the bottom centre, and the close button
@@ -219,7 +219,7 @@ void drawOsk(App& app) {
         const int bit = k.kind == 2 ? oskModBit(k.sym) : 0;
         const bool lit = (bit && (S.mods & bit)) || (k.kind == 3 && S.caps);
         const bool hot = S.hover == static_cast<int>(i), down = S.pressed == static_cast<int>(i);
-        roundedRect(cr, k.r.x, k.r.y, k.r.w, k.r.h, 12);
+        roundedRect(cr, k.r.x, k.r.y, k.r.w, k.r.h, uimetric::kControl);
         if (lit) setSource(cr, app.color(S.shiftLock && bit == kOskShift ? "tertiary" : "primary"));
         else if (k.kind == 1 || k.kind == 2 || k.kind == 3) setSource(cr, app.color(down ? "surface_container_highest" : "secondary_container"), down ? 1 : hot ? 1 : 0.85);
         else setSource(cr, app.color("surface_container_highest"), down ? 1 : hot ? 0.95 : 0.6);

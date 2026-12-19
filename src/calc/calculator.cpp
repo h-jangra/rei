@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "../hidpi.h"
+#include "../uimetric.h"
 #include "../shellfont.h"
 #include "../units.h"
 #include "cursor-shape-v1-client-protocol.h"
@@ -51,7 +52,7 @@ namespace fs = std::filesystem;
 #include "../gui/proc.h"
 
 constexpr int kDefaultW = 980, kDefaultH = 720, kMinW = 560, kMinH = 600;
-constexpr double kPad = 16, kRadius = 28, kHead = 44, kGap = 8;
+constexpr double kPad = 16, kHead = 44, kGap = 8;
 constexpr size_t kHistoryMax = 200;
 
 enum class Mode { Basic, Scientific, Programming, Convert };

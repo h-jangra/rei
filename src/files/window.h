@@ -366,6 +366,8 @@ void commitPick(std::vector<std::string> paths) {
     g.running = false;
 }
 void openDialog(Dlg d, const std::string& initial = "", const std::string& target = "");
+std::string contentTypeOf(const std::string& path);
+void openPath(const std::string& path);
 // A file was opened (double click, Enter, the address): the file chooser takes it, or asks for the name when saving.
 void pickFile(const std::string& path) {
     if (g.pick.dir) return;
@@ -378,7 +380,7 @@ void openEntry(int i) {
     if (inTrash()) { say(("Restore it from the Trash to open it")); return; }
     if (!e.regular) { say(("That is not a regular file")); return; }
     if (g.pick.on) pickFile(e.path);
-    else launchDetached("xdg-open", e.path.c_str());
+    else openPath(e.path);
 }
 void openAddress(bool selectPath = true) {
     Pane& p = pane();
@@ -498,7 +500,7 @@ void submitAddress() {
     if (!ec && fs::is_directory(type)) navigate(path.string());
     else if (!ec && fs::is_regular_file(type)) {
         if (g.pick.on) pickFile(path.string());
-        else launchDetached("xdg-open", path.c_str());
+        else openPath(path.string());
         g.focus = 0;
         g.dirty = true;
     } else say(("That location cannot be opened"));
@@ -572,12 +574,27 @@ void startRename() {
     openDialog(Dlg::Rename, n, sel[0]->path);
     if (dot != std::string::npos && dot > 0 && !sel[0]->dir) g.dialogField.cur = dot;  // the caret before the extension
 }
-void closeDialog() { g.dialog = Dlg::None; g.focus = 0; g.dirty = true; }
+void closeDialog() { g.dialog = Dlg::None; g.focus = 0; g.openWithCustom = false; g.dirty = true; }
 void commitDialog() {
     if (g.dialog == Dlg::ConfirmDelete) {
         const auto paths = selectedPaths();
         closeDialog();
         if (!paths.empty()) g.worker.submit({Op::Delete, paths, "", {}});
+        return;
+    }
+    if (g.dialog == Dlg::CustomCommand) {
+        const auto parsed = openwith::parse(g.dialogField.s, g.dialogTarget);
+        if (!parsed.error.empty()) { say(parsed.error); return; }
+        g.customCommand = g.dialogField.s;
+        const bool makeDefault = g.openWithSetDefault;  // "Set as default" was checked before the command
+        const std::string target = g.dialogTarget;
+        closeDialog();
+        if (!launchArgv(parsed.argv)) { say(("Could not run the command")); return; }
+        if (makeDefault) {
+            std::string error;
+            if (!appdefault::setCustomDefaultForType(g.customCommand, contentTypeOf(target), error)) say(error);
+            else say(("Default application set"));
+        }
         return;
     }
     if (g.dialog == Dlg::NewBranch) {
@@ -589,7 +606,11 @@ void commitDialog() {
         gitRun(root, "branch", {"switch", "-c", branch}, ("Branch created"), ("That branch could not be created"));
         return;
     }
-    const std::string name = g.dialogField.s;
+    std::string name = g.dialogField.s;
+    if (name.empty()) {
+        if (g.dialog == Dlg::NewFolder) name = kNewFolderName;
+        else if (g.dialog == Dlg::NewFile) name = kNewFileName;
+    }
     if (!validName(name)) { say(("That name is not valid")); return; }
     std::error_code ec;
     const Dlg kind = g.dialog;
@@ -741,6 +762,25 @@ FileApplications fileApplications(const Entry& e) {
     return result;
 }
 
+std::string contentTypeOf(const std::string& path) {
+    GFile* file = g_file_new_for_path(path.c_str());
+    GFileInfo* info = g_file_query_info(file, G_FILE_ATTRIBUTE_STANDARD_CONTENT_TYPE, G_FILE_QUERY_INFO_NONE, nullptr, nullptr);
+    std::string type;
+    if (info) {
+        if (const char* value = g_file_info_get_content_type(info)) type = value;
+        g_object_unref(info);
+    }
+    g_object_unref(file);
+    return type;
+}
+
+void setDefaultApplication(const Application& app, const std::string& path) {
+    const std::string type = contentTypeOf(path);
+    std::string error;
+    if (!setDefaultForType(app ? app.get() : nullptr, type, error)) { say(error); return; }
+    say(("Default application set"));
+}
+
 MenuItem openWithRow(const std::string& label, const char* icon, const Application& app, const std::string& path) {
     auto row = item(label, icon, Act::OpenWith);
     row.application = app;
@@ -795,10 +835,49 @@ void addOpenActions(const Entry& e) {
     auto browse = item(("Other Applications…"), "widget", Act::OtherApplications);
     browse.target = e.path;
     other.children.push_back(std::move(browse));
+    other.children.push_back(separatorItem());
+    auto setDefault = item("Set as default", "check-circle", Act::OpenWithSetDefault);
+    setDefault.toggle = true;
+    other.children.push_back(std::move(setDefault));
+    auto custom = item("Use custom command", "programming", Act::OpenWithCustom);
+    custom.toggle = true;
+    custom.target = e.path;
+    other.children.push_back(std::move(custom));
     g.menu.push_back(std::move(other));
 }
 
+// The terminal to run a terminal application in: the one of the config, or $TERMINAL when that is not installed.
+std::string terminalCommand() {
+    if (haveTool(g.terminal)) return g.terminal;
+    const char* env = std::getenv("TERMINAL");
+    if (env && *env && haveTool(env)) return env;
+    for (const char* name : {"foot", "kitty", "alacritty", "wezterm", "konsole", "gnome-terminal", "xterm"})
+        if (haveTool(name)) return name;
+    return g.terminal;
+}
+
+// A desktop application that asks for a terminal (nvim, btop...). GIO knows only a few terminals and fails with
+// "Unable to find terminal required for application" when the user's is another one (foot), so it runs in ours.
+bool appWantsTerminal(GAppInfo* app) {
+    if (!G_IS_DESKTOP_APP_INFO(app) || !g_desktop_app_info_has_key(G_DESKTOP_APP_INFO(app), "Terminal")) return false;
+    gchar* value = g_desktop_app_info_get_string(G_DESKTOP_APP_INFO(app), "Terminal");
+    const bool wants = g_strcmp0(value, "true") == 0;
+    g_free(value);
+    return wants;
+}
+
+bool launchInTerminal(GAppInfo* app, const std::string& path) {
+    const char* command = g_app_info_get_commandline(app);
+    if (!command) return false;
+    const auto parsed = openwith::parse(command, path);
+    if (!parsed.error.empty()) return false;
+    std::vector<std::string> argv{terminalCommand(), "-e"};
+    argv.insert(argv.end(), parsed.argv.begin(), parsed.argv.end());
+    return launchArgv(argv);
+}
+
 void launchApplication(GAppInfo* app, const std::string& path) {
+    if (appWantsTerminal(app) && launchInTerminal(app, path)) return;
     GFile* file = g_file_new_for_path(path.c_str());
     GList files{};
     files.data = file;
@@ -808,6 +887,17 @@ void launchApplication(GAppInfo* app, const std::string& path) {
         g_clear_error(&error);
     }
     g_object_unref(file);
+}
+
+// Opens a file as the desktop would: the default application of its type (the one Open With sets), in a terminal
+// when it is a terminal application, and xdg-open when nothing is registered for it.
+void openPath(const std::string& path) {
+    const std::string type = contentTypeOf(path);
+    GAppInfo* app = type.empty() ? nullptr : g_app_info_get_default_for_type(type.c_str(), false);
+    if (app) {
+        launchApplication(app, path);
+        g_object_unref(app);
+    } else launchDetached("xdg-open", path.c_str());
 }
 
 MenuItem folderColorMenu(const std::string& path, const std::string& current) {
@@ -1027,6 +1117,8 @@ void buildSideMenu(int side) {
     g.menu.push_back(toggleView);
 }
 void openMenu(bool onItem, int side = -2, bool address = false) {
+    g.openWithSetDefault = false;
+    g.openWithCustom = false;
     if (address) {
         g.menu = {item(("Edit Location"), "pen", Act::EditLocation),
                   item(("Copy Folder Path"), "link", Act::CopyFolderPath)};
@@ -1049,7 +1141,14 @@ void runAct(const MenuItem& m) {
         case Act::OpenPlace: if (m.arg >= 0 && m.arg < static_cast<int>(g_sideRows.size())) navigate(g_sideRows[static_cast<size_t>(m.arg)].path); break;
         case Act::Open: { const auto sel = selectedEntries(); if (sel.size() == 1) for (size_t i = 0; i < pane().view.size(); i++) if (entryAt(static_cast<int>(i)).path == sel[0]->path) { openEntry(static_cast<int>(i)); break; } break; }
         case Act::OpenWith:
-            if (m.application && !m.target.empty()) launchApplication(m.application.get(), m.target);
+            if (m.application && !m.target.empty()) {
+                if (g.openWithSetDefault) setDefaultApplication(m.application, m.target);
+                launchApplication(m.application.get(), m.target);
+            }
+            break;
+        case Act::OpenWithCustom:
+            g.openWithCustom = true;
+            openDialog(Dlg::CustomCommand, g.customCommand, m.target);
             break;
         case Act::RunExecutable: {
             std::error_code ec;
@@ -1144,8 +1243,8 @@ void runAct(const MenuItem& m) {
         case Act::Delete: askDeleteForever(); break;
         case Act::Restore: restoreSelection(); break;
         case Act::EmptyTrash: emptyTrash(); break;
-        case Act::NewFolder: openDialog(Dlg::NewFolder, ("New folder")); break;
-        case Act::NewFile: openDialog(Dlg::NewFile, ("New file")); break;
+        case Act::NewFolder: openDialog(Dlg::NewFolder); break;
+        case Act::NewFile: openDialog(Dlg::NewFile); break;
         case Act::Convert: convertSelection(m.arg); break;
         case Act::Compress: compressSelection(m.arg); break;
         case Act::Extract: extractSelection(true); break;
@@ -1333,7 +1432,7 @@ bool handleKey(uint32_t key) {
     }
     if (g.menuOpen) { if (sym == XKB_KEY_Escape) closeMenu(); return false; }
     if (g.previewOpen) { previewKey(sym); return sym == XKB_KEY_Up || sym == XKB_KEY_Down; }
-    if (ctrl && (sym == XKB_KEY_q || sym == XKB_KEY_w)) { g.running = false; return false; }
+    if (ctrl && sym == XKB_KEY_q) { g.running = false; return false; }
     if (g.pick.on && g.focus == 0 && sym == XKB_KEY_Escape) { g.running = false; return false; }
     if (g.dialog == Dlg::None && ctrl && !shift && !alt && xkb_keysym_to_lower(sym) == XKB_KEY_b) {
         togglePlacesSidebar();
@@ -1373,7 +1472,7 @@ bool handleKey(uint32_t key) {
             }
             case XKB_KEY_space: if (pane().cursor >= 0 && pane().cursor < static_cast<int>(pane().view.size())) toggleOne(pane().cursor); return false;  // Ctrl+Space: toggles the one in focus
             case XKB_KEY_N: case XKB_KEY_n:
-                if (shift && !inTrash()) openDialog(Dlg::NewFolder, ("New folder"));
+                if (!inTrash()) openDialog(shift ? Dlg::NewFolder : Dlg::NewFile);
                 return false;
             default: return false;
         }
@@ -1562,7 +1661,16 @@ void activateMenuRow(int arg) {
         return;
     }
     const MenuItem copy = *m;
-    if (copy.act == Act::OtherApplications) { showOtherApplications(copy.target); return; }
+    if (copy.act == Act::OpenWithSetDefault) {  // a switch of the submenu: it stays open, the next application picked becomes the default
+        g.openWithSetDefault = !g.openWithSetDefault;
+        g.dirty = true;
+        return;
+    }
+    if (copy.act == Act::OtherApplications) {
+        g.openWithCustom = false;
+        showOtherApplications(copy.target);
+        return;
+    }
     closeMenu();
     runAct(copy);
 }
@@ -1579,7 +1687,7 @@ void onClick(uint32_t button) {
     if (g.previewOpen) {
         if (right) return;
         if (g.hoverId == PreviewClose || (g.hoverId == Scrim && g.hoverArg == 0)) closePreview();
-        else if (g.hoverId == PreviewOpen) { const std::string path = g.previewPath; closePreview(); launchDetached("xdg-open", path.c_str()); }
+        else if (g.hoverId == PreviewOpen) { const std::string path = g.previewPath; closePreview(); openPath(path); }
         else if (g.hoverId == PreviewPrev) previewStep(-1);
         else if (g.hoverId == PreviewNext) previewStep(1);
         return;
@@ -1610,7 +1718,7 @@ void onClick(uint32_t button) {
         case BtnForward: goForward(); break;
         case BtnUp: goUp(); break;
         case BtnClose: g.running = false; break;
-        case BtnNew: openDialog(Dlg::NewFolder, ("New folder")); break;
+        case BtnNew: openDialog(Dlg::NewFolder); break;
         case PickOpen:
             if (g.pick.save) openDialog(Dlg::SaveAs, g.pick.name);
             else if (auto targets = pickTargets(); !targets.empty()) commitPick(std::move(targets));
@@ -1657,8 +1765,8 @@ void onClick(uint32_t button) {
             dragScrollTo();
             break;
         case StatusCancel: g.worker.cancelAll(); break;
-        case EmptyNewFile: openDialog(Dlg::NewFile, ("New file")); break;
-        case EmptyNewFolder: openDialog(Dlg::NewFolder, ("New folder")); break;
+        case EmptyNewFile: openDialog(Dlg::NewFile); break;
+        case EmptyNewFolder: openDialog(Dlg::NewFolder); break;
         case DiskSpace: g.spaceAsPercent = !g.spaceAsPercent; g.dirty = true; saveViewPrefs(); break;
         case Empty:
             pane().lassoBase = modActive(XKB_MOD_NAME_CTRL) || modActive(XKB_MOD_NAME_SHIFT) ? pane().selected : std::set<std::string>{};

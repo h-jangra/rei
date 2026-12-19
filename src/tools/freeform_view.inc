@@ -189,7 +189,7 @@
         double w = 0, h = 0;
         measure(s, 13, false, 0, w, h);
         const double pw = w + 24, ph = h + 12, x = std::clamp(cx - pw / 2, 8.0, std::max(8.0, maxRight - pw - 8));
-        rrect(cr, x, bottom - ph, pw, ph, ph / 2);
+        rrect(cr, x, bottom - ph, pw, ph, uimetric::kControl);
         src(cr, g.color("inverse_surface"));
         cairo_fill(cr);
         text(cr, s, x + 12, bottom - ph + 6, 13, false, g.color("inverse_on_surface"));
@@ -237,10 +237,10 @@
         const double listTop = fontPop.y + kSearchH, max = std::max(0.0, static_cast<double>(fontRows.size()) * kRowH - (h - kSearchH - 2 * kPopPad));
         fontScroll = std::clamp(fontScroll, 0.0, max);
         const Color fg = g.color("on_surface");
-        rrect(cr, fontPop.x + 1, fontPop.y + 3, fontPop.w, fontPop.h, 20);
+        rrect(cr, fontPop.x + 1, fontPop.y + 3, fontPop.w, fontPop.h, uimetric::kWindow);
         src(cr, Color{0, 0, 0}, 0.25);
         cairo_fill(cr);
-        rrect(cr, fontPop.x, fontPop.y, fontPop.w, fontPop.h, 20);
+        rrect(cr, fontPop.x, fontPop.y, fontPop.w, fontPop.h, uimetric::kWindow);
         src(cr, g.color("surface_container_highest"));
         cairo_fill_preserve(cr);
         src(cr, g.color("outline_variant"), 0.6);
@@ -288,7 +288,7 @@
             if (y + kRowH < listTop || y > fontPop.y + fontPop.h) continue;
             const bool on = families[i] == font, hot = static_cast<int>(r) == fontHover;
             if (on || hot) {
-                rrect(cr, fontPop.x + 8, y + 1, fontPop.w - 16, kRowH - 2, 12);
+                rrect(cr, fontPop.x + 8, y + 1, fontPop.w - 16, kRowH - 2, uimetric::kControl);
                 src(cr, on ? g.color("primary_container") : mix(fg, g.color("surface_container_highest"), 0.1));
                 cairo_fill(cr);
             }
@@ -319,10 +319,10 @@
         shapePop = {x, bar.y - 10 - h, w, h};
         shapeScroll = std::clamp(shapeScroll, 0.0, std::max(0.0, rows * kCell + 2 * kShapePad - h));
         const Color fg = g.color("on_surface"), panel = g.color("surface_container_highest");
-        rrect(cr, shapePop.x + 1, shapePop.y + 3, shapePop.w, shapePop.h, 20);
+        rrect(cr, shapePop.x + 1, shapePop.y + 3, shapePop.w, shapePop.h, uimetric::kWindow);
         src(cr, Color{0, 0, 0}, 0.25);
         cairo_fill(cr);
-        rrect(cr, shapePop.x, shapePop.y, shapePop.w, shapePop.h, 20);
+        rrect(cr, shapePop.x, shapePop.y, shapePop.w, shapePop.h, uimetric::kWindow);
         src(cr, panel);
         cairo_fill_preserve(cr);
         src(cr, g.color("outline_variant"), 0.6);
@@ -335,7 +335,7 @@
             if (cy + c.h < shapePop.y || cy > shapePop.y + shapePop.h) continue;
             const bool on = shapeNames[i] == mshape, hot = static_cast<int>(i) == shapeHover;
             if (on || hot) {
-                rrect(cr, cx + 2, cy + 2, c.w - 4, c.h - 4, 16);
+                rrect(cr, cx + 2, cy + 2, c.w - 4, c.h - 4, uimetric::kControl);
                 src(cr, on ? g.color("primary_container") : mix(fg, panel, 0.1));
                 cairo_fill(cr);
             }
@@ -422,7 +422,7 @@
         canvas = {0, 0, r.w, r.h - kToolbarH - kGap};
         const Color boardBg = boardColor();
         cairo_save(cr);
-        rrect(cr, canvas.x, canvas.y, canvas.w, canvas.h, 28);
+        rrect(cr, canvas.x, canvas.y, canvas.w, canvas.h, uimetric::kWindow);
         src(cr, boardBg);
         cairo_fill_preserve(cr);
         cairo_clip(cr);

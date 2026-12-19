@@ -23,7 +23,7 @@ void chip(cairo_t* cr, const Rect& r, const std::string& label, bool on, int id,
     const bool hov = hot(r, id, arg);
     const Color bg = on ? color("secondary_container") : color("surface_container_high"), fg = on ? color("on_secondary_container") : color("on_surface");
     src(cr, hov ? mix(fg, bg, 0.1) : bg);
-    rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
     cairo_fill(cr);
     text(cr, label, r.x, r.y + (r.h - textHeight(label, px, true)) / 2, px, true, fg, 1, r.w, 1);
 }
@@ -162,7 +162,7 @@ void drawKeyBlock(cairo_t* cr, const Rect& area, std::vector<Key> keys, int cols
             default: bg = color("surface_container_high"); fg = color("on_surface_variant"); break;
         }
         src(cr, hov ? mix(fg, bg, 0.12) : bg, k.enabled ? 1.0 : 0.45);
-        rrect(cr, r.x, r.y, r.w, r.h, std::min(kh, kw) * 0.36);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         double px = std::min(22.0, kh * 0.4);
         const bool symbol = k.kind == KeyKind::Digit || k.kind == KeyKind::Op || k.kind == KeyKind::Equals;
@@ -193,7 +193,7 @@ std::string convertedLine() {
 
 double drawDisplay(cairo_t* cr, const Rect& r) {
     src(cr, color("surface_container"));
-    rrect(cr, r.x, r.y, r.w, r.h, 22);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
     const double exprH = 64, resultH = 34;
     const Rect eb{r.x, r.y + 14, r.w, exprH};
@@ -220,7 +220,7 @@ double drawDisplay(cairo_t* cr, const Rect& r) {
 // The bases of the programming mode: chips for the base and the word size, and the value in the four bases.
 void drawBases(cairo_t* cr, const Rect& r) {
     src(cr, color("surface_container"));
-    rrect(cr, r.x, r.y, r.w, r.h, 22);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
     double x = r.x + 14;
     const double y = r.y + 12, h = 32;
@@ -245,7 +245,7 @@ void drawBases(cairo_t* cr, const Rect& r) {
     for (auto [label, base] : {std::pair<const char*, int>{"HEX", 16}, {"DEC", 10}, {"OCT", 8}, {"BIN", 2}}) {
         const Rect line{r.x + 8, rowTop + row * rowH, r.w - 16, rowH};
         const bool hov = hot(line, BaseLine, base);
-        if (hov) { src(cr, color("on_surface"), 0.06); rrect(cr, line.x, line.y, line.w, line.h, 10); cairo_fill(cr); }
+        if (hov) { src(cr, color("on_surface"), 0.06); rrect(cr, line.x, line.y, line.w, line.h, uimetric::kControl); cairo_fill(cr); }
         text(cr, label, line.x + 8, line.y + (line.h - textHeight(label, 12, true)) / 2, 12, true, color("on_surface_variant"), 0.8);
         std::string v = ok ? calc::groupedBase(calc::baseText(word, base, g.env.wordBits), base) : "—";
         double px = 15;
@@ -261,20 +261,20 @@ void drawUnitList(cairo_t* cr, const Rect& r, double& scroll, int selected, int 
     text(cr, title, r.x + 6, r.y, 13, true, color("on_surface_variant"));
     const Rect box{r.x, r.y + 24, r.w, r.h - 24};
     src(cr, color("surface_container"));
-    rrect(cr, box.x, box.y, box.w, box.h, 22);
+    rrect(cr, box.x, box.y, box.w, box.h, uimetric::kWindow);
     cairo_fill(cr);
     const auto& units = category().units;
     const double rowH = 44, pad = 8, total = units.size() * rowH + 2 * pad;
     scroll = std::clamp(scroll, 0.0, std::max(0.0, total - box.h));
     cairo_save(cr);
-    rrect(cr, box.x, box.y, box.w, box.h, 22);
+    rrect(cr, box.x, box.y, box.w, box.h, uimetric::kWindow);
     cairo_clip(cr);
     for (size_t i = 0; i < units.size(); i++) {
         const Rect row{box.x + pad, box.y + pad + i * rowH - scroll, box.w - 2 * pad, rowH - 4};
         if (row.y + row.h < box.y || row.y > box.y + box.h) continue;
         const bool on = static_cast<int>(i) == selected, hov = hot(row, id, static_cast<int>(i));
         const Color bg = on ? color("secondary_container") : color("surface_container"), fg = on ? color("on_secondary_container") : color("on_surface");
-        if (on || hov) { src(cr, hov && !on ? mix(color("on_surface"), bg, 0.08) : bg); rrect(cr, row.x, row.y, row.w, row.h, row.h / 2); cairo_fill(cr); }
+        if (on || hov) { src(cr, hov && !on ? mix(color("on_surface"), bg, 0.08) : bg); rrect(cr, row.x, row.y, row.w, row.h, uimetric::kControl); cairo_fill(cr); }
         text(cr, units[i].name, row.x + 16, row.y + (row.h - textHeight(units[i].name, 15, on)) / 2, 15, on, fg, 1, row.w - 90);
         text(cr, units[i].sym, row.x + row.w - 76, row.y + (row.h - textHeight(units[i].sym, 13, false)) / 2, 13, false, fg, 0.7, 60, 2);
     }
@@ -308,7 +308,7 @@ void drawConverter(cairo_t* cr, const Rect& r) {
 // ---- the main card -----------------------------------------------------------------------------------------------------------------------
 void drawMain(cairo_t* cr, const Rect& r) {
     src(cr, color("surface_container_low"));
-    rrect(cr, r.x, r.y, r.w, r.h, kRadius);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
     const double pad = 16;
     Rect in{r.x + pad, r.y + pad, r.w - 2 * pad, r.h - 2 * pad};
@@ -361,7 +361,7 @@ std::string signature(const calc::FnInfo& f) {
 
 void drawSide(cairo_t* cr, const Rect& r) {
     src(cr, color("surface_container_low"));
-    rrect(cr, r.x, r.y, r.w, r.h, kRadius);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
     hot(r, SidePanel);
     const double pad = 16;
@@ -399,7 +399,7 @@ void drawSide(cairo_t* cr, const Rect& r) {
                 if (item.y + item.h < list.y || item.y > list.y + list.h) continue;
                 const Rect top{item.x, item.y, item.w, h.result.empty() ? item.h : 30}, bottom{item.x, item.y + 30, item.w, item.h - 30};
                 const bool hovTop = hot(top, HistLoad, i), hovBottom = !h.result.empty() && hot(bottom, HistInsert, i);
-                if (hovTop || hovBottom) highlight(item, 18);
+                if (hovTop || hovBottom) highlight(item, uimetric::kControl);
                 text(cr, h.expr, item.x, top.y + 8, 13, false, color(hovTop ? "primary" : "on_surface_variant"), 1, item.w, 2);
                 if (!h.result.empty()) text(cr, h.result, item.x, bottom.y + 2, 20, true, color(hovBottom ? "primary" : "on_surface"), 1, item.w, 2);
             }
@@ -413,7 +413,7 @@ void drawSide(cairo_t* cr, const Rect& r) {
                 const Rect item{list.x, y, list.w, 52};
                 y += 56;
                 const bool hov = hot(item, VarInsert, i);
-                if (hov) highlight(item, 18);
+                if (hov) highlight(item, uimetric::kControl);
                 text(cr, name, item.x, item.y + 8, 16, true, color(hov ? "primary" : "on_surface"), 1, item.w - 44);
                 const std::string value = resultText(v);
                 text(cr, value, item.x, item.y + 29, 14, false, color("on_surface_variant"), 1, item.w - 44);
@@ -436,7 +436,7 @@ void drawSide(cairo_t* cr, const Rect& r) {
             const Rect item{list.x, y, list.w, 52};
             y += 56;
             const bool hov = hot(item, FnInsert, i);
-            if (hov) highlight(item, 18);
+            if (hov) highlight(item, uimetric::kControl);
             text(cr, sig, item.x, item.y + 8, 16, true, color(hov ? "primary" : "on_surface"), 1, item.w - 44);
             text(cr, "= " + fn.body, item.x, item.y + 29, 14, false, color("on_surface_variant"), 1, item.w - 44);
             if (hov || g.hoverId == FnDelete) {
@@ -453,7 +453,7 @@ void drawSide(cairo_t* cr, const Rect& r) {
             const Rect item{list.x, y, list.w, 38};
             y += 40;
             const bool hov = hot(item, FnInsert, static_cast<int>(g.names.size()) - 1);
-            if (hov) highlight(item, 14);
+            if (hov) highlight(item, uimetric::kControl);
             text(cr, signature(f), item.x, item.y + (item.h - textHeight("x", 15, false)) / 2, 15, false, color(hov ? "primary" : "on_surface"), 1, item.w);
         }
         (void)userCount;
@@ -472,7 +472,7 @@ void drawSide(cairo_t* cr, const Rect& r) {
 // ---- the settings ------------------------------------------------------------------------------------------------------------------------
 void switchRow(cairo_t* cr, const Rect& r, const char* label, bool on, int id) {
     const bool hov = hot(r, id);
-    if (hov) { src(cr, color("on_surface"), 0.06); rrect(cr, r.x, r.y, r.w, r.h, 16); cairo_fill(cr); }
+    if (hov) { src(cr, color("on_surface"), 0.06); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
     text(cr, label, r.x + 12, r.y + (r.h - textHeight(label, 15, false)) / 2, 15, false, color("on_surface"));
     const double tw = 52, th = 32, tx = r.x + r.w - tw - 12, ty = r.y + (r.h - th) / 2;
     src(cr, color(on ? "primary" : "surface_container_highest"));
@@ -494,7 +494,7 @@ void drawSettings(cairo_t* cr, int W, int H) {
     const double h = pad + 28 + 14 + 3 * (18 + rowH + 14) + 2 * 48 + pad;
     const double x = (W - w) / 2, y = std::max(16.0, (H - h) / 2);
     src(cr, color("surface_container_high"));
-    rrect(cr, x, y, w, h, 28);
+    rrect(cr, x, y, w, h, uimetric::kWindow);
     cairo_fill(cr);
     hot({x, y, w, h}, PanelCard);
     text(cr, ("Settings"), x + pad, y + pad, 22, true, color("on_surface"));
@@ -544,7 +544,7 @@ void drawToast(cairo_t* cr, int W, int H) {
     if (std::chrono::duration<double>(Clock::now() - g.toastAt).count() > 3) { g.toast.clear(); return; }
     const double w = std::min(W - 48.0, textWidth(g.toast, 15, false) + 48), x = (W - w) / 2, y = H - kPad - 62;
     src(cr, color("inverse_surface"));
-    rrect(cr, x, y, w, 48, 14);
+    rrect(cr, x, y, w, 48, uimetric::kControl);
     cairo_fill(cr);
     text(cr, g.toast, x + 24, y + 14, 15, false, color("inverse_on_surface"), 1, w - 48);
 }

@@ -55,7 +55,7 @@ void drawForceQuit(App& app) {
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
     PangoLayout* L = pango_cairo_create_layout(cr);
-    roundedRect(cr, 0, 0, kFqW, G.h, 28);
+    roundedRect(cr, 0, 0, kFqW, G.h, uimetric::kWindow);
     setSource(cr, app.color("surface_container_high"), 0.99);
     cairo_fill(cr);
     cairo_new_path(cr);
@@ -67,7 +67,7 @@ void drawForceQuit(App& app) {
     clkText(cr, L, ("Force quit"), 22, false, kFqPad, ty + 15, app.color("on_surface"), 1, kFqW - 2 * kFqPad, 1);
     clkText(cr, L, S.wins.empty() ? ("No open windows") : ("Pick the app that does not answer"), 14, false, kFqPad, ty + 30 + 11, app.color("on_surface_variant"), 1, kFqW - 2 * kFqPad, 1);
     cairo_save(cr);
-    roundedRect(cr, G.list.x, G.list.y, G.list.w, G.list.h, 18);
+    roundedRect(cr, G.list.x, G.list.y, G.list.w, G.list.h, uimetric::kControl);
     cairo_clip(cr);
     for (int r = 0; r < G.rows; r++) {
         const int i = S.scroll + r;
@@ -75,7 +75,7 @@ void drawForceQuit(App& app) {
         const FqWin& w = S.wins[i];
         const Rect row{G.list.x, G.list.y + r * (kFqRow + kFqGap), G.list.w, kFqRow};
         const bool sel = i == S.sel, hot = S.hover == i;
-        roundedRect(cr, row.x, row.y, row.w, row.h, 18);
+        roundedRect(cr, row.x, row.y, row.w, row.h, uimetric::kControl);
         setSource(cr, app.color(sel ? "secondary_container" : hot ? "surface_container_highest" : "surface_container"));
         cairo_fill(cr);
         if (cairo_surface_t* icon = launcherAppIcon(app, lowerCopy(w.cls))) drawWsAppIcon(cr, icon, row.x + 14 + 16, row.y + row.h / 2, 32);
@@ -92,7 +92,7 @@ void drawForceQuit(App& app) {
         const bool hot = S.hover == id && (id == 100 || have);
         const double alpha = id == 100 || have ? 1.0 : 0.38;
         if (filled || hot) {
-            roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+            roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
             if (filled) setSource(cr, app.color("error"), alpha * (hot ? 0.88 : 1.0));
             else setSource(cr, app.color("primary"), 0.12);
             cairo_fill(cr);

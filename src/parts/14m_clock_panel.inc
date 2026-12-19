@@ -1,5 +1,5 @@
 
-constexpr double kClkW = 388, kClkPad = 12, kClkHeroH = 188, kClkTabsH = 38, kClkBodyH = 290, kClkGap = 8, kClkRadius = 28, kClkRoom = 40;
+constexpr double kClkW = 388, kClkPad = 12, kClkHeroH = 188, kClkTabsH = 38, kClkBodyH = 290, kClkGap = 8, kClkRadius = uimetric::kWindow, kClkRoom = 40;
 constexpr double kClkH = kClkPad + kClkHeroH + kClkGap + kClkTabsH + kClkGap + kClkBodyH + kClkPad;
 inline double clkCardH(const ClockPanel& P) { return P.cardH > 0 ? P.cardH : kClkH; }
 constexpr int kClkSurfW = static_cast<int>(kClkW + 2 * kClkRoom), kClkSurfH = static_cast<int>(kClkH + 2 * kClkRoom);
@@ -207,7 +207,7 @@ void clkHero(ClkCtx& X, double x, double y, const std::tm& tm) {
     cairo_t* cr = X.cr;
     const double w = kClkW - 2 * kClkPad, h = kClkHeroH;
     cairo_save(cr);
-    roundedRect(cr, x, y, w, h, 24);
+    roundedRect(cr, x, y, w, h, uimetric::kWindow);
     setSource(cr, X.app.color("primary_container"));
     cairo_fill_preserve(cr);
     cairo_clip(cr);
@@ -222,7 +222,7 @@ void clkHero(ClkCtx& X, double x, double y, const std::tm& tm) {
     double cx = x + 18;
     for (const std::string& label : {clkWeekChip(tm), std::string(("Day")) + " " + std::to_string(tm.tm_yday + 1)}) {
         const int tw = X.textRaw(label, 12, true);
-        roundedRect(cr, cx, y + h - 46, tw + 20, 28, 10);
+        roundedRect(cr, cx, y + h - 46, tw + 20, 28, uimetric::kControl);
         setSource(cr, ink, 0.14);
         cairo_fill(cr);
         X.literal(label, 12, true, cx + 10, y + h - 32, ink, 0.95);
@@ -238,10 +238,10 @@ void clkTabs(ClkCtx& X, double x, double y) {
     const char* const* kNames = X.P.kind == 1 ? kWeatherNames : X.P.kind == 3 ? kResNames : kClockNames;
     const int count = X.P.kind == 0 ? 3 : X.P.kind == 3 ? 4 : 2;
     const double w = kClkW - 2 * kClkPad, seg = (w - 8) / count;
-    roundedRect(cr, x, y, w, kClkTabsH, kClkTabsH / 2);
+    roundedRect(cr, x, y, w, kClkTabsH, uimetric::kControl);
     setSource(cr, X.app.color("surface_container_high"));
     cairo_fill(cr);
-    roundedRect(cr, x + 4 + X.P.ta.drawPos(count, seg) * seg, y + 4, seg, kClkTabsH - 8, (kClkTabsH - 8) / 2.0);
+    roundedRect(cr, x + 4 + X.P.ta.drawPos(count, seg) * seg, y + 4, seg, kClkTabsH - 8, uimetric::kControl);
     setSource(cr, X.app.color("primary"));
     cairo_fill(cr);
     for (int i = 0; i < count; i++) {
@@ -249,7 +249,7 @@ void clkTabs(ClkCtx& X, double x, double y) {
         X.hit(ClkTab + i, sx, y + 4, seg, kClkTabsH - 8);
         const bool on = std::fabs(X.P.ta.pos - i) < 0.5;
         if (!on && X.hot(ClkTab + i)) {
-            roundedRect(cr, sx, y + 4, seg, kClkTabsH - 8, (kClkTabsH - 8) / 2.0);
+            roundedRect(cr, sx, y + 4, seg, kClkTabsH - 8, uimetric::kControl);
             setSource(cr, X.app.color("on_surface"), 0.08);
             cairo_fill(cr);
         }
@@ -273,7 +273,7 @@ void clkCalendar(ClkCtx& X, double x, double y, double w, const std::tm& nowTm) 
     if (P.year * 12 + P.month != (nowTm.tm_year + 1900) * 12 + nowTm.tm_mon) {
         const double pw = 58, ph = 28, px = bx1 - 8 - pw, py = y + (bs - ph) / 2;
         X.hit(ClkToday, px, py, pw, ph);
-        roundedRect(cr, px, py, pw, ph, ph / 2);
+        roundedRect(cr, px, py, pw, ph, uimetric::kControl);
         setSource(cr, X.app.color(X.hot(ClkToday) ? "primary" : "secondary_container"));
         cairo_fill(cr);
         X.text("Today", 12, true, px, py + ph / 2, X.app.color(X.hot(ClkToday) ? "on_primary" : "on_secondary_container"), 1.0, pw, 1);
@@ -342,7 +342,7 @@ void clkAddZone(ClkCtx& X, double x, double y, double w) {
     cairo_t* cr = X.cr;
     X.circleButton(ClkBack, x, y, 44, "alt-arrow-left");
     const double fx = x + 52, fw = w - 52, fh = 44;
-    roundedRect(cr, fx, y, fw, fh, fh / 2);
+    roundedRect(cr, fx, y, fw, fh, uimetric::kControl);
     setSource(cr, X.app.color("surface_container_high"));
     cairo_fill(cr);
     drawIcon(cr, "magnifer", fx + 14, y + (fh - 20) / 2, 20, X.app.color("on_surface_variant"), false);
@@ -363,7 +363,7 @@ void clkAddZone(ClkCtx& X, double x, double y, double w) {
         const double ry = top + i * (rowH + gap);
         const bool on = static_cast<int>(i) == P.pick || X.hot(ClkZone + static_cast<int>(i));
         X.hit(ClkZone + static_cast<int>(i), x, ry, w, rowH);
-        roundedRect(cr, x, ry, w, rowH, 16);
+        roundedRect(cr, x, ry, w, rowH, uimetric::kControl);
         setSource(cr, X.app.color(on ? "secondary_container" : "surface_container_high"));
         cairo_fill(cr);
         const Color ink = X.app.color(on ? "on_secondary_container" : "on_surface");
@@ -389,7 +389,7 @@ void clkWorld(ClkCtx& X, double x, double y, double w, const std::tm& nowTm) {
     const double fab = 52, fx = x + w - fab, fy = y + kClkBodyH - fab;
     if (canAdd) X.hit(ClkFab, fx, fy, fab, fab);
     if (rows.empty()) {
-        roundedRect(cr, x, y, w, kClkBodyH, 24);
+        roundedRect(cr, x, y, w, kClkBodyH, uimetric::kWindow);
         setSource(cr, X.app.color("surface_container_high"));
         cairo_fill(cr);
         drawIcon(cr, "global", x + (w - 48) / 2, y + kClkBodyH / 2 - 50, 48, X.app.color("on_surface_variant"), false);
@@ -408,7 +408,7 @@ void clkWorld(ClkCtx& X, double x, double y, double w, const std::tm& nowTm) {
         const double crossX = x + w - rightPad - X.textRaw(clock, timePx, true) - 30;
         X.hit(ClkRemove + idx, crossX - 17, ry + rowH / 2 - 17, 34, 34);
         X.hit(ClkRow + idx, x, ry, w, rowH);
-        roundedRect(cr, x, ry, w, rowH, 22);
+        roundedRect(cr, x, ry, w, rowH, uimetric::kControl);
         setSource(cr, X.app.color(over ? "surface_container_highest" : "surface_container_high"));
         cairo_fill(cr);
         const Color ink = X.app.color("on_surface");
@@ -429,7 +429,7 @@ void clkWorld(ClkCtx& X, double x, double y, double w, const std::tm& nowTm) {
         }
     }
     if (canAdd) {
-        roundedRect(cr, fx, fy, fab, fab, 16);
+        roundedRect(cr, fx, fy, fab, fab, uimetric::kWindow);
         setSource(cr, X.app.color(X.hot(ClkFab) ? "primary" : "primary_container"));
         cairo_fill(cr);
         clkGlyph(cr, fx + fab / 2, fy + fab / 2, 8, false, X.app.color(X.hot(ClkFab) ? "on_primary" : "on_primary_container"));
@@ -472,16 +472,16 @@ void clkPomodoro(ClkCtx& X, double x, double y, double w) {
         const double px = chipsX + i * (chipW + chipGap);
         const bool on = T.focus == kClkPresets[i] * 60, locked = T.running;
         if (!locked) X.hit(ClkPreset + i, px, chipY, chipW, chipH);
-        roundedRect(cr, px, chipY, chipW, chipH, chipH / 2);
+        roundedRect(cr, px, chipY, chipW, chipH, uimetric::kControl);
         setSource(cr, X.app.color(on ? "secondary_container" : "surface_container_high"), locked && !on ? 0.5 : 1.0);
         cairo_fill(cr);
-        if (X.hot(ClkPreset + i)) { roundedRect(cr, px, chipY, chipW, chipH, chipH / 2); setSource(cr, X.app.color("on_surface"), 0.08); cairo_fill(cr); }
+        if (X.hot(ClkPreset + i)) { roundedRect(cr, px, chipY, chipW, chipH, uimetric::kControl); setSource(cr, X.app.color("on_surface"), 0.08); cairo_fill(cr); }
         X.literal(std::to_string(kClkPresets[i]) + " min", 13, true, px, chipY + chipH / 2, X.app.color(on ? "on_secondary_container" : "on_surface"), locked && !on ? 0.45 : 1.0, chipW, 1);
     }
     const double byy = y + 238, bh = 46, goW = 140, rsW = 100, gap = 10, bx0 = x + (w - (goW + gap + rsW)) / 2;
     const bool fresh = !T.running && !T.isBreak && T.cycle == 0 && T.left >= T.focus - 0.5;
     X.hit(ClkTimerGo, bx0, byy, goW, bh);
-    roundedRect(cr, bx0, byy, goW, bh, T.running ? 16 : bh / 2);
+    roundedRect(cr, bx0, byy, goW, bh, uimetric::kControl);
     const Color goBg = X.app.color(T.running ? (X.hot(ClkTimerGo) ? "surface_container_highest" : "secondary_container") : (X.hot(ClkTimerGo) ? "primary_container" : "primary"));
     setSource(cr, goBg);
     cairo_fill(cr);
@@ -490,7 +490,7 @@ void clkPomodoro(ClkCtx& X, double x, double y, double w) {
     const bool canReset = T.running || !fresh;
     const double rx = bx0 + goW + gap;
     if (canReset) X.hit(ClkTimerReset, rx, byy, rsW, bh);
-    roundedRect(cr, rx, byy, rsW, bh, bh / 2);
+    roundedRect(cr, rx, byy, rsW, bh, uimetric::kControl);
     setSource(cr, X.app.color(X.hot(ClkTimerReset) ? "surface_container_highest" : "error_container"), canReset ? 1.0 : 0.4);
     cairo_fill(cr);
     X.text("Reset", 15, true, rx, byy + bh / 2, X.app.color("on_error_container"), canReset ? 1.0 : 0.45, rsW, 1);
@@ -525,7 +525,7 @@ void clkWxHero(ClkCtx& X, double x, double y) {
     const WeatherData& wx = X.P.wx;
     const double w = kClkW - 2 * kClkPad, h = kClkHeroH;
     cairo_save(cr);
-    roundedRect(cr, x, y, w, h, 24);
+    roundedRect(cr, x, y, w, h, uimetric::kWindow);
     setSource(cr, X.app.color("primary_container"));
     cairo_fill_preserve(cr);
     cairo_clip(cr);
@@ -554,7 +554,7 @@ void clkWxHero(ClkCtx& X, double x, double y) {
     }
     const std::string chip = (label.c_str());
     const int tw = X.textRaw(chip, 13, true);
-    roundedRect(cr, x + 20, y + 126, tw + 24, 28, 14);
+    roundedRect(cr, x + 20, y + 126, tw + 24, 28, uimetric::kControl);
     setSource(cr, ink, 0.14);
     cairo_fill(cr);
     X.literal(chip, 13, true, x + 32, y + 140, ink, 0.95);
@@ -563,7 +563,7 @@ void clkWxHero(ClkCtx& X, double x, double y) {
 }
 
 void clkWxCard(ClkCtx& X, double x, double y, double w, double h) {
-    roundedRect(X.cr, x, y, w, h, 22);
+    roundedRect(X.cr, x, y, w, h, uimetric::kControl);
     setSource(X.cr, X.app.color("surface_container_high"));
     cairo_fill(X.cr);
 }
@@ -686,7 +686,7 @@ void clkRing(ClkCtx& X, double cx, double cy, double r, double pct, const char* 
 }
 
 void clkTile(ClkCtx& X, double x, double y, double w, double h, const char* label) {
-    roundedRect(X.cr, x, y, w, h, 22);
+    roundedRect(X.cr, x, y, w, h, uimetric::kControl);
     setSource(X.cr, X.app.color("surface_container_high"));
     cairo_fill(X.cr);
     X.text(label, 12, false, x + 16, y + 22, X.app.color("on_surface_variant"), 0.95);
@@ -845,7 +845,7 @@ void clkResHero(ClkCtx& X, double x, double y, int tab) {
         info = std::string(("Upload")) + " " + upValue + " " + upUnit;
     }
     cairo_save(cr);
-    roundedRect(cr, x, y, w, h, 24);
+    roundedRect(cr, x, y, w, h, uimetric::kWindow);
     setSource(cr, app.color("primary_container"));
     cairo_fill_preserve(cr);
     cairo_clip(cr);
@@ -871,7 +871,7 @@ void clkResHero(ClkCtx& X, double x, double y, int tab) {
     const char* state = network ? (P.netDown + P.netUp > 20e3 ? "Active" : "Idle") : critical ? "Critical" : pct >= 0.7 ? "High" : "Normal";
     const std::string chip = (state);
     const int cw = X.textRaw(chip, 13, true);
-    roundedRect(cr, x + 20, y + 126, cw + 24, 28, 14);
+    roundedRect(cr, x + 20, y + 126, cw + 24, 28, uimetric::kControl);
     setSource(cr, critical ? app.color("error") : ink, critical ? 0.3 : 0.14);
     cairo_fill(cr);
     X.literal(chip, 13, true, x + 32, y + 140, ink, 0.95);
@@ -927,7 +927,7 @@ void clkResBody(ClkCtx& X, double x, double y, double w, double h, int tab) {
         for (size_t i = 0; i < n; i++) {
             const ClockPanel::Volume& v = P.volumes[i];
             const double ry = y + i * (rowH + gap), fraction = v.totalGb > 0 ? std::clamp(v.usedGb / v.totalGb, 0.0, 1.0) : 0;
-            roundedRect(cr, x, ry, w, rowH, 22);
+            roundedRect(cr, x, ry, w, rowH, uimetric::kControl);
             setSource(cr, app.color("surface_container_high"));
             cairo_fill(cr);
             X.literal(v.name, 15, true, x + 16, ry + 24, app.color("on_surface"), 1.0);
@@ -1011,7 +1011,7 @@ void clkBatHero(ClkCtx& X, double x, double y) {
     const int pct = app.batPct;
     const bool low = !app.batPlugged && pct <= app.cfg.batteryLow, full = app.batPlugged && pct >= 100;
     cairo_save(cr);
-    roundedRect(cr, x, y, w, h, 24);
+    roundedRect(cr, x, y, w, h, uimetric::kWindow);
     setSource(cr, app.color("primary_container"));
     cairo_fill_preserve(cr);
     cairo_clip(cr);
@@ -1028,7 +1028,7 @@ void clkBatHero(ClkCtx& X, double x, double y) {
     const char* state = full ? "Full" : app.batCharging ? "Charging" : app.batPlugged ? "Plugged in" : low ? "Low" : "Discharging";
     const std::string chip = (state);
     const int cw = X.textRaw(chip, 13, true);
-    roundedRect(cr, x + 20, y + 126, cw + 24, 28, 14);
+    roundedRect(cr, x + 20, y + 126, cw + 24, 28, uimetric::kControl);
     setSource(cr, low ? app.color("error") : ink, low ? 0.3 : 0.14);
     cairo_fill(cr);
     X.literal(chip, 13, true, x + 32, y + 140, ink, 0.95);
@@ -1058,7 +1058,7 @@ void clkBatBody(ClkCtx& X, double x, double y, double w, double h) {
             const double bx = x + 12 + i * (bw + 6);
             const bool on = P.profile == kProfiles[i].id;
             X.hit(ClkProfile + i, bx, by, bw, bh);
-            roundedRect(cr, bx, by, bw, bh, 18);
+            roundedRect(cr, bx, by, bw, bh, uimetric::kControl);
             setSource(cr, X.app.color(on ? "primary" : X.hot(ClkProfile + i) ? "surface_container_highest" : "surface_container"));
             cairo_fill(cr);
             const Color ink = X.app.color(on ? "on_primary" : "on_surface");
@@ -1094,7 +1094,7 @@ void clkKbdHero(ClkCtx& X, double x, double y) {
     const App& app = X.app;
     const double w = kClkW - 2 * kClkPad, h = kClkHeroH;
     cairo_save(cr);
-    roundedRect(cr, x, y, w, h, 24);
+    roundedRect(cr, x, y, w, h, uimetric::kWindow);
     setSource(cr, app.color("primary_container"));
     cairo_fill_preserve(cr);
     cairo_clip(cr);
@@ -1109,7 +1109,7 @@ void clkKbdHero(ClkCtx& X, double x, double y) {
     if (!app.kbd.list.empty()) {
         const std::string name = app.kbd.list[std::clamp(app.kbd.active, 0, static_cast<int>(app.kbd.list.size()) - 1)].name;
         const int cw = std::min(static_cast<int>(w) - 40, X.textRaw(name, 13, true) + 24);
-        roundedRect(cr, x + 20, y + 126, cw, 28, 14);
+        roundedRect(cr, x + 20, y + 126, cw, 28, uimetric::kControl);
         setSource(cr, ink, 0.14);
         cairo_fill(cr);
         X.literal(name, 13, true, x + 32, y + 140, ink, 0.95, cw - 24);
@@ -1169,7 +1169,7 @@ void clkKbdPick(ClkCtx& X, double x, double y, double w) {
     cairo_t* cr = X.cr;
     X.circleButton(ClkBack, x, y, 44, "alt-arrow-left");
     const double fx = x + 52, fw = w - 52, fh = 44;
-    roundedRect(cr, fx, y, fw, fh, fh / 2);
+    roundedRect(cr, fx, y, fw, fh, uimetric::kControl);
     setSource(cr, X.app.color("surface_container_high"));
     cairo_fill(cr);
     drawIcon(cr, "magnifer", fx + 14, y + (fh - 20) / 2, 20, X.app.color("on_surface_variant"), false);
@@ -1189,7 +1189,7 @@ void clkKbdPick(ClkCtx& X, double x, double y, double w) {
         const double ry = top + i * (rowH + gap);
         const bool on = i == P.pick || X.hot(ClkLayoutPick + i);
         X.hit(ClkLayoutPick + i, x, ry, w, rowH);
-        roundedRect(cr, x, ry, w, rowH, 16);
+        roundedRect(cr, x, ry, w, rowH, uimetric::kControl);
         setSource(cr, X.app.color(on ? "secondary_container" : "surface_container_high"));
         cairo_fill(cr);
         const Color ink = X.app.color(on ? "on_secondary_container" : "on_surface");
@@ -1214,7 +1214,7 @@ void clkKbdBody(ClkCtx& X, double x, double y, double w, double h) {
         const double crossX = x + w - 14 - 12, crossY = ry + kKbdRowH / 2;
         if (canRemove) X.hit(ClkLayoutRemove + i, crossX - 17, crossY - 17, 34, 34);
         X.hit(ClkLayout + i, x, ry, w, kKbdRowH);
-        roundedRect(cr, x, ry, w, kKbdRowH, 20);
+        roundedRect(cr, x, ry, w, kKbdRowH, uimetric::kControl);
         setSource(cr, app.color(on ? "primary" : over ? "surface_container_highest" : "surface_container"));
         cairo_fill(cr);
         const Color ink = app.color(on ? "on_primary" : "on_surface");
@@ -1237,7 +1237,7 @@ void clkKbdBody(ClkCtx& X, double x, double y, double w, double h) {
     if (shown < kKbdMaxLayouts) {
         const double ay = y + shown * (kKbdRowH + kKbdRowGap);
         X.hit(ClkFab, x, ay, w, kKbdAddH);
-        roundedRect(cr, x, ay, w, kKbdAddH, 20);
+        roundedRect(cr, x, ay, w, kKbdAddH, uimetric::kControl);
         const bool hot = X.hot(ClkFab);
         setSource(cr, app.color(hot ? "primary" : "primary_container"));
         cairo_fill(cr);
@@ -1255,7 +1255,7 @@ void clkDividerPaint(ClkCtx& X) {
     const std::string current = dividerStyleOf(app.cfg, n);
     const int spacing = dividerSpacingOf(app.cfg, n);
     const double w = kClkW - 2 * kClkPad;
-    roundedRect(cr, kClkPad, kClkPad, w, kStyleHeadH, 24);
+    roundedRect(cr, kClkPad, kClkPad, w, kStyleHeadH, uimetric::kWindow);
     setSource(cr, app.color("primary_container"));
     cairo_fill(cr);
     const Color ink = app.color("on_primary_container");
@@ -1305,7 +1305,7 @@ void clkLayoutPaint(ClkCtx& X) {
     cairo_t* cr = X.cr;
     const App& app = X.app;
     const double w = kClkW - 2 * kClkPad;
-    roundedRect(cr, kClkPad, kClkPad, w, kStyleHeadH, 24);
+    roundedRect(cr, kClkPad, kClkPad, w, kStyleHeadH, uimetric::kWindow);
     setSource(cr, app.color("primary_container"));
     cairo_fill(cr);
     const Color ink = app.color("on_primary_container");
@@ -1342,7 +1342,7 @@ void clkStylePaint(ClkCtx& X) {
     const WidgetStyleSet* set = widgetStyleSet(X.P.styleMod);
     if (!set) return;
     const double w = kClkW - 2 * kClkPad;
-    roundedRect(cr, kClkPad, kClkPad, w, kStyleHeadH, 24);
+    roundedRect(cr, kClkPad, kClkPad, w, kStyleHeadH, uimetric::kWindow);
     setSource(cr, app.color("primary_container"));
     cairo_fill(cr);
     const Color ink = app.color("on_primary_container");

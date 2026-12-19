@@ -27,12 +27,12 @@ void drawField(cairo_t* cr, const Rect& r, int id, const Field& f, int which, co
     const bool focused = g.focus == which && (which == 0 ? false : true), hov = hot(r, id);
     const Color bg = color(focused ? "surface_container_highest" : "surface_container_high");
     src(cr, hov && !focused ? mix(color("on_surface"), bg, 0.06) : bg);
-    rrect(cr, r.x, r.y, r.w, r.h, r.h / 2);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
     cairo_fill(cr);
     if (focused) {
         src(cr, color("primary"));
         cairo_set_line_width(cr, 2);
-        rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, r.h / 2 - 1);
+        rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, uimetric::kControl - 1);
         cairo_stroke(cr);
     }
     const double tx = r.x + 16, tw = r.w - 32;
@@ -203,7 +203,7 @@ void drawFindBar(cairo_t* cr, const Rect& card);
 void drawEditor(cairo_t* cr, const Rect& card) {
     t3::Doc& d = doc();
     src(cr, color("surface_container"));
-    rrect(cr, card.x, card.y, card.w, card.h, kRadius);
+    rrect(cr, card.x, card.y, card.w, card.h, uimetric::kWindow);
     cairo_fill(cr);
     measureFont();
     const Rect inner{card.x + 8, card.y + 8, card.w - 16, card.h - 8 - kStatusH};
@@ -237,7 +237,7 @@ void drawEditor(cairo_t* cr, const Rect& card) {
         const double y = inner.y + l * g.lineH - offY;
         const std::string& s = d.lines[static_cast<size_t>(l)];
         const bool caretLine = l == d.cur.line && !d.hasSelection();
-        if (caretLine) { src(cr, color("on_surface"), 0.055); rrect(cr, inner.x + 6, y + 1, inner.w - 12, g.lineH - 2, 10); cairo_fill(cr); }  // (a pill inside the card, not a bar to its corners)
+        if (caretLine) { src(cr, color("on_surface"), 0.055); rrect(cr, inner.x + 6, y + 1, inner.w - 12, g.lineH - 2, uimetric::kSmall); cairo_fill(cr); }  // (a subtle band inside the card, not a bar to its corners)
         // the text of this line is clipped to its own area (it scrolls sideways under the gutter)
         cairo_save(cr);
         cairo_rectangle(cr, g.textRect.x, y, g.textRect.w, g.lineH);
@@ -303,9 +303,9 @@ void drawEditor(cairo_t* cr, const Rect& card) {
 void drawFindBar(cairo_t* cr, const Rect& card) {
     if (!g.findOpen) return;
     const double h = g.replaceOpen ? 106 : 56, w = std::min(card.w - 40, 560.0), x = card.x + card.w - w - 22, y = card.y + 14;
-    for (int i = 5; i >= 1; i--) { src(cr, color("on_surface"), 0.03); rrect(cr, x - i, y - i + 3, w + 2 * i, h + 2 * i, 24 + i); cairo_fill(cr); }
+    for (int i = 5; i >= 1; i--) { src(cr, color("on_surface"), 0.03); rrect(cr, x - i, y - i + 3, w + 2 * i, h + 2 * i, uimetric::kWindow + i); cairo_fill(cr); }
     src(cr, color("surface_container_high"));
-    rrect(cr, x, y, w, h, 24);
+    rrect(cr, x, y, w, h, uimetric::kWindow);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 2);  // (the bar itself: a click on it is not a click on the text under it)
     const double bw = 40;
@@ -338,9 +338,9 @@ void drawFindBar(cairo_t* cr, const Rect& card) {
             const Rect b{rx, y + 59, 100, 38};
             const bool hov = hot(b, id);
             src(cr, color("secondary_container"));
-            rrect(cr, b.x, b.y, b.w, b.h, 19);
+            rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
             cairo_fill(cr);
-            if (hov) { src(cr, color("on_secondary_container"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, 19); cairo_fill(cr); }
+            if (hov) { src(cr, color("on_secondary_container"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl); cairo_fill(cr); }
             text(cr, (label), b.x, b.y + (b.h - 20) / 2, 14, true, color("on_secondary_container"), 1, b.w, 1);
             rx += 108;
         }
@@ -373,7 +373,7 @@ void drawTabs(cairo_t* cr, double x0, double x1) {
         const bool on = i == g.active, hov = hotIn(r, {x0, y, avail, h}, TabItem, i);
         const Color bg = on ? color("secondary_container") : color("surface_container_high"), fg = on ? color("on_secondary_container") : color("on_surface");
         src(cr, hov && !on ? mix(fg, bg, 0.1) : bg);
-        rrect(cr, r.x, r.y, r.w, r.h, h / 2);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
         const Rect closeR{r.x + r.w - 32, r.y + (h - 24) / 2, 24, 24};
         const bool closeHot = hotIn(closeR, {x0, y, avail, h}, TabClose, i);
@@ -388,7 +388,7 @@ void drawTabs(cairo_t* cr, double x0, double x1) {
 // ---- the sidebar -----------------------------------------------------------------------------------------------------------------------
 void drawSidebar(cairo_t* cr, const Rect& card) {
     src(cr, color("surface_container"));
-    rrect(cr, card.x, card.y, card.w, card.h, kRadius);
+    rrect(cr, card.x, card.y, card.w, card.h, uimetric::kWindow);
     cairo_fill(cr);
     const double x = card.x + 10, w = card.w - 20, rowH = 38;
     double y = card.y + 16;
@@ -400,7 +400,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
         const Rect r{x, y, w, rowH};
         const bool on = i == g.active, hov = hot(r, SideDoc, i);
         const Color fg = color(on ? "on_secondary_container" : "on_surface");
-        if (on || hov) { src(cr, on ? color("secondary_container") : mix(color("on_surface"), color("surface_container"), 0.08)); rrect(cr, r.x, r.y, r.w, r.h, rowH / 2); cairo_fill(cr); }
+        if (on || hov) { src(cr, on ? color("secondary_container") : mix(color("on_surface"), color("surface_container"), 0.08)); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
         icon(cr, "file-text", r.x + 14, r.y + (rowH - 20) / 2, 20, fg, 0.9);
         text(cr, d.title(), r.x + 44, r.y + (rowH - textHeight(d.title(), 14, false)) / 2, 14, false, fg, 1, r.w - 44 - 40);
         const Rect cr_{r.x + r.w - 34, r.y + (rowH - 26) / 2, 26, 26};
@@ -439,7 +439,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
         if (r.y + r.h < area.y || r.y > area.y + area.h) return;
         const bool hov = hotIn(r, area, id, arg);
         const Color fg = color(current ? "on_secondary_container" : "on_surface");
-        if (current || hov) { src(cr, current ? color("secondary_container") : mix(color("on_surface"), color("surface_container"), 0.08)); rrect(cr, r.x, r.y, r.w, r.h, rowH / 2); cairo_fill(cr); }
+        if (current || hov) { src(cr, current ? color("secondary_container") : mix(color("on_surface"), color("surface_container"), 0.08)); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
         icon(cr, ic, r.x + 14, r.y + (rowH - 20) / 2, 20, fg, 0.85);
         text(cr, label, r.x + 44, r.y + (rowH - textHeight(label, 14, false)) / 2, 14, false, fg, 1, r.w - 56);
     };
@@ -467,7 +467,7 @@ void drawDialog(cairo_t* cr, int W, int H) {
     hot({0, 0, static_cast<double>(W), static_cast<double>(H)}, Scrim);
     const double w = std::min(440.0, W - 48.0), h = 190, x = (W - w) / 2, y = (H - h) / 2 - 20;
     src(cr, color("surface_container_high"));
-    rrect(cr, x, y, w, h, 28);
+    rrect(cr, x, y, w, h, uimetric::kWindow);
     cairo_fill(cr);
     hot({x, y, w, h}, Scrim, 1);
     const auto target = g.dialogDoc.lock();
@@ -482,8 +482,8 @@ void drawDialog(cairo_t* cr, int W, int H) {
         const Rect b{rx - bwid, by, bwid, bh};
         rx -= bwid + 8;
         const bool hov = hot(b, id);
-        if (primary) { src(cr, color("primary")); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); if (hov) { src(cr, color("on_primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); } }
-        else if (hov) { src(cr, color("primary"), 0.08); rrect(cr, b.x, b.y, b.w, b.h, 20); cairo_fill(cr); }
+        if (primary) { src(cr, color("primary")); rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl); cairo_fill(cr); if (hov) { src(cr, color("on_primary"), 0.1); rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl); cairo_fill(cr); } }
+        else if (hov) { src(cr, color("primary"), 0.08); rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl); cairo_fill(cr); }
         text(cr, (label), b.x, b.y + (bh - 20) / 2, 15, true, color(primary ? "on_primary" : "primary"), 1, b.w, 1);
     }
 }
@@ -493,7 +493,7 @@ void drawToast(cairo_t* cr, int W, int H) {
     if (std::chrono::duration<double>(Clock::now() - g.toastAt).count() > 5) { g.toast.clear(); return; }
     const double w = std::min(W - 48.0, textWidth(g.toast, 15, false) + 48), x = (W - w) / 2, y = H - kPad - kStatusH - 60;
     src(cr, color("inverse_surface"));
-    rrect(cr, x, y, w, 48, 14);
+    rrect(cr, x, y, w, 48, uimetric::kControl);
     cairo_fill(cr);
     text(cr, g.toast, x + 24, y + 14, 15, false, color("inverse_on_surface"), 1, w - 48);
 }

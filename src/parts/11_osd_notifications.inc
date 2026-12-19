@@ -98,7 +98,16 @@ void drawOsd(App& app) {
     else icon = muted ? "volume_off" : app.volume < 50 ? "volume_down" : "volume_up";
     const double isz = 28, ix = horiz ? ox + 17 : ox + (w - isz) / 2, iy = horiz ? oy + (w - isz) / 2 : oy + h - isz - 17;
     const bool onFill = fillH > isz + 17 + 6;
-    drawIcon(cr, icon, ix, iy, static_cast<int>(isz), app.color(muted ? "error" : onFill ? onFillName : "on_secondary_container"), true);
+    const Color iconInk = app.color(muted ? "error" : onFill ? onFillName : "on_secondary_container");
+    if (o.kind == OsdBrightness) {
+        cairo_save(cr);
+        cairo_translate(cr, ix + isz / 2, iy + isz / 2);
+        cairo_rotate(cr, std::clamp(app.brightness, 0, 100) / 100.0 * M_PI);
+        drawIcon(cr, icon, -isz / 2, -isz / 2, static_cast<int>(isz), iconInk, true);
+        cairo_restore(cr);
+    } else {
+        drawIcon(cr, icon, ix, iy, static_cast<int>(isz), iconInk, true);
+    }
 
     {
         const double rev = std::clamp(o.anim.reveal, 0.0, 1.0), dist = 36;
@@ -231,8 +240,8 @@ void changeBrightness(App& app, int delta, int absolute, std::string output) {
     known->second = std::clamp(absolute >= 0 ? absolute : known->second + delta, isLaptopOutput(output) ? kMinLaptopBrightness : 0, 100);
     app.brightness = known->second;
     app.brightDirtyOuts.insert(output);
+    if (!app.brightDirty) app.brightSetAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
     app.brightDirty = true;
-    app.brightSetAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
     showOsd(app, OsdBrightness);
 }
 
@@ -266,7 +275,7 @@ void brightnessJobDone(App& app) {
 constexpr int kNotifCardW = 410;
 constexpr int kNotifSurfH = 880;
 constexpr int kNotifPad = 14, kNotifIcon = 38, kNotifGapY = 8, kNotifMaxVisible = 5, kNotifHistory = 50;
-constexpr double kNotifRadius = 20;
+constexpr double kNotifRadius = uimetric::kWindow;
 constexpr const char* kNotifTitleFont = "Sans Bold 10";
 constexpr const char* kNotifBodyFont = "Sans 10";
 constexpr const char* kNotifAppFont = "Sans 8";
@@ -844,11 +853,11 @@ void drawNotifPopup(App& app) {
             const Rect r{bx, by, bw, 30};
             card.buttons.push_back({r, shownActions[i].first});
             const bool onBtn = np.hoverId == n.id && np.hoverButton == static_cast<int>(i);
-            roundedRect(cr, r.x, r.y, r.w, r.h, 15);
+            roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
             setSource(cr, app.color(n.urgency >= 2 ? "primary" : "secondary_container"));
             cairo_fill(cr);
             if (onBtn) {
-                roundedRect(cr, r.x, r.y, r.w, r.h, 15);
+                roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
                 setSource(cr, app.color("on_surface"), 0.1);
                 cairo_fill(cr);
             }
