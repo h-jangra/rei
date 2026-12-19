@@ -1,4 +1,4 @@
-// Tools page: Autostart. The apps that start when you log in, in the order of the list; each one can have a workspace to open on (scripts/autostart.py
+// Tools page: Autostart. The apps that start when you log in, in the order of the list; each one can have a workspace to open on (scripts/autostart.sh
 // starts them one after another, waiting for the window of each). The list is in autostart_store.inc. An app is added from the installed ones or as a
 // command; each change is saved at once.
 // Included by src/tools.cpp (inside its anonymous namespace), after autostart_store.inc.

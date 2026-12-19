@@ -25,7 +25,8 @@ std::string projectDir() {
         for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
         if (access((p + "/assets").c_str(), R_OK) == 0) return p;
     }
-    return homeDir() + "/.config/rei";
+    // Installed files: $XDG_DATA_HOME/rei/runtime (the user's settings stay one level up).
+    return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/rei/runtime";
 }
 std::string assetsDir() { return projectDir() + "/assets"; }
 std::string readFile(const std::string& path) {
@@ -47,7 +48,7 @@ bool jsonValue(const std::string& text, const std::string& key, std::string& out
 }
 
 std::map<std::string, Color> g_colors;
-std::string g_iconStyle = "line-duotone";
+std::string g_iconStyle = "filled-color";
 int g_iconScale = 100;  // % of the size every icon is drawn at (Settings > Appearance > Font & Icons of the shell)
 time_t g_colorsStamp = 0;
 Color color(const char* n) {
@@ -150,12 +151,12 @@ cairo_t* mkcr(cairo_surface_t* s) {
 
 cairo_surface_t* iconMask(const std::string& name, int size) {
     static std::map<std::string, cairo_surface_t*> cache;
-    const std::string key = g_iconStyle + "/" + name + "/" + std::to_string(size) + (matsym::enabled() ? "|m" : "");
+    const std::string key = g_iconStyle + "/" + name + "/" + std::to_string(size);
     if (auto it = cache.find(key); it != cache.end()) return it->second;
-    cairo_surface_t* mask = matsym::makeMask(name, false, size);
-    for (const std::string& style : {g_iconStyle, std::string("line-duotone")}) {
+    cairo_surface_t* mask = nullptr;
+    for (const std::string& style : {g_iconStyle, std::string("filled-color")}) {
         if (mask) break;
-        const std::string path = assetsDir() + "/icons/" + style + "/" + matsym::baseName(name) + ".svg";
+        const std::string path = assetsDir() + "/icons/" + style + "/" + name + ".svg";
         if (access(path.c_str(), R_OK) != 0) continue;
         if (RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr)) {
             mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);

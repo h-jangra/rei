@@ -20,6 +20,7 @@
 #include "oled.h"
 #include "shellfont.h"
 #include <gdk-pixbuf/gdk-pixbuf.h>
+#include <librsvg/rsvg.h>
 #include <pango/pangocairo.h>
 #include <dirent.h>
 #include <fcntl.h>
@@ -71,28 +72,6 @@ extern char** environ;
 
 namespace {
 using Clock = std::chrono::steady_clock;
-
-std::string homeDir() { const char* h = std::getenv("HOME"); return h ? h : ""; }
-std::string userStateDir() {
-    const char* d = std::getenv("XDG_STATE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.local/state") + "/rei";
-}
-std::string userCacheDir() {
-    const char* d = std::getenv("XDG_CACHE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.cache") + "/rei";
-}
-std::string userConfigFile() {
-    const char* d = std::getenv("XDG_DATA_HOME");
-    const char* x = std::getenv("XDG_CONFIG_HOME");
-    const std::string data = d && *d ? std::string(d) : homeDir() + "/.local/share";
-    const std::string home = x && *x ? std::string(x) : homeDir() + "/.config";
-    const std::string now = data + "/rei/config.json";
-    if (access(now.c_str(), F_OK) == 0) return now;
-    for (const std::string& old : {home + "/rei-user/config.json", home + "/rei/config.json"})
-        if (access(old.c_str(), F_OK) == 0) return old;
-    return now;
-}
-// A file the greeter user may be handed: regular, size-capped, never a link (look/ is user-writable).
 std::string readCappedNoFollow(const std::string& path, size_t cap) {
     struct stat st {};
     if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || static_cast<size_t>(st.st_size) > cap) return "";
@@ -211,7 +190,7 @@ Look loadLook() {
     Look look;
     const std::string dir = lookDirPath();
     const std::string text = readCappedNoFollow(dir + "/look.json", 1 << 20);
-    const std::string cfgPath = text.empty() ? userConfigFile() : dir + "/look.json";
+    const std::string cfgPath = text.empty() ? configPath() : dir + "/look.json";
     const std::string fallback = text.empty() ? readFile(cfgPath) : std::string();
     const std::string& src = text.empty() ? fallback : text;
     std::string v;
@@ -243,12 +222,12 @@ Look loadLook() {
             look.wallpaperPath = dir + "/" + v;
     } else {
         // Demo without an installed look: the owner's own files, read as the owner.
-        parseColors(readFile(userStateDir() + "/generated/colors.json"));
+        parseColors(readFile(stateDir() + "/generated/colors.json"));
         std::string colorMode, uiBackground;
         jsonValue(src, "colorMode", colorMode);
         jsonValue(src, "uiBackground", uiBackground);
         applyUiBackground(colorMode, uiBackground);
-        look.wallpaperPath = greetdata::trim(readFile(userStateDir() + "/wallpaper.txt"));
+        look.wallpaperPath = greetdata::trim(readFile(stateDir() + "/wallpaper.txt"));
     }
     return look;
 }
@@ -482,6 +461,33 @@ void paintPixelClock(cairo_t* cr, const tm& lt, double x, double y, double scale
     cairo_restore(cr);
 }
 
+// The filled Solar glyphs of the quick settings tiles (the same set as the shell's
+// filled-color icons). Embedded: the greeter user cannot read the owner's assets folder.
+const char* tileSvg(int kind) {
+    static const char* const kSvg[4] = {
+        R"ICON(<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M12 2V6" stroke="black" stroke-width="1.5" stroke-linecap="round"/>
+<path d="M12.75 2.75C12.75 2.33579 12.4142 2 12 2C11.5858 2 11.25 2.33579 11.25 2.75V6.75C11.25 7.16421 11.5858 7.5 12 7.5C12.4142 7.5 12.75 7.16421 12.75 6.75V2.75Z" fill="black"/>
+<path d="M8.7919 5.14692C9.17345 4.98571 9.35208 4.54571 9.19087 4.16416C9.02966 3.7826 8.58966 3.60398 8.2081 3.76519C4.70832 5.24386 2.25 8.70905 2.25 12.7501C2.25 18.1349 6.61522 22.5001 12 22.5001C17.3848 22.5001 21.75 18.1349 21.75 12.7501C21.75 8.70905 19.2917 5.24386 15.7919 3.76519C15.4103 3.60398 14.9703 3.7826 14.8091 4.16416C14.6479 4.54571 14.8265 4.98571 15.2081 5.14692C18.1722 6.39927 20.25 9.33293 20.25 12.7501C20.25 17.3065 16.5563 21.0001 12 21.0001C7.44365 21.0001 3.75 17.3065 3.75 12.7501C3.75 9.33293 5.82779 6.39927 8.7919 5.14692Z" fill="black"/>
+</svg>
+)ICON",
+        R"ICON(<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M14.2788 2.15224C13.9085 2 13.439 2 12.5 2C11.561 2 11.0915 2 10.7212 2.15224C10.2274 2.35523 9.83509 2.74458 9.63056 3.23463C9.53719 3.45834 9.50065 3.7185 9.48635 4.09799C9.46534 4.65568 9.17716 5.17189 8.69017 5.45093C8.20318 5.72996 7.60864 5.71954 7.11149 5.45876C6.77318 5.2813 6.52789 5.18262 6.28599 5.15102C5.75609 5.08178 5.22018 5.22429 4.79616 5.5472C4.47814 5.78938 4.24339 6.1929 3.7739 6.99993C3.30441 7.80697 3.06967 8.21048 3.01735 8.60491C2.94758 9.1308 3.09118 9.66266 3.41655 10.0835C3.56506 10.2756 3.77377 10.437 4.0977 10.639C4.57391 10.936 4.88032 11.4419 4.88029 12C4.88026 12.5581 4.57386 13.0639 4.0977 13.3608C3.77372 13.5629 3.56497 13.7244 3.41645 13.9165C3.09108 14.3373 2.94749 14.8691 3.01725 15.395C3.06957 15.7894 3.30432 16.193 3.7738 17C4.24329 17.807 4.47804 18.2106 4.79606 18.4527C5.22008 18.7756 5.75599 18.9181 6.28589 18.8489C6.52778 18.8173 6.77305 18.7186 7.11133 18.5412C7.60852 18.2804 8.2031 18.27 8.69012 18.549C9.17714 18.8281 9.46533 19.3443 9.48635 19.9021C9.50065 20.2815 9.53719 20.5417 9.63056 20.7654C9.83509 21.2554 10.2274 21.6448 10.7212 21.8478C11.0915 22 11.561 22 12.5 22C13.439 22 13.9085 22 14.2788 21.8478C14.7726 21.6448 15.1649 21.2554 15.3694 20.7654C15.4628 20.5417 15.4994 20.2815 15.5137 19.902C15.5347 19.3443 15.8228 18.8281 16.3098 18.549C16.7968 18.2699 17.3914 18.2804 17.8886 18.5412C18.2269 18.7186 18.4721 18.8172 18.714 18.8488C19.2439 18.9181 19.7798 18.7756 20.2038 18.4527C20.5219 18.2105 20.7566 17.807 21.2261 16.9999C21.6956 16.1929 21.9303 15.7894 21.9827 15.395C22.0524 14.8691 21.9088 14.3372 21.5835 13.9164C21.4349 13.7243 21.2262 13.5628 20.9022 13.3608C20.4261 13.0639 20.1197 12.558 20.1197 11.9999C20.1197 11.4418 20.4261 10.9361 20.9022 10.6392C21.2263 10.4371 21.435 10.2757 21.5836 10.0835C21.9089 9.66273 22.0525 9.13087 21.9828 8.60497C21.9304 8.21055 21.6957 7.80703 21.2262 7C20.7567 6.19297 20.522 5.78945 20.2039 5.54727C19.7799 5.22436 19.244 5.08185 18.7141 5.15109C18.4722 5.18269 18.2269 5.28136 17.8887 5.4588C17.3915 5.71959 16.7969 5.73002 16.3099 5.45096C15.8229 5.17191 15.5347 4.65566 15.5136 4.09794C15.4993 3.71848 15.4628 3.45833 15.3694 3.23463C15.1649 2.74458 14.7726 2.35523 14.2788 2.15224ZM12.5 15C14.1695 15 15.5228 13.6569 15.5228 12C15.5228 10.3431 14.1695 9 12.5 9C10.8305 9 9.47716 10.3431 9.47716 12C9.47716 13.6569 10.8305 15 12.5 15Z" fill="black"/>
+</svg>
+)ICON",
+        R"ICON(<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path d="M18.2577 3.50828C18.538 3.62437 18.7207 3.89785 18.7207 4.20119V8.44383C18.7207 8.85805 18.3849 9.19383 17.9707 9.19383H13.728C13.4247 9.19383 13.1512 9.0111 13.0351 8.73085C12.9191 8.45059 12.9832 8.128 13.1977 7.9135L14.8007 6.3105C12.1674 5.20912 9.01606 5.7309 6.87348 7.87348C4.04217 10.7048 4.04217 15.2952 6.87348 18.1265C9.70478 20.9578 14.2952 20.9578 17.1265 18.1265C18.7727 16.4803 19.4622 14.2401 19.1935 12.0937C19.142 11.6827 19.4335 11.3078 19.8445 11.2563C20.2555 11.2049 20.6304 11.4963 20.6819 11.9073C21.0057 14.4934 20.1746 17.1997 18.1872 19.1872C14.7701 22.6043 9.2299 22.6043 5.81282 19.1872C2.39573 15.7701 2.39573 10.2299 5.81282 6.81282C8.55119 4.07444 12.6515 3.5312 15.9309 5.18028L17.4404 3.67086C17.6549 3.45637 17.9774 3.3922 18.2577 3.50828Z" fill="black"/>
+</svg>
+)ICON",
+        R"ICON(<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<path fill-rule="evenodd" clip-rule="evenodd" d="M18 2.75C17.5858 2.75 17.25 2.41421 17.25 2C17.25 1.58579 17.5858 1.25 18 1.25H22C22.3034 1.25 22.5768 1.43273 22.6929 1.71299C22.809 1.99324 22.7449 2.31583 22.5304 2.53033L19.8107 5.25H22C22.4142 5.25 22.75 5.58579 22.75 6C22.75 6.41421 22.4142 6.75 22 6.75H18C17.6967 6.75 17.4232 6.56727 17.3071 6.28701C17.191 6.00676 17.2552 5.68417 17.4697 5.46967L20.1894 2.75H18ZM13.5 8.75C13.0858 8.75 12.75 8.41421 12.75 8C12.75 7.58579 13.0858 7.25 13.5 7.25H16.5C16.8034 7.25 17.0768 7.43273 17.1929 7.71299C17.309 7.99324 17.2449 8.31583 17.0304 8.53033L15.3107 10.25H16.5C16.9142 10.25 17.25 10.5858 17.25 11C17.25 11.4142 16.9142 11.75 16.5 11.75H13.5C13.1967 11.75 12.9232 11.5673 12.8071 11.287C12.691 11.0068 12.7552 10.6842 12.9697 10.4697L14.6894 8.75H13.5Z" fill="black"/>
+<path d="M12 22C17.5228 22 22 17.5228 22 12C22 11.5373 21.3065 11.4608 21.0672 11.8568C19.9289 13.7406 17.8615 15 15.5 15C11.9101 15 9 12.0899 9 8.5C9 6.13845 10.2594 4.07105 12.1432 2.93276C12.5392 2.69347 12.4627 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z" fill="black"/>
+</svg>
+)ICON",
+    };
+    return kind >= 0 && kind < 4 ? kSvg[kind] : nullptr;
+}
+
 void paintFrame(cairo_t* cr, int W, int H, Output* o) {
     if (o) o->zones.clear();
     const double k = revealK();
@@ -537,44 +543,24 @@ void paintFrame(cairo_t* cr, int W, int H, Output* o) {
     const double gridY = topY + 14 * S + 24 * S;
 
     const auto tileIcon = [&](int kind, double cx, double cy, const Color& ink) {
-        const double u = S;  // one theme unit; the glyph box is 20u at the centre
+        const double u = S, box = 22 * u;  // the Solar glyph's 24u box leaves ~2u padding, so 22u matches the old weight
+        static RsvgHandle* handles[4] = {};
+        if (!handles[kind]) handles[kind] = rsvg_handle_new_from_data(
+            reinterpret_cast<const guint8*>(tileSvg(kind)), std::strlen(tileSvg(kind)), nullptr);
+        RsvgHandle* h = handles[kind];
+        if (!h) return;
+        const int px = hidpi::bufferExtent(static_cast<int>(std::lround(box)), hidpi::scaleOf(cr));
+        cairo_surface_t* mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
+        cairo_t* mc = mkcr(mask);
+        RsvgRectangle vp = {0, 0, double(px), double(px)};
+        rsvg_handle_render_document(h, mc, &vp, nullptr);
+        cairo_destroy(mc);
+        cairo_surface_set_device_scale(mask, px / box, px / box);
         cairo_save(cr);
         cairo_set_source_rgba(cr, ink.r, ink.g, ink.b, 0.95);
-        cairo_set_line_width(cr, 2.2 * u);
-        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-        if (kind == 0) {  // power
-            cairo_arc(cr, cx, cy + 1.5 * u, 8 * u, -0.61, 4.10);
-            cairo_stroke(cr);
-            cairo_move_to(cr, cx, cy - 9 * u);
-            cairo_line_to(cr, cx, cy);
-            cairo_stroke(cr);
-        } else if (kind == 1) {  // gear (ring + spokes)
-            cairo_arc(cr, cx, cy, 7.5 * u, 0, 2 * M_PI);
-            cairo_stroke(cr);
-            cairo_arc(cr, cx, cy, 4.5 * u, 0, 2 * M_PI);
-            cairo_stroke(cr);
-            for (int i = 0; i < 8; i++) {
-                const double a = i * M_PI / 4 + M_PI / 8;
-                cairo_move_to(cr, cx + 6.5 * u * std::cos(a), cy + 6.5 * u * std::sin(a));
-                cairo_line_to(cr, cx + 9.5 * u * std::cos(a), cy + 9.5 * u * std::sin(a));
-            }
-            cairo_stroke(cr);
-        } else if (kind == 2) {  // reboot: circular arrow
-            cairo_arc(cr, cx, cy, 8 * u, -0.9, 4.4);
-            cairo_stroke(cr);
-            const double ex = cx + 8 * u * std::cos(-0.9), ey = cy + 8 * u * std::sin(-0.9);
-            cairo_move_to(cr, ex - 6 * u, ey - 1 * u);
-            cairo_line_to(cr, ex + 1 * u, ey + 2 * u);
-            cairo_line_to(cr, ex - 1 * u, ey + 7 * u);
-            cairo_stroke(cr);
-        } else {  // moon
-            cairo_move_to(cr, cx + 4 * u, cy - 9 * u);
-            cairo_curve_to(cr, cx - 7 * u, cy - 7 * u, cx - 8 * u, cy + 6 * u, cx + 2 * u, cy + 9 * u);
-            cairo_curve_to(cr, cx - 1 * u, cy + 4 * u, cx - 2 * u, cy - 3 * u, cx + 4 * u, cy - 9 * u);
-            cairo_stroke(cr);
-        }
+        cairo_mask_surface(cr, mask, cx - box / 2, cy - box / 2);
         cairo_restore(cr);
+        cairo_surface_destroy(mask);
     };
     const auto tile = [&](double x, double y, int act, const char* title, const std::string& sub, int kind, bool selected = false) {
         const bool pressed = g.press && g.press->second == act;
@@ -778,7 +764,7 @@ void statusFile(const char* what, long ms) {
 std::string greeterStateDir() {
     if (const char* e = std::getenv("REI_GREET_STATE")) return e;
     if (access("/var/lib/rei-greet/state", X_OK) == 0) return "/var/lib/rei-greet/state";
-    return userCacheDir() + "/greet-state";
+    return cacheDir() + "/greet-state";
 }
 void rememberLast() {
     if (g.demo) return;
@@ -1403,13 +1389,13 @@ int syncLook() {
     const std::string dir = lookDirPath();
     struct stat st {};
     if (stat(dir.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return 0;  // not installed: apply.sh calls this unconditionally
-    const std::string colors = readFile(userStateDir() + "/generated/colors.json");
+    const std::string colors = readFile(stateDir() + "/generated/colors.json");
     const std::string trimmed = greetdata::trim(colors);
     if (trimmed.empty() || trimmed.front() != '{') {
-        std::fprintf(stderr, "rei-greet --sync: no colours at %s\n", (userStateDir() + "/generated/colors.json").c_str());
+        std::fprintf(stderr, "rei-greet --sync: no colours at %s\n", (stateDir() + "/generated/colors.json").c_str());
         return 1;
     }
-    const std::string cfg = readFile(userConfigFile());
+    const std::string cfg = readFile(configPath());
     const auto num = [&cfg](const char* key, const char* dflt) {
         std::string v;
         return jsonValue(cfg, key, v) ? v : std::string(dflt);
@@ -1418,7 +1404,7 @@ int syncLook() {
         std::string v;
         return jsonValue(cfg, key, v) ? v : std::string();
     };
-    std::string wallpaper = greetdata::trim(readFile(userStateDir() + "/wallpaper.txt"));
+    std::string wallpaper = greetdata::trim(readFile(stateDir() + "/wallpaper.txt"));
     std::string wallName;
     if (!wallpaper.empty() && !copyIntoLook(wallpaper, dir, "wallpaper", wallName)) wallName.clear();
     const auto [kbLayout, kbSwitch] = findKbLayout();

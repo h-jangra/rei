@@ -45,7 +45,6 @@ cycle() {  # one pass over everything
   ipc "osd volume"; sleep 0.3; ipc "osd brightness"; sleep 0.3
   ipc "tray open"; sleep 0.4; ipc "tray close"; sleep 0.3
   notify-send -a soak "Soak test" "notification $RANDOM"; sleep 0.6
-  ipc "set materialIcons 1"; sleep 0.5; ipc "set materialIcons 0"; sleep 0.4
   ipc "dock toggle"; sleep 0.8; ipc "dock toggle"; sleep 0.6
   n=$((n+1))
   if [ $((n % 4)) -eq 1 ]; then ipc "settings"; sleep 2.5; ipc "settings"; sleep 1; ipc "tools"; sleep 2.5; ipc "tools"; sleep 1; fi

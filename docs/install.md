@@ -16,15 +16,15 @@ cd rei
 ./install.sh
 ```
 
-It installs the packages, sets up MangoWC with its config and dotfiles, and builds the shell. A config folder you already have is moved to `~/.local/share/rei-installer/backup-<date>/`, never deleted. Details and options: [installer/README.md](../installer/README.md).
+It installs the packages, sets up MangoWC with its config and dotfiles, and builds the shell. Existing files it replaces are kept next to themselves as `.bak-<date>` backups, never deleted. Details and options: [installer/README.md](../installer/README.md).
 
 ## Manual
 
-The shell has to live in **`~/.config/rei`**: the MangoWC files of this repository point there.
+The checkout can live anywhere: the shell's runtime files are copied out of it.
 
 ```bash
-git clone https://github.com/ayanami-rei/rei.git ~/.config/rei
-cd ~/.config/rei
+git clone https://github.com/ayanami-rei/rei.git
+cd rei
 ```
 
 <details>
@@ -41,10 +41,10 @@ sudo pacman -S --needed \
   grim slurp wf-recorder jq \
   libqalculate \
   noto-fonts ttf-jetbrains-mono ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols-mono \
-  ttf-material-symbols-variable-git papirus-icon-theme
+  papirus-icon-theme
 ```
 
-`ttf-material-symbols-variable-git` and `grimblast` are in the AUR. MangoWC (`mangowm`) is in the AUR as well.
+`grimblast` is in the AUR. MangoWC (`mangowm`) is in the AUR as well.
 
 **Void Linux.**
 
@@ -54,12 +54,11 @@ sudo xbps-install -S \
   wayland-devel wayland-protocols wlroots0.19-devel xorg-server-xwayland libxkbcommon-devel \
   cairo-devel pango-devel gdk-pixbuf-devel librsvg-devel libwebp-devel libjxl-devel libheif-devel lcms2-devel \
   pipewire wireplumber playerctl polkit \
-  grim slurp wf-recorder jq \
-  libqalculate libqalculate-devel \
-  noto-fonts-ttf font-material-design-icons-ttf papirus-icon-theme
+  grim slurp jq \
+  noto-fonts-ttf papirus-icon-theme
 ```
 
-On Void, replace the Arch font/icon package names with the Void equivalents you use; the important ones are a Nerd/Material Symbols font and Papirus. MangoWC package name is `mangowc`.
+On Void, replace the Arch font/icon package names with the Void equivalents you use; Papirus is the icon theme. MangoWC package name is `mangowc`.
 
 **For the whole feature set** (each one is optional):
 
@@ -79,17 +78,19 @@ sudo pacman -S --needed \
 <details>
 <summary><b>2. MangoWC config</b></summary>
 
-Add REI's MangoWC config to your Mango config. The simplest way is to source/copy the template from this repo:
+Add REI's MangoWC config to your Mango config. Install the runtime files first, then copy the template (filling in where they landed):
 
 ```bash
+scripts/install-runtime.sh
 mkdir -p ~/.config/mango
-cp ~/.config/rei/installer/templates/mango/config.toml ~/.config/mango/config.toml   # or merge with your config
+sed "s|@RUNTIME@|${XDG_DATA_HOME:-$HOME/.local/share}/rei/runtime|" \
+    installer/templates/mango/config.toml > ~/.config/mango/config.toml   # or merge with your config
 ```
 
 If you keep your own config, make sure it includes the REI binds/rules you need and starts the shell:
 
-```ini
-exec-once = ~/.config/rei/build/rei
+```toml
+exec_once = ["/home/you/.local/share/rei/runtime/scripts/watchdog.sh"]
 ```
 
 The shell reads tags, windows and the keyboard layout with `mmsg`; keybind/rule editing in Settings writes Mango config blocks and reloads with `mmsg dispatch reload_config` after validation (`mango -c <file> -d -p`).
@@ -127,16 +128,16 @@ Rebuild after an update: `ninja -C build`. `build/` is local build output and is
 
 Once MangoWC loads the config that starts REI, the shell starts with the session.
 
-By hand:
+By hand, from the checkout:
 
 ```bash
-~/.config/rei/build/rei
+./build/rei
 ```
 
-To run in the background:
+Or, once installed, in the background:
 
 ```bash
-~/.config/rei/build/rei >/dev/null 2>&1 & disown
+rei run
 ```
 
 Optional services (a notification if an update is available, and the game replay buffer) are user units in [`systemd/user/`](../systemd/user/).

@@ -6,6 +6,7 @@
 #include "tools_tabs.h"
 #include "elastic.h"
 #include "jsonmini.h"
+#include "fileutil.h"
 #include "oled.h"
 #include "phone_share.h"
 #include "units.h"
@@ -81,12 +82,9 @@ struct Rect {
 constexpr int kWinW = 1240, kWinH = 740;
 constexpr double kWinRadius = 36, kPad = 14, kBarH = 76, kSegH = 48, kCloseSize = 44, kShapeSize = 56;
 
-std::string homeDir() { const char* h = std::getenv("HOME"); return h ? h : ""; }
 std::string envDir(const char* var, const std::string& fallback) { const char* x = std::getenv(var); return x && *x ? x : fallback; }
-std::string stateDir() { return envDir("XDG_STATE_HOME", homeDir() + "/.local/state") + "/rei"; }
 std::string configDir() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/rei"; }
 std::string runtimeDir() { return envDir("XDG_RUNTIME_DIR", "/tmp"); }
-// The Files app is the file dialog of the shell (`rei-files --pick`): it sits beside this program, in the build folder or the install prefix.
 std::string filesProgram() {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
@@ -112,31 +110,10 @@ std::string projectDir() {
         for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
         if (access((p + "/assets").c_str(), R_OK) == 0) return p;
     }
-    return homeDir() + "/.config/rei";
+    // Installed files: $XDG_DATA_HOME/rei/runtime (the user's settings stay one level up).
+    return configDir() + "/runtime";
 }
 std::string assetsDir() { return projectDir() + "/assets"; }
-std::string configPath() {
-    const std::string now = configDir() + "/config.json";
-    if (access(now.c_str(), F_OK) == 0) return now;
-    for (const std::string& old : {envDir("XDG_CONFIG_HOME", homeDir() + "/.config") + "/rei-user/config.json", projectDir() + "/config.json"})
-        if (access(old.c_str(), F_OK) == 0) return old;
-    return now;
-}
-
-std::string readFile(const std::string& path) {
-    std::ifstream f(path);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
-time_t mtimeOf(const std::string& path) {
-    struct stat st{};
-    return stat(path.c_str(), &st) == 0 ? st.st_mtime : 0;
-}
-
-bool jsonValue(const std::string& text, const std::string& key, std::string& out) {
-    return jsonmini::field(text, key.c_str(), out);
-}
 
 enum class Cursor { Default, Pointer, Text };
 
@@ -265,7 +242,7 @@ struct App {
 
     std::map<std::string, Color> colors;
     time_t colorsStamp = 0;
-    std::string iconStyle = "line-duotone";
+    std::string iconStyle = "filled-color";
     std::string hiddenToolsTabs;
     tools_tabs::Order toolsTabOrder = tools_tabs::parseOrder("");
     std::vector<std::unique_ptr<ToolPage>> ownedPages;
@@ -353,10 +330,8 @@ void loadConfig() {
     jsonValue(t, "toolsTabOrder", order);
     g.toolsTabOrder = tools_tabs::parseOrder(order);
     std::string style;
-    g.iconStyle = (jsonValue(t, "iconStyle", style) && style == "filled-color") ? "filled-color" : "line-duotone";
+    g.iconStyle = jsonValue(t, "iconStyle", style) && style == "line-duotone" ? "line-duotone" : "filled-color";
     std::string mat;
-    matsym::assetsDir() = assetsDir();
-    matsym::enabled() = jsonValue(t, "materialIcons", mat) && mat == "1";
     loadColors();
 }
 
@@ -418,12 +393,12 @@ double text(cairo_t* cr, const std::string& s, double x, double y, double px, bo
 
 cairo_surface_t* iconMask(const std::string& name, int size, bool bold) {
     static std::map<std::string, cairo_surface_t*> cache;
-    const std::string key = (bold ? "bold!" : g.iconStyle) + "/" + name + "/" + std::to_string(size) + (matsym::enabled() ? "|m" : "");
+    const std::string key = (bold ? "bold!" : g.iconStyle) + "/" + name + "/" + std::to_string(size);
     if (auto it = cache.find(key); it != cache.end()) return it->second;
-    cairo_surface_t* mask = matsym::makeMask(name, bold, size);
-    for (const std::string& st : {g.iconStyle, std::string("line-duotone")}) {
+    cairo_surface_t* mask = nullptr;
+    for (const std::string& st : {g.iconStyle, std::string("filled-color")}) {
         if (mask) break;
-        const std::string path = assetsDir() + "/icons/" + st + "/" + matsym::baseName(name) + ".svg";
+        const std::string path = assetsDir() + "/icons/" + st + "/" + (name == "widget" ? "widget" : name) + ".svg";
         if (access(path.c_str(), R_OK) != 0) continue;
         if (RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr)) {
             mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
@@ -1562,7 +1537,7 @@ int main(int argc, char** argv) {
         const int lock = open((runtimeDir() + (g.solo ? "/rei-tasks.lock" : "/rei-tools.lock")).c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
         if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0) return 0;
     }
-    applyShellFont(fontFamilyFromConfig(configDir() + "/config.json"), fontWeightFromConfig(configDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(configDir() + "/config.json", "fontWeightTitle", 550));
+    applyShellFont(fontFamilyFromConfig(configPath()), fontWeightFromConfig(configPath(), "fontWeightText", 450), fontWeightFromConfig(configPath(), "fontWeightTitle", 550));
     if (!connectWayland()) return 1;
     cairo_surface_t* dummy = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
     cairo_t* dcr = mkcr(dummy);

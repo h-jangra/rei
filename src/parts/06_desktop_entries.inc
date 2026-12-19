@@ -363,7 +363,6 @@ double sideModuleH(const Bar& bar, const std::string& m) {
     }
     if (m == "weather") return app.barWeather.ok ? 54 : 0;
     if (m == "updates") return updatesShown(app) ? 54 : 0;
-    if (m == "aiusage") { const size_t n = aiShown(app).size(); return n ? n * 44 - 4.0 : 0; }
     if (m == "keyboard") return app.kbd.list.empty() ? 0 : 40;
     if (m == "activewindow") return 40;
     if (m == "visualizer") return kVizBars * (kVizDot + kVizGap) + (widgetStyle(app, "visualizer") == "m3" ? 2 * kVizM3Pad : 0);
@@ -466,7 +465,6 @@ std::vector<SideItem> sideLayout(const Bar& bar, std::vector<std::pair<double, d
             else if (m == "updates") v.push_back({HitUpdates, {x, y, 40, 54}});
             else if (m == "keyboard") v.push_back({HitKeyboard, {x, y, 40, 40}});
             else if (m == "activewindow") v.push_back({HitActiveWindow, {x, y, 40, 40}});
-            else if (m == "aiusage") { const auto s = aiShown(app); for (size_t k = 0; k < s.size(); k++) v.push_back({kHitAi + s[k], {x, y + k * 44.0, 40, 40}}); }
             else if (m == "visualizer") v.push_back({kHitViz + (vizSeen++ % 2), {x, y, 40, sideModuleH(bar, m)}});
             else if (isDivider(m)) v.push_back({kHitDiv + std::max(0, dividerIndex(m)), {x, y, 40, sideModuleH(bar, m)}});
             else if (m == "battery") v.push_back({kHitStatus + 3, {x, y, 40, sideBatteryH(app)}});
@@ -1089,83 +1087,6 @@ void popWithShadow(cairo_t* cr, const App& app) {
 
 std::string weatherBarIcon(const App& app) { std::string label, ic; weatherDescribe(app.barWeather.code, app.barWeather.day, label, ic); return ic; }
 std::string weatherBarText(const App& app) { return std::to_string(app.barWeather.temp) + "\xC2\xB0"; }
-const App::BarAi& aiBarUsage(const App& app, int kind) {
-    return kind == 1 && app.cfg.aiCodexWindow == "weekly" ? app.codexWeekly : app.barAi[kind];
-}
-double codexFraction(const Config& cfg, const App::BarAi& usage) {
-    if (!usage.seen) return 0.0;
-    const double used = std::clamp(usage.pct, 0.0, 1.0);
-    return cfg.aiCodexPercent == "available" ? 1.0 - used : used;
-}
-enum class CodexAlert { Normal, HeadsUp, Low, Near, Critical, Exhausted };
-
-CodexAlert codexAlert(const App::BarAi& usage) {
-    if (!usage.seen) return CodexAlert::Normal;
-    // Codex warns at 50%, 75%, 90% and 95% used.
-    if (usage.pct >= 1.0) return CodexAlert::Exhausted;
-    if (usage.pct >= 0.95) return CodexAlert::Critical;
-    if (usage.pct >= 0.90) return CodexAlert::Near;
-    if (usage.pct >= 0.75) return CodexAlert::Low;
-    if (usage.pct >= 0.50) return CodexAlert::HeadsUp;
-    return CodexAlert::Normal;
-}
-
-Color codexAlertColor(CodexAlert alert, bool lightBackground) {
-    unsigned hex = 0;
-    switch (alert) {
-    case CodexAlert::HeadsUp:   hex = lightBackground ? 0x796000 : 0xd6b452; break;
-    case CodexAlert::Low:       hex = lightBackground ? 0x8a5000 : 0xffbb35; break;
-    case CodexAlert::Near:      hex = lightBackground ? 0xa53b00 : 0xff863e; break;
-    case CodexAlert::Critical:  hex = lightBackground ? 0xb51236 : 0xff6275; break;
-    case CodexAlert::Exhausted: hex = lightBackground ? 0x960024 : 0xff385d; break;
-    case CodexAlert::Normal:    break;
-    }
-    return {((hex >> 16) & 255) / 255.0, ((hex >> 8) & 255) / 255.0, (hex & 255) / 255.0};
-}
-
-Color aiAlertInk(const App& app, int kind, Color ink) {
-    if (kind != 1) return ink;
-    const auto alert = codexAlert(aiBarUsage(app, kind));
-    if (alert == CodexAlert::Normal) return ink;
-    // Use the selected style's foreground to account for reversed foregrounds
-    // on styles such as Badge, including their hover state.
-    const bool lightBackground = 0.2126 * ink.r + 0.7152 * ink.g + 0.0722 * ink.b < 0.5;
-    return codexAlertColor(alert, lightBackground);
-}
-
-double aiBarFraction(const App& app, int kind) {
-    const auto& usage = aiBarUsage(app, kind);
-    return kind == 1 ? codexFraction(app.cfg, usage) : std::clamp(usage.pct, 0.0, 1.0);
-}
-std::string aiPercentText(double fraction) {
-    return std::to_string(static_cast<int>(std::lround(fraction * 100))) + "%";
-}
-std::string codexPercentText(const Config& cfg, const App::BarAi& usage) {
-    if (!usage.seen) return "—";
-    const double fraction = codexFraction(cfg, usage);
-    if (cfg.aiCodexPercent == "available" && fraction > 0 && fraction < 0.005) return "<1%";
-    if (cfg.aiCodexPercent != "available" && fraction < 1 && fraction >= 0.995) return ">99%";
-    return aiPercentText(fraction);
-}
-std::string aiBarText(const App& app, int kind) {
-    return kind == 1 ? codexPercentText(app.cfg, aiBarUsage(app, kind)) : aiPercentText(aiBarFraction(app, kind));
-}
-Color aiBarColor(const App& app, int kind) {
-    const auto& a = aiBarUsage(app, kind);
-    if (kind == 0 && a.seen && a.pct >= 0.9) return app.color("error");
-    return app.color((kind == 0 ? a.sessions > 0 : a.seen) ? "on_surface" : "on_surface_variant");
-}
-const char* aiBarIcon(const App& app, int kind) {
-    if (kind == 0) return "claude";
-    const auto alert = codexAlert(aiBarUsage(app, kind));
-    if (alert == CodexAlert::Exhausted) return "error";
-    if (alert >= CodexAlert::Near) return "priority_high";
-    return "openai";
-}
-Color aiM3Color(const App& app, int kind) {
-    const auto& a = aiBarUsage(app, kind);
-    return app.color((kind == 0 ? a.sessions > 0 : a.seen) ? "on_surface_variant" : "outline");
-}
 
 bool framedStyle(const std::string& style) { return m3ButtonLook(style) || style == "pill" || style == "outline" || style == "badge" || style == "tonal" || style == "square"; }
 std::string weatherBarLabel(const App& app) { std::string label, ic; weatherDescribe(app.barWeather.code, app.barWeather.day, label, ic); return label; }
@@ -1303,165 +1224,6 @@ double weatherBarPaint(cairo_t* cr, const App& app, PangoLayout* layout, double 
     return w;
 }
 
-double aiM3Content(cairo_t* cr, const App& app, PangoLayout* layout, double x, double cy, int kind, const Color& ink) {
-    constexpr double ic = 16, gap = 5;
-    PangoFontDescription* f = pango_font_description_from_string("Sans");
-    pango_font_description_set_absolute_size(f, 15 * PANGO_SCALE);
-    pango_layout_set_font_description(layout, f);
-    const std::string text = aiBarText(app, kind);
-    pango_layout_set_text(layout, text.c_str(), -1);
-    int tw = 0, th = 0;
-    pango_layout_get_pixel_size(layout, &tw, &th);
-    if (cr) {
-        drawIcon(cr, aiBarIcon(app, kind), x, cy - ic / 2, 16, ink);
-        setSource(cr, ink);
-        cairo_move_to(cr, x + ic + gap, cy - th / 2.0);
-        pango_cairo_show_layout(cr, layout);
-    }
-    pango_font_description_free(f);
-    return ic + gap + tw;
-}
-double aiPillContent(cairo_t* cr, const App& app, PangoLayout* layout, double x, double cy, int kind, const std::string& style, const Color& ink) {
-    if (style == "m3") return aiM3Content(cr, app, layout, x, cy, kind, ink);
-    constexpr double ic = 16, gap = 4, ringD = 24, capW = 44, capH = 16;
-    const double pct = aiBarFraction(app, kind);
-    const bool codexWarning = kind == 1 && codexAlert(aiBarUsage(app, kind)) != CodexAlert::Normal;
-    const std::string num = aiBarText(app, kind);
-    pango_layout_set_text(layout, num.c_str(), -1);
-    int tw = 0, th = 0;
-    pango_layout_get_pixel_size(layout, &tw, &th);
-    if (style == "bar") {
-        const double bx = x + ic + gap, by = cy - capH / 2.0;
-        if (cr) {
-            drawIcon(cr, aiBarIcon(app, kind), x, cy - ic / 2, 16, ink);
-            roundedRect(cr, bx, by, capW, capH, capH / 2);
-            if (codexWarning) setSource(cr, ink, 0.12);
-            else setSource(cr, app.color("surface_container_highest"));
-            cairo_fill(cr);
-            roundedRect(cr, bx, by, std::max(capH, capW * pct), capH, capH / 2);
-            setSource(cr, ink, 0.35);
-            cairo_fill(cr);
-            setSource(cr, ink);
-            cairo_move_to(cr, bx + (capW - tw) / 2.0, cy - th / 2.0);
-            pango_cairo_show_layout(cr, layout);
-        }
-        return ic + gap + capW;
-    }
-    if (style == "ring") {
-        if (cr) {
-            const double rcx = x + ringD / 2.0, r = ringD / 2.0 - 1.5;
-            cairo_set_line_width(cr, 2.5);
-            cairo_new_sub_path(cr);
-            cairo_arc(cr, rcx, cy, r, 0, 2 * M_PI);
-            if (codexWarning) setSource(cr, ink, 0.25);
-            else setSource(cr, app.color("outline_variant"));
-            cairo_stroke(cr);
-            if (pct > 0) {
-                cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-                cairo_new_sub_path(cr);
-                cairo_arc(cr, rcx, cy, r, -M_PI / 2, -M_PI / 2 + 2 * M_PI * pct);
-                setSource(cr, ink);
-                cairo_stroke(cr);
-                cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
-            }
-            drawIcon(cr, aiBarIcon(app, kind), rcx - 7, cy - 7, 14, ink);
-            setSource(cr, ink);
-            cairo_move_to(cr, x + ringD + gap, cy - th / 2.0);
-            pango_cairo_show_layout(cr, layout);
-        }
-        return ringD + gap + tw;
-    }
-    if (style == "text") {
-        const std::string name = kind == 0 ? "Claude" : "Codex";
-        pango_layout_set_text(layout, name.c_str(), -1);
-        int nw = 0, nh = 0;
-        pango_layout_get_pixel_size(layout, &nw, &nh);
-        if (cr) {
-            setSource(cr, ink, 0.75);
-            cairo_move_to(cr, x, cy - nh / 2.0);
-            pango_cairo_show_layout(cr, layout);
-            pango_layout_set_text(layout, num.c_str(), -1);
-            setSource(cr, ink);
-            cairo_move_to(cr, x + nw + gap, cy - th / 2.0);
-            pango_cairo_show_layout(cr, layout);
-        }
-        return nw + gap + tw;
-    }
-    if (cr) {
-        drawIcon(cr, aiBarIcon(app, kind), x, cy - ic / 2, 16, ink);
-        setSource(cr, ink);
-        cairo_move_to(cr, x + ic + gap, cy - th / 2.0);
-        pango_cairo_show_layout(cr, layout);
-    }
-    return ic + gap + tw;
-}
-std::string codexResetBadgeText(const App& app) {
-    if (app.codexAvailableResets <= 0) return "";
-    return app.codexAvailableResets > 99 ? "99+" : std::to_string(app.codexAvailableResets);
-}
-
-void codexResetBubble(cairo_t* cr, const App& app, PangoLayout* layout, double cx, double cy) {
-    const std::string label = codexResetBadgeText(app);
-    if (label.empty()) return;
-    PangoFontDescription* font = pango_font_description_from_string("Sans Bold");
-    pango_font_description_set_absolute_size(font, 8 * PANGO_SCALE);
-    pango_layout_set_font_description(layout, font);
-    pango_font_description_free(font);
-    pango_layout_set_text(layout, label.c_str(), -1);
-    int tw = 0, th = 0;
-    pango_layout_get_pixel_size(layout, &tw, &th);
-    constexpr double height = 13;
-    const double width = std::max(height, tw + 5.0);
-    roundedRect(cr, cx - width / 2, cy - height / 2, width, height, height / 2);
-    setSource(cr, app.color("error"));
-    cairo_fill(cr);
-    setSource(cr, app.color("on_error"));
-    cairo_move_to(cr, cx - tw / 2.0, cy - th / 2.0);
-    pango_cairo_show_layout(cr, layout);
-}
-
-double aiBarPaint(cairo_t* cr, const App& app, PangoLayout* layout, double x, double cy, int hotKind = -1, double* firstW = nullptr) {
-    const std::string style = widgetStyle(app, "aiusage");
-    const bool framed = framedStyle(style), m3 = style == "m3";
-    const double pad = framed ? kModulePad : 0, sep = framed ? 6 : 10;
-    const double outer = m3 ? kModulePad : 0;
-    if (m3 && cr) {
-        const double total = aiBarPaint(nullptr, app, layout, 0, cy);
-        roundedRect(cr, x, cy - kM3Box / 2, total, kM3Box, kM3Box / 2);
-        setSource(cr, app.color("primary_container"));
-        cairo_fill(cr);
-    }
-    PangoFontDescription* f = pango_font_description_from_string("Sans Bold 10");
-    pango_layout_set_font_description(layout, f);
-    const std::vector<int> shown = aiShown(app);
-    double w = outer;
-    for (size_t i = 0; i < shown.size(); i++) {
-        const int kind = shown[i];
-        if (i > 0) w += sep;
-        const double contentW = aiPillContent(nullptr, app, layout, 0, cy, kind, style, Color{});
-        const bool bubble = kind == 1 && app.codexAvailableResets > 0;
-        const double pillW = contentW + (bubble && style == "text" ? 24 : 0) + 2 * pad;
-        if (cr) {
-            Color ink = m3 ? aiM3Color(app, kind) : aiBarColor(app, kind);
-            if (framed) {
-                ink = styleFrame(cr, app, style, x + w, cy - kQuickBox / 2, pillW, kQuickBox, hotKind == kind);
-                if (kind == 0 && aiBarUsage(app, kind).pct >= 0.9 && aiBarUsage(app, kind).seen && style != "badge" && style != "tonal") ink = app.color("error");
-            }
-            pango_layout_set_font_description(layout, f);
-            aiPillContent(cr, app, layout, x + w + pad, cy, kind, style, aiAlertInk(app, kind, ink));
-            if (bubble) {
-                const double iconRight = style == "ring" ? 21 : 15;
-                const double bx = style == "text" ? contentW + 12 : iconRight;
-                codexResetBubble(cr, app, layout, x + w + pad + bx, cy - (style == "text" ? 0 : 10));
-            }
-        }
-        pango_layout_set_font_description(layout, f);
-        w += pillW;
-        if (i == 0 && firstW) *firstW = w + sep / 2.0;
-    }
-    pango_font_description_free(f);
-    return w + outer;
-}
 void dividerPaint(cairo_t* cr, const App& app, double cx, double cy, bool tall, int n = -1) {
     const std::string style = dividerStyleOf(app.cfg, n);
     if (style == "space") return;  // (an empty gap: nothing to draw)
@@ -1601,7 +1363,7 @@ void updatesTone(const App& app, const char*& role, const char*& on) {
 }
 double updatesBarPaint(cairo_t* cr, const App& app, PangoLayout* layout, double x, double cy, bool hot) {
     constexpr double ic = 16, gap = 4, m3Gap = 5;
-    const double disc = kM3Disc;  // (the plain looks keep the icon and gap of the AI usage widget, which has its paddings right)
+    const double disc = kM3Disc;  // (the plain looks keep the icon and gap of the M3 look, which has its paddings right)
     constexpr int discIconSize = 16;
     const std::string style = widgetStyle(app, "updates");
     const bool m3 = style == "m3", framed = framedStyle(style);
@@ -1729,26 +1491,6 @@ void weatherSidePaint(cairo_t* cr, const App& app, PangoLayout* layout, const Re
     pango_cairo_show_layout(cr, layout);
     pango_font_description_free(f);
 }
-void aiSidePaint(cairo_t* cr, const App& app, PangoLayout* layout, const Rect& r, int kind, bool hot) {
-    const std::string style = widgetStyle(app, "aiusage");
-    Color ink = style == "m3" ? aiM3Color(app, kind) : aiBarColor(app, kind);
-    if (style != "m3") {
-        const Color framed = styleFrame(cr, app, style, r.x, r.y, r.w, r.h, hot, true);
-        if (genericFrame(style)) ink = kind == 0 && aiBarUsage(app, kind).pct >= 0.9 && aiBarUsage(app, kind).seen && style != "badge" && style != "tonal" ? app.color("error") : framed;
-    }
-    ink = aiAlertInk(app, kind, ink);
-    drawIcon(cr, aiBarIcon(app, kind), r.x + (r.w - 18) / 2, r.y + 2, 18, ink);
-    PangoFontDescription* f = pango_font_description_from_string("Sans Bold 8");
-    pango_layout_set_font_description(layout, f);
-    pango_layout_set_text(layout, aiBarText(app, kind).c_str(), -1);
-    int tw = 0, th = 0;
-    pango_layout_get_pixel_size(layout, &tw, &th);
-    setSource(cr, ink);
-    cairo_move_to(cr, r.x + (r.w - tw) / 2.0, r.y + 24);
-    pango_cairo_show_layout(cr, layout);
-    if (kind == 1) codexResetBubble(cr, app, layout, r.x + r.w / 2 + 10, r.y + 6);
-    pango_font_description_free(f);
-}
 void drawSideM3(cairo_t* cr, const App& app, Hit id, const Rect& r) {
     constexpr double kSideBox = 40;
     const bool network = id == HitNetwork;
@@ -1773,7 +1515,6 @@ void measureBarModules(App& app) {
     cairo_t* cr = mkcr(surf);
     PangoLayout* layout = pango_cairo_create_layout(cr);
     app.weatherBarW = static_cast<int>(std::ceil(weatherBarPaint(nullptr, app, layout, 0, 0)));
-    app.aiBarW = static_cast<int>(std::ceil(aiBarPaint(nullptr, app, layout, 0, 0, -1, &app.aiPillSplit)));
     const std::string ns = paintStyle(app, "network");
     const bool m3 = ns == "m3", framed = !m3 && framedStyle(ns);
     const int fontSz = m3 || framed ? 10 : 11, arrowSz = m3 ? 12 : framed ? 10 : 11;  // (the sizes of drawNetSpeed / drawNetSpeedM3)
@@ -1923,13 +1664,6 @@ void drawSide(Bar& bar) {
     const std::vector<SideItem> items = sideItems(bar);
     const bool showPlayerMute = app.cfg.mediaMuteBadge && app.muted && std::none_of(items.begin(), items.end(),
         [](const SideItem& item) { return item.id == HitVolume; });
-    Rect aiBox;
-    int aiFirst = -1;
-    for (const SideItem& s : items)
-        if (s.id >= kHitAi && s.id < kHitAi + 2) {
-            if (aiFirst < 0) { aiFirst = s.id; aiBox = s.r; }
-            else aiBox.h = s.r.y + s.r.h - aiBox.y;
-        }
     const bool overlay = wsSpecialName(bar) != nullptr;
     bool underlay = false;
     auto finishUnderlay = [&] {
@@ -1964,15 +1698,6 @@ void drawSide(Bar& bar) {
             continue;
         }
         if (it.id == HitKeyboard) { kbdPaint(cr, app, layout, r.x, r.y, r.w, r.h, true, hot); continue; }
-        if (it.id >= kHitAi && it.id < kHitAi + 2) {
-            if (it.id == aiFirst && paintStyle(app, "aiusage") == "m3") {
-                roundedRect(cr, aiBox.x, aiBox.y, aiBox.w, aiBox.h, aiBox.w / 2);
-                setSource(cr, app.color("primary_container"));
-                cairo_fill(cr);
-            }
-            aiSidePaint(cr, app, layout, r, it.id - kHitAi, hot);
-            continue;
-        }
         if (it.id >= kHitDiv && it.id < kHitDiv + 32) { dividerPaint(cr, app, r.x + r.w / 2, r.y + r.h / 2, false, it.id - kHitDiv); continue; }
         if (it.id >= kHitViz && it.id < kHitViz + 2) { vizPaint(cr, app, r.x + r.w / 2, r.y + r.h / 2, true, it.id == kHitViz + 1); continue; }
         if (it.id == HitClock && widgetStyle(app, "clock") == "m3") {
@@ -3335,7 +3060,6 @@ void draw(Bar& bar) {
     if (hasSlot(bar, "updates")) { updatesBarPaint(cr, app, layout, slotX(bar, "updates"), bar.height / 2.0, hotNow == HitUpdates); pango_layout_set_font_description(layout, font); }
     if (hasSlot(bar, "activewindow")) { awinPaint(cr, app, layout, slotX(bar, "activewindow"), (bar.height - kQuickBox) / 2.0, awinBarW(app), kQuickBox, false); pango_layout_set_font_description(layout, font); }
     if (hasSlot(bar, "keyboard") && !app.kbd.list.empty()) { kbdPaint(cr, app, layout, slotX(bar, "keyboard"), (bar.height - kQuickBox) / 2.0, kbdBarW(app), kQuickBox, false, app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == HitKeyboard); pango_layout_set_font_description(layout, font); }
-    if (hasSlot(bar, "aiusage")) { aiBarPaint(cr, app, layout, slotX(bar, "aiusage"), bar.height / 2.0, hotNow >= kHitAi && hotNow < kHitAi + 2 ? hotNow - kHitAi : -1); pango_layout_set_font_description(layout, font); }
     for (int k = 0;; k++) {
         const std::string dv = "divider#" + std::to_string(k);
         if (!hasSlot(bar, dv.c_str())) break;

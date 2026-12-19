@@ -144,12 +144,6 @@ std::vector<std::string> numberDividers(const std::vector<std::string>& mods, in
 // How wide a divider is in the bar: a line, a dot, or an empty space.
 int dividerWidth(const std::string& style) { return style == "dot" ? 6 : style == "space" ? 8 : style == "slash" || style == "backslash" ? 10 : 2; }
 bool repeatable(const std::string& m) { return m == "divider" || m == "visualizer"; }
-std::vector<int> aiShown(const App& app) {
-    std::vector<int> v;
-    if (app.cfg.aiClaude && app.barAi[0].seen) v.push_back(0);
-    if (app.cfg.aiCodex && app.barAi[1].seen) v.push_back(1);
-    return v;
-}
 
 bool networkInLayout(const App& app) {
     for (const auto* l : {&app.cfg.layoutLeft, &app.cfg.layoutCenter, &app.cfg.layoutRight, &app.cfg.sideLeft, &app.cfg.sideCenter, &app.cfg.sideRight})
@@ -212,7 +206,7 @@ bool updatesShown(const App& app) { return app.cfg.updatesEnable && (app.cfg.upd
 double launcherWidth(const App& app) { return !sideBar(app) && widgetStyle(app, "launcher") == "m3" ? launcherM3W(app) : roundBtnWide(app, "launcher"); }
 constexpr double kVizM3Pad = 5;
 constexpr double kVizCellPad = 8;  // (air between the bars of a visualizer and the sides of its group cell)
-constexpr double kCellTextInset = 6, kCellTitleInset = 4;  // (the active window title already has 6 px of its own)  // (air between the text of AI usage / resources and the sides of their cell)
+constexpr double kCellTextInset = 6, kCellTitleInset = 4;  // (the active window title already has 6 px of its own)  // (air between the text of resources and the sides of its cell)
 
 constexpr double kIslandItem = kBarAvatar;
 constexpr double kIslandPadIn = (kBarHeight - kIslandItem) / 2.0 - kIslandPad;
@@ -287,7 +281,6 @@ double moduleWidth(const App& app, const Bar& bar, const std::string& m) {
         return n ? n * (one + val) + (n - 1) * 6.0 : 0;
     }
     if (m == "weather") return app.barWeather.ok ? app.weatherBarW : 0;
-    if (m == "aiusage") return app.aiBarW;
     if (m == "updates") return updatesShown(app) ? updatesBarW(app) : 0;
     if (m == "activewindow") return awinBarW(app);
     if (m == "keyboard") return app.kbd.list.empty() ? 0 : kbdBarW(app);
@@ -303,7 +296,7 @@ double cellInsetR(const App& app, const std::string& m) {
     if (!hasGroupCell(app.cfg, m)) return 0;
     if (m == "activewindow") return kCellTitleInset;
     if (m == "media") return !mediaHorizontalCompact(app) && musicProgress(app) ? kCellTextInset : 0;  // (the cover look has its own pad: musicPad)
-    return m == "visualizer" ? kVizCellPad : m == "aiusage" || m == "resources" || m == "weather" || m == "updates" || m == "network" ? kCellTextInset : 0;
+    return m == "visualizer" ? kVizCellPad : m == "resources" || m == "weather" || m == "updates" || m == "network" ? kCellTextInset : 0;
 }
 // (the icon of the network widget already has air on its left)
 double cellInsetL(const App& app, const std::string& m) { return m == "network" ? 0 : cellInsetR(app, m); }
@@ -496,11 +489,6 @@ Hit hitTestRaw(const Bar& bar, double x, double y) {
             rx += one + val + 6;
         }
     }
-    if (hasSlot(bar, "aiusage") && !aiShown(app).empty() && x >= slotX(bar, "aiusage") && x < slotX(bar, "aiusage") + app.aiBarW) {
-        const auto shown = aiShown(app);
-        const int k = shown.size() > 1 && x - slotX(bar, "aiusage") > app.aiPillSplit ? 1 : 0;
-        return kHitAi + shown[k];
-    }
     if (hasSlot(bar, "keyboard") && !app.kbd.list.empty() && x >= slotX(bar, "keyboard") && x < slotX(bar, "keyboard") + kbdBarW(app)) return HitKeyboard;
     if (hasSlot(bar, "weather") && app.barWeather.ok && x >= slotX(bar, "weather") && x < slotX(bar, "weather") + app.weatherBarW) return HitWeather;
     if (hasSlot(bar, "updates") && x >= slotX(bar, "updates") && x < slotX(bar, "updates") + updatesBarW(app)) return HitUpdates;
@@ -663,7 +651,7 @@ void runDetachedInDir(std::vector<const char*> argv, const char* cwd) {
     posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
     const char* dir = (cwd && *cwd) ? cwd : std::getenv("HOME");
     if (dir && *dir)
-        posix_spawn_file_actions_addchdir_np(&actions, dir);  // entry's Path= or the home folder, not the shell's own (~/.config/rei)
+        posix_spawn_file_actions_addchdir_np(&actions, dir);  // entry's Path= or the home folder, not the shell's own runtime folder
     pid_t pid = 0;
     posix_spawnp(&pid, argv[0], &actions, &attr, const_cast<char* const*>(argv.data()), environ);
     posix_spawnattr_destroy(&attr);
@@ -745,7 +733,6 @@ int startMusicWatcher(const std::string& preferred, pid_t* pidOut) {
     return p[0];
 }
 
-std::string homeDir();
 void loadCover(App& app, const std::string& path);
 
 std::string percentDecode(const std::string& in) {

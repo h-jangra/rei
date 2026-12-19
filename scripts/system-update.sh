@@ -4,7 +4,7 @@ set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 
 if command -v xbps-install >/dev/null 2>&1; then
-    sudo xbps-install -Su
+    sudo xbps-install -u
 else
     echo "xbps-install not found (this build targets Void Linux)."
 fi

@@ -1,18 +1,13 @@
 
 
 constexpr double kMediaCardW = 420, kMediaCardH = 140, kMediaRoom = 20;
-constexpr double kMediaLyricsH = 269, kMediaLyricsArea = 150, kMediaEqH = 400;
-constexpr int kMediaSurfW = static_cast<int>(kMediaCardW + 2 * kMediaRoom), kMediaSurfH = static_cast<int>(kMediaEqH + 50 + 2 * kMediaRoom);
+constexpr int kMediaSurfW = static_cast<int>(kMediaCardW + 2 * kMediaRoom), kMediaSurfH = static_cast<int>(kMediaCardH + 50 + 2 * kMediaRoom);
 constexpr double kMediaPad = 13, kMediaArt = 114, kMediaGap = 15, kMediaRadius = 19;
 constexpr double kMediaBtn = 24, kMediaPlay = 44, kMediaRowGap = 5;
 constexpr int kMediaPollMs = 500, kMediaFrameMs = 33;
 
 void closeMediaPanel(App& app);
 void drawMediaPanel(App& app);
-void lyricsSvcGet(std::vector<LyricLine>& lines, std::string& status, uint64_t* version);
-void lyricsSvcRequest(const std::string& title, const std::string& artist, double duration);
-void lyricsSvcEnsure(const std::string& title, const std::string& artist, double duration);
-uint64_t lyricsSvcVersion();
 
 Color mixColor(const Color& a, const Color& b, double p) {
     return {p * a.r + (1 - p) * b.r, p * a.g + (1 - p) * b.g, p * a.b + (1 - p) * b.b};
@@ -396,141 +391,6 @@ void mediaFont(PangoLayout* layout, double px, bool bold = false) {
     pango_font_description_free(fd);
 }
 
-double mediaEaseOutBack(double t) {
-    t = std::clamp(t, 0.0, 1.0);
-    const double c1 = 1.70158, c3 = c1 + 1;
-    return 1 + c3 * std::pow(t - 1, 3) + c1 * std::pow(t - 1, 2);
-}
-
-void mediaStepLyricSpring(MediaPanel& M, std::chrono::steady_clock::time_point now) {
-    const double target = M.lyricsMode || M.eqMode ? 1.0 : 0.0;
-    const double dt = M.lyricLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(now - M.lyricLast).count());
-    M.lyricLast = now;
-    constexpr double kStiffness = 180, kDamping = 12;
-    const int n = std::max(1, static_cast<int>(std::ceil(dt / 0.004)));
-    const double h = dt / n;
-    for (int i = 0; i < n; i++) {
-        M.lyricV += (kStiffness * (target - M.lyricT) - kDamping * M.lyricV) * h;
-        M.lyricT += M.lyricV * h;
-    }
-    M.lyricMoving = std::fabs(target - M.lyricT) > 0.001 || std::fabs(M.lyricV) > 0.01;
-    if (!M.lyricMoving) { M.lyricT = target; M.lyricV = 0; }
-}
-
-void mediaStepEqSpring(MediaPanel& M, std::chrono::steady_clock::time_point now) {
-    const double target = M.eqMode ? 1.0 : 0.0;
-    const double dt = M.eqLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(now - M.eqLast).count());
-    M.eqLast = now;
-    constexpr double kStiffness = 180, kDamping = 12;
-    const int n = std::max(1, static_cast<int>(std::ceil(dt / 0.004)));
-    const double h = dt / n;
-    for (int i = 0; i < n; i++) {
-        M.eqV += (kStiffness * (target - M.eqT) - kDamping * M.eqV) * h;
-        M.eqT += M.eqV * h;
-    }
-    M.eqMoving = std::fabs(target - M.eqT) > 0.001 || std::fabs(M.eqV) > 0.01;
-    if (!M.eqMoving) { M.eqT = target; M.eqV = 0; }
-}
-
-void mediaUpdateLyrics(App& app, std::chrono::steady_clock::time_point now) {
-    MediaPanel& M = app.media;
-    if (!M.lyricsMode && M.lyricT < 0.01) return;
-    if (M.lyricsMode && !app.musicTitle.empty() && !app.musicArtist.empty()) lyricsSvcEnsure(app.musicTitle, app.musicArtist, M.length);
-    if (const uint64_t v = lyricsSvcVersion(); v != M.lyricSeen) {
-        M.lyricSeen = v;
-        lyricsSvcGet(M.lyrics, M.lyricStatus, nullptr);
-        M.lyricActive = -2;
-    }
-    int idx = -1;
-    const double pos = mediaPositionNow(M) + 0.1;
-    for (size_t i = 0; i < M.lyrics.size() && M.lyrics[i].time <= pos; i++) idx = static_cast<int>(i);
-    if (idx != M.lyricActive) { M.lyricActive = idx; M.lyricChange = now; }
-}
-
-void mediaPaintLyrics(cairo_t* cr, PangoLayout* layout, const App& app, MediaPanel& M, const MediaColors& C, double x, double y, double w, double h, double alpha,
-                      std::chrono::steady_clock::time_point now) {
-    cairo_save(cr);
-    cairo_rectangle(cr, x, y, w, h);
-    cairo_clip(cr);
-    const bool ok = M.lyricStatus == "ok" && !M.lyrics.empty();
-    if (!ok) {
-        const double cx = x + w / 2, cy = y + h / 2 - 6;
-        M.rLyricsRetry = {cx - 24, cy - 24, 48, 48};
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, cx, cy, 24, 0, 2 * M_PI);
-        setSource(cr, C.secondaryContainer, alpha);
-        cairo_fill(cr);
-        if (M.lyricStatus == "none") {
-            drawIcon(cr, "music_note", cx - 12, cy - 12, 24, C.onSecondaryContainer, true);
-            mediaFont(layout, 11);
-            pango_layout_set_text(layout, ("No lyrics found"), -1);
-            int tw = 0, th = 0;
-            pango_layout_get_pixel_size(layout, &tw, &th);
-            setSource(cr, C.subtext, alpha);
-            cairo_move_to(cr, cx - tw / 2.0, cy + 32);
-            pango_cairo_show_layout(cr, layout);
-        } else {
-            const double phase = std::chrono::duration<double>(now.time_since_epoch()).count() * 5.0;
-            cairo_set_line_width(cr, 4);
-            cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-            cairo_new_sub_path(cr);
-            cairo_arc(cr, cx, cy, 11, phase, phase + 1.5 * M_PI);
-            setSource(cr, C.primary, alpha);
-            cairo_stroke(cr);
-        }
-        cairo_restore(cr);
-        return;
-    }
-    M.rLyricsRetry = {};
-    struct Slot { int dist; int idx; double hgt; };
-    std::vector<Slot> slots;
-    const int n = static_cast<int>(M.lyrics.size());
-    constexpr double kGap = 6;
-    constexpr double kSize[3] = {16, 14, 12.5};
-    constexpr double kFade[4] = {1.0, 0.6, 0.35, 0.15};
-    pango_layout_set_width(layout, static_cast<int>(w * PANGO_SCALE));
-    pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
-    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
-    auto lineText = [&](const Slot& s) { const std::string& t = M.lyrics[s.idx].text; return t.empty() && s.dist == 0 && M.lyricActive >= 0 ? std::string("♪") : t; };
-    for (int d = -3; d <= 3; d++) {
-        const int i = M.lyricActive + d;
-        if (i < 0 || i >= n) continue;
-        Slot s{std::abs(d), i, 0};
-        mediaFont(layout, kSize[std::min(2, s.dist)], s.dist == 0);
-        pango_layout_set_ellipsize(layout, s.dist == 0 ? PANGO_ELLIPSIZE_NONE : PANGO_ELLIPSIZE_END);
-        pango_layout_set_height(layout, -1);
-        pango_layout_set_text(layout, lineText(s).c_str(), -1);
-        int tw = 0, th = 0;
-        pango_layout_get_pixel_size(layout, &tw, &th);
-        s.hgt = th;
-        slots.push_back(s);
-    }
-    auto total = [&] { double t = 0; for (const Slot& s : slots) t += s.hgt; return slots.empty() ? 0.0 : t + kGap * (slots.size() - 1); };
-    while (slots.size() > 1 && total() > h) {
-        size_t far = 0;
-        for (size_t i = 0; i < slots.size(); i++) if (slots[i].dist >= slots[far].dist) far = i;
-        slots.erase(slots.begin() + far);
-    }
-    const double u = std::chrono::duration<double>(now - M.lyricChange).count() / 0.42;
-    const double slide = 28 * (1 - mediaEaseOutBack(u));
-    double yy = y + (h - total()) / 2 + slide;
-    for (const Slot& s : slots) {
-        mediaFont(layout, kSize[std::min(2, s.dist)], s.dist == 0);
-        pango_layout_set_ellipsize(layout, s.dist == 0 ? PANGO_ELLIPSIZE_NONE : PANGO_ELLIPSIZE_END);
-        pango_layout_set_height(layout, -1);
-        pango_layout_set_text(layout, lineText(s).c_str(), -1);
-        setSource(cr, s.dist == 0 ? C.primary : C.onLayer0, alpha * kFade[std::min(3, s.dist)]);
-        cairo_move_to(cr, x, yy);
-        pango_cairo_show_layout(cr, layout);
-        yy += s.hgt + kGap;
-    }
-    pango_layout_set_width(layout, -1);
-    pango_layout_set_height(layout, -1);
-    pango_layout_set_wrap(layout, PANGO_WRAP_WORD);
-    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
-    cairo_restore(cr);
-}
-
 void mediaApplyInput(App& app, double cardTop) {
     MediaPanel& M = app.media;
     if (!M.open()) return;
@@ -550,110 +410,11 @@ void mediaApplyInput(App& app, double cardTop) {
     M.inputH = h;
 }
 
-int eqMatchPreset(const EqState& E) {
-    for (int i = 0; i < kEqPresetCount; i++) {
-        bool same = true;
-        for (int b = 0; b < kEqBands; b++) same = same && std::fabs(E.gain[b] - kEqPresets[i].gain[b]) < 0.01;
-        if (same) return i;
-    }
-    return -1;
-}
-
-// The EQ page, drawn over the art and the lyrics: a switch, the presets, and a slider for the preamp and for each band.
-void mediaDrawEq(App& app, cairo_t* cr, PangoLayout* layout, const MediaColors& C, double cw, double ch, double a) {
-    MediaPanel& M = app.media;
-    EqState& E = app.eq;
-    eqLoad(E);
-    const double x0 = kMediaPad, w = cw - 2 * kMediaPad, top = kMediaPad, bottom = ch - 100;
-    roundedRect(cr, 6, 6, cw - 12, bottom - 6, kMediaRadius - 4);
-    setSource(cr, C.layer0, 0.985 * a);
-    cairo_fill(cr);
-    auto text = [&](const std::string& s, double px, bool bold, double x, double y, const Color& c, double alpha, double boxW = 0, int align = 0) {
-        mediaFont(layout, px, bold);
-        pango_layout_set_text(layout, s.c_str(), -1);
-        int tw = 0, th = 0;
-        pango_layout_get_pixel_size(layout, &tw, &th);
-        setSource(cr, c, alpha);
-        cairo_move_to(cr, align == 1 ? x + (boxW - tw) / 2 : align == 2 ? x + boxW - tw : x, y - th / 2.0);
-        pango_cairo_show_layout(cr, layout);
-    };
-    text(("Equalizer"), 16, true, x0 + 2, top + 12, C.onLayer0, a);
-    for (Rect& r : M.eqBand) r = {};
-    for (Rect& r : M.eqChip) r = {};
-    M.rEqToggle = {};
-    if (!eqAvailable()) {
-        pango_layout_set_width(layout, static_cast<int>((w - 20) * PANGO_SCALE));
-        pango_layout_set_alignment(layout, PANGO_ALIGN_CENTER);
-        text(("Install EasyEffects to use the equalizer"), 14, false, x0 + 10, (top + bottom) / 2, C.subtext, a);
-        pango_layout_set_width(layout, -1);
-        pango_layout_set_alignment(layout, PANGO_ALIGN_LEFT);
-        return;
-    }
-    const Rect sw{x0 + w - 46, top, 46, 24};
-    M.rEqToggle = sw;
-    roundedRect(cr, sw.x, sw.y, sw.w, sw.h, 12);
-    setSource(cr, E.enabled ? C.primary : C.secondaryContainer, a);
-    cairo_fill(cr);
-    const double kx = E.enabled ? sw.x + sw.w - 12 - 3 : sw.x + 12 + 3;
-    cairo_new_sub_path(cr);
-    cairo_arc(cr, kx, sw.y + sw.h / 2, M.eqHover == 300 ? 8.5 : 7.5, 0, 2 * M_PI);
-    setSource(cr, E.enabled ? C.onPrimary : C.onSecondaryContainer, a);
-    cairo_fill(cr);
-
-    const double gap = 6, chipW = (w - 3 * gap) / 4, chipH = 26, chipTop = top + 34;
-    for (int i = 0; i < kEqPresetCount; i++) {
-        const Rect r{x0 + (i % 4) * (chipW + gap), chipTop + (i / 4) * (chipH + gap), chipW, chipH};
-        M.eqChip[i] = r;
-        const bool on = E.preset == i && E.enabled, hot = M.eqHover == 200 + i;
-        roundedRect(cr, r.x, r.y, r.w, r.h, chipH / 2);
-        setSource(cr, on ? (hot ? C.primaryHover : C.primary) : (hot ? C.secondaryContainerHover : C.secondaryContainer), a);
-        cairo_fill(cr);
-        text((kEqPresets[i].name), 12, true, r.x, r.y + r.h / 2, on ? C.onPrimary : C.onSecondaryContainer, a, r.w, 1);
-    }
-
-    const double sTop = chipTop + 2 * chipH + gap + 18, sBottom = bottom - 22, mid = (sTop + sBottom) / 2, half = (sBottom - sTop) / 2;
-    const double colW = w / (kEqBands + 1);
-    for (int k = 0; k <= kEqBands; k++) {
-        const int id = k == 0 ? kEqBands : k - 1;
-        const double v = id == kEqBands ? E.preamp : E.gain[id], cx = x0 + colW * (k + 0.5);
-        M.eqBand[id] = {cx - colW / 2, sTop - 10, colW, sBottom - sTop + 20};
-        const bool hot = M.eqHover == 100 + id || M.eqDrag == id;
-        const double hy = mid - v / kEqRange * half;
-        roundedRect(cr, cx - 2, sTop, 4, sBottom - sTop, 2);
-        setSource(cr, C.secondaryContainer, a);
-        cairo_fill(cr);
-        setSource(cr, C.onLayer0, 0.3 * a);
-        cairo_rectangle(cr, cx - 7, mid - 0.5, 14, 1);
-        cairo_fill(cr);
-        if (std::fabs(v) > 0.01) {
-            roundedRect(cr, cx - 2, std::min(mid, hy), 4, std::fabs(hy - mid), 2);
-            setSource(cr, C.primary, (E.enabled ? 1.0 : 0.5) * a);
-            cairo_fill(cr);
-        }
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, cx, hy, hot ? 8 : 6.5, 0, 2 * M_PI);
-        setSource(cr, E.enabled ? C.primary : C.subtext, a);
-        cairo_fill(cr);
-        text(id == kEqBands ? ("Pre") : kEqFreqLabel[id], 10, false, cx - colW / 2, sBottom + 14, hot ? C.onLayer0 : C.subtext, a, colW, 1);
-        if (hot) {
-            char buf[16];
-            std::snprintf(buf, sizeof buf, "%+.1f", v);
-            text(buf, 11, true, cx - colW / 2, std::max(sTop - 10.0, hy - 17), C.onLayer0, a, colW, 1);
-        }
-    }
-}
-
 void drawMediaPanel(App& app) {
     MediaPanel& M = app.media;
     if (!M.open() || !M.configured) return;
     if (M.rendering.defer([&app] { drawMediaPanel(app); })) return;
     refreshMediaCoverIfNeeded(app);
-    const auto now = std::chrono::steady_clock::now();
-    mediaStepLyricSpring(M, now);
-    mediaStepEqSpring(M, now);
-    mediaUpdateLyrics(app, now);
-    const double t = std::clamp(M.lyricT, -0.08, 1.35), eqT = std::clamp(M.eqT, -0.08, 1.35), eqA = std::clamp(M.eqT, 0.0, 1.0);
-    const auto lerp = [&](double a, double b) { return a + (b - a) * t; };
     const int W = kMediaSurfW, H = kMediaSurfH;
     hidpi::PopupBuffer frame;
     if (!frame.begin(&M.rendering, true, app.shm, W, H, M.scale.factor(), "rei-media")) return;
@@ -662,7 +423,7 @@ void drawMediaPanel(App& app) {
 
     const bool havePlayer = !app.musicStatus.empty();
     const double cw = kMediaCardW;
-    const double ch = havePlayer ? std::max(110.0, lerp(kMediaCardH, kMediaLyricsH) + eqT * (kMediaEqH - kMediaLyricsH)) : kMediaCardH;
+    const double ch = kMediaCardH;
     M.cardH = ch;
     const double cx = M.cardX;
     const double cy = M.side.length > 0 ? barPopupSideCardY(M.side, ch)
@@ -712,7 +473,7 @@ void drawMediaPanel(App& app) {
         setSource(cr, app.color("on_background"));
         cairo_move_to(cr, (cw - titleW) / 2, titleY);
         pango_cairo_show_layout(cr, layout);
-        M.rPrev = M.rPlay = M.rNext = M.rArt = M.rSlider = M.rPin = M.rLyrics = M.rLyricsRetry = M.rEq = M.rEqToggle = {};
+        M.rPrev = M.rPlay = M.rNext = M.rArt = M.rSlider = M.rPin = {};
     } else {
         const MediaColors& C = M.col;
         roundedRect(cr, 0, 0, cw, ch, kMediaRadius);
@@ -752,7 +513,7 @@ void drawMediaPanel(App& app) {
         endClipGroup(cr, cutCard);
         cairo_restore(cr);
 
-        const double artS = lerp(kMediaArt, 150), artR = lerp(14, 16);
+        const double artS = kMediaArt, artR = 14;
         const double ax = kMediaPad, ay = kMediaPad;
         M.rArt = {ax, ay, artS, artS};
         cairo_save(cr);
@@ -769,7 +530,7 @@ void drawMediaPanel(App& app) {
             cairo_paint(cr);
             cairo_identity_matrix(cr);
         }
-        const bool artHover = (M.hover == 4 || M.drag == 2) && t < 0.5;
+        const bool artHover = M.hover == 4 || M.drag == 2;
         if (artHover) {
             cairo_set_source_rgba(cr, 0, 0, 0, 0.6);
             cairo_paint(cr);
@@ -796,18 +557,8 @@ void drawMediaPanel(App& app) {
             drawIcon(cr, vicon, dcx - 8, dcy - 8, 16, C.onLayer0, true);
         }
 
-        const double lyricAlpha = std::clamp((t - 0.35) / 0.65, 0.0, 1.0) * (1 - eqA);
-        if (lyricAlpha > 0.01) {
-            const double lx = kMediaPad + artS + kMediaGap;
-            mediaPaintLyrics(cr, layout, app, M, C, lx, kMediaPad, cw - lx - kMediaPad, kMediaLyricsArea, lyricAlpha, now);
-        } else {
-            M.rLyricsRetry = {};
-        }
-        if (eqA > 0.01) mediaDrawEq(app, cr, layout, C, cw, ch, eqA);
-        else { M.rEqToggle = {}; for (Rect& r : M.eqBand) r = {}; for (Rect& r : M.eqChip) r = {}; }
-
-        const double rowH = std::max(kMediaBtn, 24.0), rowY = ch - lerp(13, 12) - rowH;
-        const double textX = lerp(kMediaPad + kMediaArt + kMediaGap, kMediaPad), textW = cw - textX - kMediaPad - lerp(0, kMediaPlay + 8);
+        const double rowH = std::max(kMediaBtn, 24.0), rowY = ch - 13 - rowH;
+        const double textX = kMediaPad + kMediaArt + kMediaGap, textW = cw - textX - kMediaPad;
         int tw = 0, th = 0, ah = 0, tmh = 0;
         const std::string title = cleanMusicTitle(app.musicTitle);
         font(17);
@@ -819,8 +570,8 @@ void drawMediaPanel(App& app) {
         font(15);
         pango_layout_set_text(layout, "0:00", -1);
         pango_layout_get_pixel_size(layout, &tw, &tmh);
-        const double titleY = lerp(kMediaPad, ch - 12 - rowH - tmh - 2 - (ah - 2) - th);
-        const double artistY = titleY + th + lerp(2, -2), timeY = rowY - tmh - lerp(5, 0);
+        const double titleY = ch - 12 - rowH - tmh - 2 - (ah - 2) - th;
+        const double artistY = titleY + th + 2, timeY = rowY - tmh - 5;
         pango_layout_set_width(layout, static_cast<int>(std::max(0.0, textW) * PANGO_SCALE));
         pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
         font(17, true);
@@ -852,17 +603,13 @@ void drawMediaPanel(App& app) {
             drawIcon(cr, icon, bx + (kMediaBtn - 20) / 2, by + (kMediaBtn - 20) / 2, 20, on ? C.primary : C.onSecondaryContainer, true);
         };
         const double by = rowY + (rowH - kMediaBtn) / 2;
-        const double lyricsX = cw - kMediaPad - kMediaBtn, pinX = lyricsX - kMediaRowGap - kMediaBtn, nextX = pinX - kMediaRowGap - kMediaBtn, prevX = textX + kMediaBtn + kMediaRowGap;
+        const double pinX = cw - kMediaPad - kMediaBtn, nextX = pinX - kMediaRowGap - kMediaBtn, prevX = textX + kMediaBtn + kMediaRowGap;
         M.rPrev = {prevX, by, kMediaBtn, kMediaBtn};
         M.rNext = {nextX, by, kMediaBtn, kMediaBtn};
         M.rPin = {pinX, by, kMediaBtn, kMediaBtn};
-        M.rLyrics = {lyricsX, by, kMediaBtn, kMediaBtn};
         flatButton(prevX, by, M.hover == 1, false, "skip_previous");
         flatButton(nextX, by, M.hover == 3, false, "skip_next");
         flatButton(pinX, by, M.hover == 6, app.mediaPinned, "push_pin");
-        flatButton(lyricsX, by, M.hover == 7, M.lyricsMode, "boombox/lyrics");
-        M.rEq = {textX, by, kMediaBtn, kMediaBtn};
-        flatButton(textX, by, M.hover == 8, M.eqMode, "tuning-2/tune");
 
         const double sx = prevX + kMediaBtn + kMediaRowGap, sw = std::max(0.0, nextX - kMediaRowGap - sx), sy = rowY, sh = rowH;
         M.rSlider = {sx, sy, sw, sh};
@@ -960,18 +707,6 @@ void onMediaConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial, ui
 void onMediaClosed(void* d, zwlr_layer_surface_v1*) { closeMediaPanel(*static_cast<App*>(d)); }
 const zwlr_layer_surface_v1_listener kMediaListener = {onMediaConfigure, onMediaClosed};
 
-bool mediaLyricsSaved() {
-    std::ifstream f(stateDir() + "/media-lyrics.txt");
-    std::string v;
-    std::getline(f, v);
-    return v == "1";
-}
-void mediaLyricsSave(bool on) {
-    std::error_code ec;
-    std::filesystem::create_directories(stateDir(), ec);
-    std::ofstream(stateDir() + "/media-lyrics.txt") << (on ? "1" : "0") << "\n";
-}
-
 void openMediaPanel(App& app, Bar* bar = nullptr) {
     MediaPanel& M = app.media;
     if (M.open()) return;
@@ -981,8 +716,6 @@ void openMediaPanel(App& app, Bar* bar = nullptr) {
     closeClockPanel(app);
     resetMediaPanel(M);
     popStart(M.anim);
-    M.lyricsMode = mediaLyricsSaved();
-    M.lyricT = M.lyricsMode ? 1.0 : 0.0;
     const auto placement = barPopupAnchor(app, bar, bar ? app.cfg.mediaClickPopupPosition : app.cfg.mediaPopupPosition, mediaWidgetCentre);
     bar = placement.bar;
     const bool vert = sideBar(app), atBottom = app.cfg.barPosition == "bottom";
@@ -1095,61 +828,21 @@ void mediaSeekAt(App& app, double lx, bool final) {
     }
 }
 
-// What of the EQ page is under the pointer: 100 + band (10: the preamp), 200 + preset, 300 the switch; -1 nothing.
-int mediaEqHit(const MediaPanel& M, double lx, double ly) {
-    if (!M.eqMode || M.eqT < 0.6) return -1;
-    if (M.rEqToggle.contains(lx, ly)) return 300;
-    for (int i = 0; i < kEqPresetCount; i++) if (M.eqChip[i].contains(lx, ly)) return 200 + i;
-    for (int i = 0; i <= kEqBands; i++) if (M.eqBand[i].contains(lx, ly)) return 100 + i;
-    return -1;
-}
-
-void mediaEqChanged(App& app, bool final) {
-    MediaPanel& M = app.media;
-    EqState& E = app.eq;
-    E.enabled = true;
-    E.preset = eqMatchPreset(E);
-    const auto now = std::chrono::steady_clock::now();
-    if (final || now - M.eqApplied > std::chrono::milliseconds(150)) {
-        M.eqApplied = now;
-        eqApply(E);
-    }
-    if (final) eqSave(E);
-}
-
-void mediaEqDragTo(App& app, double ly, bool final) {
-    MediaPanel& M = app.media;
-    EqState& E = app.eq;
-    const int id = M.eqDrag;
-    if (id < 0 || id > kEqBands) return;
-    const Rect& r = M.eqBand[id];
-    const double top = r.y + 10, bottom = r.y + r.h - 10, mid = (top + bottom) / 2, half = (bottom - top) / 2;
-    const double v = std::clamp(std::round((mid - ly) / half * kEqRange * 2) / 2, -kEqRange, kEqRange);
-    (id == kEqBands ? E.preamp : E.gain[id]) = v;
-    mediaEqChanged(app, final);
-}
-
 void mediaPanelMotion(App& app) {
     MediaPanel& M = app.media;
     if (popIsOut(M.anim)) return;
     const double lx = app.pointerX - M.originX, ly = app.pointerY - M.originY;
     if (M.drag == 1) { mediaSeekAt(app, lx, false); drawMediaPanel(app); return; }
     if (M.drag == 2) { mediaDialAt(app, lx, ly); drawMediaPanel(app); return; }
-    if (M.eqDrag >= 0) { mediaEqDragTo(app, ly, false); drawMediaPanel(app); return; }
-    const int eqHover = mediaEqHit(M, lx, ly);
     int hover = 0;
     if (M.rPrev.contains(lx, ly)) hover = 1;
     else if (M.rPlay.contains(lx, ly)) hover = 2;
     else if (M.rNext.contains(lx, ly)) hover = 3;
     else if (M.rPin.contains(lx, ly)) hover = 6;
-    else if (M.rLyrics.contains(lx, ly)) hover = 7;
-    else if (M.rEq.contains(lx, ly)) hover = 8;
-    else if (eqHover >= 0) hover = 0;
     else if (M.rArt.contains(lx, ly)) hover = 4;
     else if (M.rSlider.contains(lx, ly)) hover = 5;
-    if (hover == M.hover && eqHover == M.eqHover) return;
+    if (hover == M.hover) return;
     M.hover = hover;
-    M.eqHover = eqHover;
     drawMediaPanel(app);
     updateCursor(app);
 }
@@ -1159,38 +852,9 @@ void mediaPanelClick(App& app) {
     const double lx = app.pointerX - M.originX, ly = app.pointerY - M.originY;
     if (popIsOut(M.anim)) return;
     if (!Rect{0, 0, kMediaCardW, M.cardH}.contains(lx, ly)) { retractMediaPanel(app); return; }
-    if (const int eqHit = mediaEqHit(M, lx, ly); eqHit >= 0) {
-        EqState& E = app.eq;
-        if (eqHit == 300) {
-            E.enabled = !E.enabled;
-            eqSave(E);
-            eqApply(E);
-        } else if (eqHit >= 200) {
-            for (int b = 0; b < kEqBands; b++) E.gain[b] = kEqPresets[eqHit - 200].gain[b];
-            mediaEqChanged(app, true);
-        } else {
-            M.eqDrag = eqHit - 100;
-            mediaEqDragTo(app, ly, false);
-        }
-    } else if (M.rEq.contains(lx, ly)) {
-        M.eqMode = !M.eqMode;
-        M.eqLast = std::chrono::steady_clock::now();
-        M.eqMoving = true;
-        M.eqHover = -1;
-    } else if (M.rPin.contains(lx, ly)) {
+    if (M.rPin.contains(lx, ly)) {
         app.mediaPinned = !app.mediaPinned;
         mediaApplyInput(app, M.originY);
-    } else if (M.rLyrics.contains(lx, ly) && M.eqMode) {
-        M.eqMode = false;
-        M.eqLast = std::chrono::steady_clock::now();
-        M.eqMoving = true;
-    } else if (M.rLyrics.contains(lx, ly)) {
-        M.lyricsMode = !M.lyricsMode;
-        mediaLyricsSave(M.lyricsMode);
-        M.lyricLast = std::chrono::steady_clock::now();
-        M.lyricMoving = true;
-    } else if (M.lyricsMode && M.rLyricsRetry.contains(lx, ly)) {
-        lyricsSvcRequest(app.musicTitle, app.musicArtist, M.length);
     } else if (M.rPrev.contains(lx, ly)) { mediaSend(app, {"previous"}); }
     else if (M.rNext.contains(lx, ly)) { mediaSend(app, {"next"}); }
     else if (M.rPlay.contains(lx, ly)) {
@@ -1206,12 +870,6 @@ void mediaPanelClick(App& app) {
 
 void mediaPanelRelease(App& app) {
     MediaPanel& M = app.media;
-    if (M.eqDrag >= 0) {
-        mediaEqDragTo(app, app.pointerY - M.originY, true);
-        M.eqDrag = -1;
-        drawMediaPanel(app);
-        return;
-    }
     if (M.drag == 1) {
         mediaSeekAt(app, app.pointerX - M.originX, true);
         M.drag = 0;
@@ -1229,15 +887,6 @@ void mediaPanelRelease(App& app) {
 void mediaPanelScroll(App& app, int dir) {
     MediaPanel& M = app.media;
     const double lx = app.pointerX - M.originX, ly = app.pointerY - M.originY;
-    if (const int eqHit = mediaEqHit(M, lx, ly); eqHit >= 100 && eqHit < 200) {
-        EqState& E = app.eq;
-        const int id = eqHit - 100;
-        double& v = id == kEqBands ? E.preamp : E.gain[id];
-        v = std::clamp(v + (dir > 0 ? -1.0 : 1.0), -kEqRange, kEqRange);
-        mediaEqChanged(app, true);
-        drawMediaPanel(app);
-        return;
-    }
     if (!M.rArt.contains(lx, ly)) return;
     M.volume = std::clamp(M.volume + (dir > 0 ? -0.05 : 0.05), 0.0, 1.0);
     char buf[16];
@@ -1291,14 +940,14 @@ void vizFrame(App& app, std::chrono::steady_clock::time_point now) {
 
 bool mediaAnimating(const App& app) {
     const MediaPanel& M = app.media;
-    return M.open() && M.configured && (M.status == "Playing" || M.drag != 0 || M.lyricMoving || M.eqMoving || M.eqDrag >= 0 || (M.lyricsMode && M.lyricStatus != "ok"));
+    return M.open() && M.configured && (M.status == "Playing" || M.drag != 0);
 }
 
 std::chrono::steady_clock::time_point mediaWake(const App& app) {
     const MediaPanel& M = app.media;
     const auto now = std::chrono::steady_clock::now();
     if (!M.configured) return mediaAnimating(app) ? M.nextFrame : M.nextPoll;
-    const bool smooth = M.lyricMoving || M.eqMoving || M.drag != 0;
+    const bool smooth = M.drag != 0;
     auto wake = popupAnimWake(M.rendering, M.anim.phase, M.anim.settleAt, smooth, app, now);
     if (wake != std::chrono::steady_clock::time_point::max()) return std::min(wake, M.nextPoll);
     if (mediaAnimating(app)) {
@@ -1320,7 +969,7 @@ void tickMediaPanel(App& app, std::chrono::steady_clock::time_point now) {
     if (M.anim.phase != kPopGone && M.rendering.waiting()) return;
     bool moving = false;
     if (popTick(M.anim, now, moving)) { closeMediaPanel(app); return; }
-    const bool smooth = moving || M.lyricMoving || M.eqMoving || M.drag != 0;
+    const bool smooth = moving || M.drag != 0;
     if (smooth) {
         drawMediaPanel(app);
         M.nextFrame = now + std::chrono::milliseconds(kMediaFrameMs);

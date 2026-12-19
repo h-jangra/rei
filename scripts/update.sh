@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# rei update: brings the shell (a git checkout of ~/.config/rei) to the latest published version and rebuilds it. Only the shell's own
-# code and assets change (this folder); the user's settings (~/.config/rei-user), the dotfiles and every compositor config are never touched.
+# rei update: brings the shell's git checkout to the latest published version, rebuilds it and
+# refreshes the installed runtime files (~/.local/share/rei/runtime). Only the shell's own
+# code and assets change; the user's settings (~/.local/share/rei), the dotfiles and every
+# compositor config are never touched.
 #
 #   rei update              look for a newer version; show what changed and ask before applying it
 #   rei update --check      only say whether there is one
@@ -9,7 +11,10 @@
 # It follows the `stable` branch of the checkout's own `origin` (`main` when there is no `stable`); REI_BRANCH picks another.
 set -euo pipefail
 
-PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT="${REI_SOURCE:-}"
+[ -n "$PROJECT" ] || [ ! -f "$HERE/../source-dir" ] || PROJECT="$(cat "$HERE/../source-dir")"
+[ -n "$PROJECT" ] || PROJECT="$(cd "$HERE/.." && pwd)"
 BUILD="$PROJECT/build"
 ROLLBACK="$BUILD/.rollback"
 BINS=(rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-disks rei-disks-write rei-videos rei-software)
@@ -34,7 +39,7 @@ restore_bins() { for b in "${BINS[@]}"; do [ -f "$ROLLBACK/$b" ] && install -m75
 restart_hint() { echo "Restart the shell to load it: SUPER + R, or  rei restart"; }
 version() { tr -d '[:space:]' < "$PROJECT/VERSION" 2>/dev/null || git rev-parse --short HEAD; }
 
-[ -d "$PROJECT/.git" ] || die "$PROJECT is not a git checkout: install with  git clone <repository> ~/.config/rei  and run installer/install.sh"
+[ -d "$PROJECT/.git" ] || die "$PROJECT is not a git checkout: install with  git clone <repository> <folder>  and run install.sh"
 command -v git >/dev/null || die "git is needed"
 command -v ninja >/dev/null || die "ninja is needed (the installer sets it up)"
 
@@ -44,6 +49,7 @@ if [ "$BACK" = 1 ]; then
     git reset --hard "$(cat "$ROLLBACK/commit")" >/dev/null
     restore_bins
     (meson install -C "$BUILD" ${DESTDIR:+--destdir "$DESTDIR"} || sudo meson install -C "$BUILD" ${DESTDIR:+--destdir "$DESTDIR"}) || true
+    "$PROJECT/scripts/install-runtime.sh" "$PROJECT" || true
     say "went back to $(version)"
     restart_hint
     exit 0
@@ -122,6 +128,7 @@ if ! (meson install -C "$BUILD" ${DESTDIR:+--destdir "$DESTDIR"} || sudo meson i
     exit 1
 fi
 say "${G}updated to $(version)${N}"
+"$PROJECT/scripts/install-runtime.sh" "$PROJECT" || die "the runtime files could not be refreshed"
 # The programs of the shell that were built (the installer asks which ones you want: meson option `apps`): their entries in the application menu
 # (the shell also does this by itself at its next start)
 "$PROJECT/scripts/install-desktop-entries.sh" >/dev/null 2>&1 || true

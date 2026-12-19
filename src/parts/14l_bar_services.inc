@@ -1,71 +1,3 @@
-
-ServiceWake& g_aiWake = *new ServiceWake;
-std::mutex g_aiMx;
-std::string g_aiJson;
-int g_codexRefreshResult = 0;  // guarded by g_aiMx
-std::atomic<bool> g_aiWanted{false}, g_aiStarted{false}, g_aiRefresh{false}, g_aiResetsWanted{false}, g_codexRefreshRequested{false};
-std::string g_aiScript;
-
-
-std::string aiRun(bool readResets, bool refreshCodex) {
-    std::string out;
-    std::string quoted;
-    for (const char c : g_aiScript) quoted += c == '\'' ? "'\\''" : std::string(1, c);
-    FILE* p = popen(("python3 '" + quoted + "'" + (readResets ? " --reset-credits" : "") + (refreshCodex ? " --refresh-codex" : "") + " 2>/dev/null").c_str(), "r");
-    if (!p) return out;
-    char buf[1024];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, p)) > 0) out.append(buf, n);
-    pclose(p);
-    return out;
-}
-
-void aiLoop() {
-    using Clock = std::chrono::steady_clock;
-    auto nextResetRead = Clock::time_point{};
-    auto nextRead = Clock::time_point{};
-    for (;;) {
-        const auto seen = g_aiWake.snapshot();
-        const bool refresh = g_aiRefresh.exchange(false);
-        const bool refreshCodex = g_codexRefreshRequested.exchange(false);
-        if (refreshCodex || (g_aiWanted.load() && (refresh || Clock::now() >= nextRead))) {
-            const bool wantResets = g_aiResetsWanted.load();
-            const auto now = Clock::now();
-            if (!wantResets) nextResetRead = {};
-            const bool readResets = wantResets && (refreshCodex || now >= nextResetRead);
-            if (readResets) nextResetRead = now + std::chrono::minutes(5);
-            const std::string out = aiRun(readResets, refreshCodex);
-            nextRead = Clock::now() + std::chrono::minutes(1);
-            if (!out.empty() || refreshCodex) {
-                {
-                    std::lock_guard<std::mutex> lk(g_aiMx);
-                    if (!out.empty()) g_aiJson = out;
-                    if (refreshCodex) {
-                        std::string live;
-                        g_codexRefreshResult = wsScalar(wsObject(out, "codex"), "live", live) && live == "true" ? 1 : -1;
-                    }
-                }
-                if (g_weatherWrite >= 0) { const char b = 'a'; (void)!write(g_weatherWrite, &b, 1); }
-            }
-        }
-        g_aiWake.wait(seen, g_aiWanted.load() ? nextRead : Clock::time_point::max());
-    }
-}
-
-void aiSvcWant(const App& app, bool want) {
-    const bool wantResets = want && app.cfg.aiCodex && app.cfg.aiCodexResets;
-    const bool changed = g_aiResetsWanted.exchange(wantResets) != wantResets;
-    const bool visibilityChanged = g_aiWanted.exchange(want) != want;
-    if (changed || visibilityChanged) {
-        g_aiRefresh = true;
-        g_aiWake.signal();
-    }
-    if (want && !g_aiStarted.exchange(true)) {
-        g_aiScript = assetsDir() + "/../scripts/ai-usage.py";
-        std::thread(aiLoop).detach();
-    }
-}
-
 bool barModulesRead(App& app) {
     bool changed = false;
     WeatherData w;
@@ -75,62 +7,6 @@ bool barModulesRead(App& app) {
     if (ok) bw = {true, static_cast<int>(std::lround(w.temp)), w.code, w.day};
     if (bw.ok != app.barWeather.ok || bw.temp != app.barWeather.temp || bw.code != app.barWeather.code || bw.day != app.barWeather.day) { app.barWeather = bw; changed = true; }
 
-    std::string j;
-    {
-        std::lock_guard<std::mutex> lk(g_aiMx);
-        j = g_aiJson;
-        if (g_codexRefreshResult) {
-            app.codexRefresh = g_codexRefreshResult > 0 ? App::CodexRefresh::Idle : App::CodexRefresh::Failed;
-            g_codexRefreshResult = 0;
-            changed = true;
-        }
-    }
-    auto num = [](const std::string& t, const char* key) { std::string s; return wsScalar(t, key, s) ? std::atof(s.c_str()) : 0.0; };
-    auto avail = [](const std::string& t) { std::string s; return wsScalar(t, "available", s) && s == "true"; };
-    const std::string c = wsObject(j, "claude"), x = wsObject(j, "codex");
-    App::BarAi ai[2];
-    ai[0] = {avail(c), avail(c) ? num(c, "tokens") / (std::max(1, app.cfg.aiTokenLimit) * 1000.0) : 0.0, static_cast<int>(num(c, "sessions")), static_cast<long long>(num(c, "resetsAt"))};
-    ai[1] = {avail(x), avail(x) ? num(x, "percentage") : 0.0, 0, static_cast<long long>(num(x, "resetsAt"))};
-    std::string weeklyAvailable;
-    const App::BarAi weekly = {
-        wsScalar(x, "weeklyAvailable", weeklyAvailable) && weeklyAvailable == "true",
-        num(x, "weeklyPercentage"), 0, static_cast<long long>(num(x, "weeklyResetsAt"))
-    };
-    auto updateAi = [&](App::BarAi& current, const App::BarAi& next, bool codex) {
-        if (next.seen != current.seen || std::abs(next.pct - current.pct) > 0.0005 || next.sessions != current.sessions ||
-            (codex && (next.resetsAt != current.resetsAt || codexAlert(next) != codexAlert(current)))) {
-            current = next;
-            changed = true;
-        } else current.resetsAt = next.resetsAt;
-    };
-    updateAi(app.barAi[0], ai[0], false);
-    std::string live;
-    const double observed = num(x, "observedAt");
-    if (wsScalar(x, "live", live) && live == "true") app.codexLiveAt = observed;
-    if (app.codexLiveAt == 0 || observed >= app.codexLiveAt) {
-        updateAi(app.barAi[1], ai[1], true);
-        updateAi(app.codexWeekly, weekly, true);
-    } else {
-        const auto now = std::time(nullptr);
-        for (App::BarAi* usage : {&app.barAi[1], &app.codexWeekly}) {
-            if (usage->seen && usage->resetsAt > 0 && usage->resetsAt <= now)
-                updateAi(*usage, {true, 0, 0, usage->resetsAt}, true);
-        }
-    }
-    std::string resets;
-    if (!app.cfg.aiCodexResets) {  // switched off: what was known is forgotten
-        if (app.codexAvailableResets != -1 || !app.codexResetExpiries.empty()) { app.codexAvailableResets = -1; app.codexResetExpiries.clear(); changed = true; }
-    } else if (wsScalar(x, "availableResets", resets)) {
-        const int count = !resets.empty() && resets.find_first_not_of("0123456789") == std::string::npos ? std::atoi(resets.c_str()) : -1;
-        std::vector<long long> expiries;
-        for (const std::string& value : wsArray(x, "resetExpiries"))
-            expiries.push_back(std::strtoll(value.c_str(), nullptr, 10));
-        if (app.codexAvailableResets != count || app.codexResetExpiries != expiries) {
-            app.codexAvailableResets = count;
-            app.codexResetExpiries = std::move(expiries);
-            changed = true;
-        }
-    }
     if (changed) measureBarModules(app);
     return changed;
 }
@@ -141,15 +17,13 @@ void drawClockPanel(App& app);
 
 void barModulesApply(App& app) {
     if (!barModulesRead(app)) return;
-    if (inBarLayout(app, "weather") || inBarLayout(app, "aiusage")) drawAll(app);
-    if (app.clockP.open() && app.clockP.kind == 2) drawClockPanel(app);
+    if (inBarLayout(app, "weather")) drawAll(app);
 }
 
 void barModulesSync(App& app) {
     const bool daily = app.deskClock.open() && app.cfg.clockStyle == "daily";
     weatherSvcWant(app, inBarLayout(app, "weather") || app.weather.open() || daily);
     weatherSvcConfigure(app);
-    aiSvcWant(app, inBarLayout(app, "aiusage"));
     if (inBarLayout(app, "activewindow")) awinRead(app);
     barModulesRead(app);
     syncCava(app);

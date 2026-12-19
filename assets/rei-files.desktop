@@ -3,7 +3,7 @@ Type=Application
 Name=Files
 GenericName=File Manager
 Comment=A light file manager with one-click conversions and archives
-# @DIR@ is the folder of the shell (~/.config/rei); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
+# @DIR@ is the installed runtime folder (~/.local/share/rei/runtime); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
 Exec=rei-files %F
 Icon=@DIR@/assets/files.svg
 Terminal=false

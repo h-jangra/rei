@@ -585,27 +585,25 @@ bool selectorKey(App& app, uint32_t key) {
         drawSelector(app);
         return true;
     }
-    if (key == 111 && sel.onlineProvider.empty() && !sel.keyPanel) {
+    if (key == 111 && sel.onlineProvider.empty()) {
         const int idx = sel.kbFocus ? sel.focusIdx : sel.hoverTile;
         if (idx >= 0 && idx < static_cast<int>(sel.files.size()) && !isFolderTile(sel.files[idx])) { askTrash(app, sel.files[idx]); drawSelector(app); }
         return true;
     }
-    if (key == kKeyBackspace && sel.query.empty() && !sel.browse.empty() && sel.onlineProvider.empty() && !sel.keyPanel) {
+    if (key == kKeyBackspace && sel.query.empty() && !sel.browse.empty() && sel.onlineProvider.empty()) {
         openFolderTile(app, "up:" + dirName(sel.browse));
         return true;
     }
     if (app.xkbState) {
         const xkb_keycode_t code = key + 8;  // evdev -> xkb
         const bool ctrl = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
-        std::string& target = sel.keyPanel ? sel.keyInput : sel.query;
         const bool online = !sel.onlineProvider.empty();
         auto changed = [&] {
-            sel.keyMsg.clear();
-            if (!sel.keyPanel && !online) rebuildSelectorList(app);
+            if (!online) rebuildSelectorList(app);
             drawSelector(app);
         };
         const xkb_keysym_t sym = xkb_state_key_get_one_sym(app.xkbState, code);
-        if (!sel.keyPanel) {
+        {
             const bool shift = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
             const xkb_keysym_t low = xkb_keysym_to_lower(sym);
             textsel::Key k = textsel::Key::None;
@@ -631,34 +629,18 @@ bool selectorKey(App& app, uint32_t key) {
                 else drawSelector(app);
                 return true;
             }
-        } else if (key == kKeyBackspace && !target.empty()) {
-            size_t n = target.size() - 1;
-            while (n > 0 && (static_cast<unsigned char>(target[n]) & 0xC0) == 0x80) n--;  // a whole UTF-8 letter
-            target.resize(n);
-            changed();
-            return true;
-        }
-        if (sel.keyPanel && ctrl && (sym == XKB_KEY_v || sym == XKB_KEY_V)) {
-            std::string clip = captureArgv({"wl-paste", "-n"});
-            std::string clean;
-            for (char c : clip) if (static_cast<unsigned char>(c) >= 0x20 && c != 0x7f && !(sel.keyPanel && c == ' ')) clean += c;
-            if (target.size() + clean.size() <= 300) target += clean;
-            std::fill(clip.begin(), clip.end(), '\0');
-            changed();
-            return true;
         }
         char buf[16];
         const int n = ctrl ? 0 : xkb_state_key_get_utf8(app.xkbState, code, buf, sizeof buf);
         if (n > 0 && static_cast<unsigned char>(buf[0]) >= 0x20 && buf[0] != 0x7f && key != kKeyEnter && key != kKeyKpEnter) {
-            if (!(sel.keyPanel && buf[0] == ' ') && target.size() < 300) {
-                if (sel.keyPanel) target.append(buf, n);
-                else { textsel::Field f(sel.query, sel.qCur, sel.qAnc); f.insert(std::string(buf, static_cast<size_t>(n))); }
+            if (sel.query.size() < 300) {
+                textsel::Field f(sel.query, sel.qCur, sel.qAnc);
+                f.insert(std::string(buf, static_cast<size_t>(n)));
             }
             changed();
             return true;
         }
         if (key == kKeyEnter || key == kKeyKpEnter) {
-            if (sel.keyPanel) { onlineSaveKey(app); drawSelector(app); return true; }
             if (online && sel.query != sel.onlineQuery) { onlineSearch(app); drawSelector(app); return true; }
         }
     }

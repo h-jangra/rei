@@ -1,8 +1,5 @@
-// The queue, the lyrics and the settings of Player. Included once by player.cpp, inside its anonymous namespace (after draw.h).
+// The queue and the settings of Player. Included once by player.cpp, inside its anonymous namespace (after draw.h).
 #pragma once
-
-struct LyricWord { double from = 0, to = 0; int bytes = 0; };  // a word (or syllable) of a line: when it starts and ends, and how many bytes of the text it is
-struct LyricLine { double time = 0; std::string text; std::vector<LyricWord> words; };
 
 struct Track {
     std::string path;
@@ -33,100 +30,12 @@ std::vector<Track> collectTracks(const std::vector<std::string>& inputs) {
     return out;
 }
 
-// ---- the lyrics: the same script and the same cache as the lyrics of the bar's player card ----------------------------------------------
-struct Lyrics {
-    std::mutex mutex;
-    std::vector<LyricLine> lines;
-    std::string status = "idle";  // idle, loading, ok, none
-    std::atomic<uint64_t> version{0}, serial{0};
-} g_lyrics;
-
-std::string lyricsCachePath(const std::string& title, const std::string& artist) {
-    char key[32];
-    std::snprintf(key, sizeof key, "%016zx", std::hash<std::string>{}(std::string("words1\n") + artist + "\n" + title));
-    return cacheDir() + "/lyrics/" + key + ".txt";
-}
-std::string shellQuote(const std::string& s) {
-    std::string o = "'";
-    for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; }
-    return o + "'";
-}
-bool parseLyrics(const std::string& text, std::vector<LyricLine>& out) {
-    std::stringstream ss(text);
-    std::string line;
-    bool ok = false;
-    while (std::getline(ss, line)) {
-        if (!line.empty() && line[0] == '#') { ok = line == "#ok"; continue; }
-        const size_t tab = line.find('\t');
-        if (tab == std::string::npos) continue;
-        LyricLine l;
-        l.time = std::atof(line.substr(0, tab).c_str());
-        const size_t tab2 = line.find('\t', tab + 1);
-        l.text = line.substr(tab + 1, tab2 == std::string::npos ? std::string::npos : tab2 - tab - 1);
-        if (tab2 != std::string::npos) {  // the third column: "start_ms:end_ms:bytes" for each word
-            std::stringstream ws(line.substr(tab2 + 1));
-            size_t sum = 0;
-            for (std::string piece; std::getline(ws, piece, ',');) {
-                int a = 0, b = 0, n = 0;
-                if (std::sscanf(piece.c_str(), "%d:%d:%d", &a, &b, &n) != 3 || n <= 0) { l.words.clear(); break; }
-                l.words.push_back({a / 1000.0, b / 1000.0, n});
-                sum += static_cast<size_t>(n);
-            }
-            if (sum != l.text.size()) l.words.clear();  // it does not fit the text: the line is filled evenly instead
-        }
-        out.push_back(std::move(l));
-    }
-    return ok && !out.empty();
-}
-// Asks for the lyrics of a track in the background; the window sees the answer through g_lyrics.version.
-void requestLyrics(const std::string& title, const std::string& artist, double duration, bool fetch = true) {
-    const uint64_t mine = ++g_lyrics.serial;
-    {
-        std::lock_guard<std::mutex> lock(g_lyrics.mutex);
-        g_lyrics.lines.clear();
-        g_lyrics.status = title.empty() || artist.empty() ? "none" : "loading";
-    }
-    g_lyrics.version++;
-    if (title.empty() || artist.empty()) return;
-    if (!fetch) { g_lyrics.status = "idle"; return; }  // nobody looks at the lyrics: nothing is asked for, nothing runs
-    std::thread([=] {
-        std::vector<LyricLine> lines;
-        const std::string cache = lyricsCachePath(title, artist);
-        std::string raw = readFile(cache);
-        bool ok = !raw.empty() && parseLyrics(raw, lines);
-        if (!ok) {
-            lines.clear();
-            raw.clear();
-            const std::string cmd = "timeout 30 python3 -I " + shellQuote(projectDir() + "/scripts/lyrics.py") + " " + shellQuote(title) + " " + shellQuote(artist) + " " +
-                                    std::to_string(static_cast<int>(duration)) + " auto words 2>/dev/null";
-            if (FILE* f = popen(cmd.c_str(), "r")) {
-                char buf[4096];
-                size_t n;
-                while ((n = fread(buf, 1, sizeof buf, f)) > 0) raw.append(buf, n);
-                pclose(f);
-            }
-            ok = parseLyrics(raw, lines);
-            if (ok) {
-                std::error_code ec;
-                std::filesystem::create_directories(cacheDir() + "/lyrics", ec);
-                std::ofstream(cache) << raw;
-            }
-        }
-        if (mine != g_lyrics.serial.load()) return;  // another track was chosen meanwhile
-        std::lock_guard<std::mutex> lock(g_lyrics.mutex);
-        g_lyrics.lines = std::move(lines);
-        g_lyrics.status = ok ? "ok" : "none";
-        g_lyrics.version++;
-    }).detach();
-}
-
 // ---- the settings that are kept between runs ---------------------------------------------------------------------------------------------
 struct Saved {
     float volume = 0.8f;
     bool shuffle = false;
     int repeat = 0;  // 0 off, 1 all, 2 one
     int current = -1;  // the row that was loaded when it was closed
-    int lyricStyle = 0;  // the look of the lyrics (LyricStyle)
     std::string coverShape = "Cookie12Sided";  // the shape of the cover
     std::string downloadDir;  // where the Downloader tab saves (empty: ~/Music)
     int downloadFormat = 0, downloadQuality = 1;  // MP3, and 192 kbps
@@ -147,15 +56,13 @@ Saved loadSaved() {
         else if (k == "downloaddir") s.downloadDir = v;
         else if (k == "downloadformat") s.downloadFormat = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "downloadquality") s.downloadQuality = std::clamp(std::atoi(v.c_str()), 0, 2);
-        else if (k == "lyricstyle") s.lyricStyle = std::clamp(std::atoi(v.c_str()), 0, 6);
-        else if (k == "lyrics") { const int n = std::atoi(v.c_str()); s.lyricStyle = n == 5 ? 0 : n > 5 ? n - 1 : std::clamp(n, 0, 4); }  // (the Gradient style, number 5, was removed: the next ones moved down)
     }
     return s;
 }
 void saveSaved(const Saved& s) {
     std::error_code ec;
     std::filesystem::create_directories(dataDir(), ec);
-    std::ofstream(savedPath()) << "volume=" << s.volume << "\nshuffle=" << (s.shuffle ? 1 : 0) << "\nrepeat=" << s.repeat << "\ncurrent=" << s.current << "\nlyricstyle=" << s.lyricStyle << "\ncover=" << s.coverShape << "\ndownloaddir=" << s.downloadDir << "\ndownloadformat=" << s.downloadFormat << "\ndownloadquality=" << s.downloadQuality << "\n";
+    std::ofstream(savedPath()) << "volume=" << s.volume << "\nshuffle=" << (s.shuffle ? 1 : 0) << "\nrepeat=" << s.repeat << "\ncurrent=" << s.current << "\ncover=" << s.coverShape << "\ndownloaddir=" << s.downloadDir << "\ndownloadformat=" << s.downloadFormat << "\ndownloadquality=" << s.downloadQuality << "\n";
 }
 
 // A file the picture of a track is in (for MPRIS, which wants an address): the embedded picture is saved in the cache, or the folder's own

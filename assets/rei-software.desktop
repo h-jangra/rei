@@ -3,7 +3,7 @@ Type=Application
 Name=Software
 GenericName=Software Store
 Comment=Find, install and update apps and packages: Flatpak, pacman and the AUR
-# @DIR@ is the folder of the shell (~/.config/rei); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
+# @DIR@ is the installed runtime folder (~/.local/share/rei/runtime); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
 Exec=rei-software
 Icon=@DIR@/assets/software.svg
 Terminal=false

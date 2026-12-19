@@ -110,11 +110,11 @@ struct MdBar {
                 cairo_fill(cr);
             }
             const Color ink = active ? g.color("on_primary") : fg;
-            if (t.act == MdAct::Quote && !matsym::enabled()) {
+            if (t.act == MdAct::Quote) {
                 double tw = 0, th = 0;
                 measure("\xE2\x80\x9C", 30, true, 0, tw, th);
                 text(cr, "\xE2\x80\x9C", r.x + (r.w - tw) / 2, r.y + (r.h - th) / 2 + 6, 30, true, ink);
-            } else if ((t.act == MdAct::Bullet || t.act == MdAct::Numbered) && !matsym::enabled()) {
+            } else if (t.act == MdAct::Bullet || t.act == MdAct::Numbered) {
                 listGlyph(cr, r.x + r.w / 2, r.y + r.h / 2, t.act == MdAct::Numbered, ink);
             } else {
                 icon(cr, t.icon, r.x + (r.w - 20) / 2, r.y + (r.h - 20) / 2, 20, ink, active);

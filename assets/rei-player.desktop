@@ -2,12 +2,12 @@
 Type=Application
 Name=Player
 GenericName=Music Player
-Comment=A light music player with synced lyrics
-# @DIR@ is the folder of the shell (~/.config/rei); scripts/install-player.sh writes the real file to ~/.local/share/applications
+Comment=A light music player
+# @DIR@ is the installed runtime folder (~/.local/share/rei/runtime); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
 Exec=rei-player %F
 Icon=@DIR@/assets/player.svg
 Terminal=false
 Categories=AudioVideo;Audio;Player;Music;
 MimeType=audio/mpeg;audio/flac;audio/ogg;audio/x-wav;audio/mp4;audio/opus;audio/x-vorbis+ogg;audio/aac;
 StartupWMClass=rei-player
-Keywords=music;player;lyrics;audio;mp3;flac;
+Keywords=music;player;audio;mp3;flac;

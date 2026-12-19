@@ -1176,10 +1176,8 @@ int run() {
     std::signal(SIGCHLD, SIG_DFL);  // started by the shell it inherits SIGCHLD ignored, which breaks waitpid here and in the package managers (their scripts)
     const std::string cfg = readFile(configPath());
     std::string mat, style, scale;
-    matsym::assetsDir() = assetsDir();
-    matsym::enabled() = jsonValue(cfg, "materialIcons", mat) && mat == "1";
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
-    if (jsonValue(cfg, "iconStyle", style)) g_iconStyle = (style == "filled-color" || style == "bold") ? "filled-color" : "line-duotone";
+    if (jsonValue(cfg, "iconStyle", style)) g_iconStyle = style == "line-duotone" ? "line-duotone" : "filled-color";
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();
     loadSettings();

@@ -12,7 +12,7 @@ ConfirmGeom confirmGeom(int bodyLines) {
     return g;
 }
 
-std::vector<std::string> cacheDirsToClear() { return {"thumbs", "online-thumbs", "preset-thumbs", "lyrics", "clip", "tools", "art"}; }
+std::vector<std::string> cacheDirsToClear() { return {"thumbs", "online-thumbs", "preset-thumbs", "clip", "tools", "art"}; }
 std::vector<std::string> cacheFilesToClear() { return {"capture-copy.png", "weather.json"}; }
 
 uintmax_t cacheClearableBytes() {
@@ -67,7 +67,7 @@ int confirmBodyLines(const std::string& body) {
 }
 
 std::string confirmBody(const ConfirmState& S) {
-    return std::string(("Thumbnails, lyrics, clipboard images and other temporary files will be deleted. The shell rebuilds them when needed.")) + "\n" + std::string(("It will free")) + " " + confirmSizeText(S.bytes) + ".";
+    return std::string(("Thumbnails, clipboard images and other temporary files will be deleted. The shell rebuilds them when needed.")) + "\n" + std::string(("It will free")) + " " + confirmSizeText(S.bytes) + ".";
 }
 
 void confirmBufferRelease(void*, wl_buffer* b) { wl_buffer_destroy(b); }

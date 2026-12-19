@@ -20,6 +20,7 @@ KIND is one of: browser mail files video music image pdf text terminal
 import glob
 import os
 import re
+import shutil
 import subprocess
 import sys
 
@@ -189,7 +190,7 @@ def files_sync():
 CHOOSER_NAME = "rei"
 CHOOSER_KEY = "org.freedesktop.impl.portal.FileChooser"
 CHOOSER_DESKTOP = "rei-files.desktop"
-CHOOSER_BIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build", "rei-portal-filechooser")
+CHOOSER_BIN = shutil.which("rei-portal-filechooser") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "build", "rei-portal-filechooser")
 CONFIG = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config"))
 
 
@@ -320,7 +321,7 @@ def chooser_command(action):
         print("on" if installed else "off")
     elif action in ("on", "off"):
         if action == "on" and not os.access(CHOOSER_BIN, os.X_OK):
-            sys.exit("build/rei-portal-filechooser is missing: build the shell first (ninja -C build)")
+            sys.exit("rei-portal-filechooser is missing: install (or build) the shell first")
         chooser_sync(action == "on")
 
 
@@ -467,9 +468,19 @@ def time_ntp(on):
 
 # ---- the login screen (installer/greetd/install-system.sh does the root part; polkit asks for the password)
 GREETD_CONF = "/etc/greetd/config.toml"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def _source_root():
+    """The checkout: next to the runtime files (installed) or the folder this script lives in (a build tree)."""
+    if os.path.isdir(os.path.join(HERE, "installer")):
+        return HERE
+    try:
+        with open(os.path.join(HERE, "source-dir"), encoding="utf-8") as f:
+            return f.read().strip() or HERE
+    except OSError:
+        return HERE
+ROOT = _source_root()
 GREET_INSTALLER = os.path.join(ROOT, "installer/greetd/install-system.sh")
-GREET_BIN = os.path.join(ROOT, "build/rei-greet")
+GREET_BIN = shutil.which("rei-greet") or os.path.join(HERE, "build/rei-greet")
 
 
 def greeter_get():

@@ -12,7 +12,9 @@ std::string assetsDir() {
             for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
             if (access((p + "/assets").c_str(), R_OK) == 0) return p + "/assets";
         }
-        return homeDir() + "/.config/rei/assets";
+        const char* d = std::getenv("XDG_DATA_HOME");
+        const std::string data = d && *d ? d : homeDir() + "/.local/share";
+        return data + "/rei/runtime/assets";  // installed files (the user's settings stay one level up)
     }();
     return dir;
 }
@@ -38,7 +40,7 @@ std::vector<std::string> iconCandidates(const std::string& name, bool /*filled*/
     if (it == iconMap().end()) std::replace(entry.begin(), entry.end(), '_', '-');
     if (size_t bar = entry.find('|'); bar != std::string::npos) entry.resize(bar);
     std::vector<std::string> out;
-    for (const std::string& style : {g_iconStyle, std::string("line-duotone")}) {
+    for (const std::string& style : {g_iconStyle, std::string("filled-color")}) {
         std::string p = assetsDir() + "/icons/" + style + "/" + entry + ".svg";
         if (std::find(out.begin(), out.end(), p) == out.end()) out.push_back(p);
     }
@@ -56,15 +58,15 @@ void clearGlobalIconMasks() {
 }
 cairo_surface_t* iconMaskPx(const std::string& name, bool filled, int size, int px, IconMaskCache* panel = nullptr) {
     IconMaskCache& cache = g_iconMaskCache;
-    const std::string key = name + (filled ? "|f|" : "|" + g_iconStyle + "|") + std::to_string(size) + (px != size ? "@" + std::to_string(px) : "") + (matsym::enabled() ? "|m" : "");
+    const std::string key = name + (filled ? "|f|" : "|" + g_iconStyle + "|") + std::to_string(size) + (px != size ? "@" + std::to_string(px) : "");
     if (auto it = cache.find(key); it != cache.end()) return it->second;
 
     if (panel) {
         if (auto it = panel->find(key); it != panel->end()) return it->second;
     }
 
-    cairo_surface_t* mask = matsym::makeMask(name, filled, px);
-    for (const auto& path : iconCandidates(matsym::baseName(name), filled)) {
+    cairo_surface_t* mask = nullptr;
+    for (const auto& path : iconCandidates(name, filled)) {
         if (mask) break;
         if (access(path.c_str(), R_OK) != 0) continue;
         RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr);
@@ -933,19 +935,33 @@ const std::string& wallpaperPaletteSource(const App& app, const std::string& sha
     return shared;
 }
 
-void runPalette(App& app, const std::string& wallpaper, bool recordWallpaper = false) {
+void runPalette(App& app, const std::string& wallpaper, bool recordWallpaper = false, bool clearOverrides = false) {
     const std::string& source = wallpaperPaletteSource(app, wallpaper);
     if (source.empty()) return;
-    app.paletteWallpaper = source;
+    const std::string shown = wallpaper.empty() ? source : wallpaper;
+    // A wallpaper pick generates from the picture itself; the theme and accent stay in the config until that palette succeeded.
+    const std::string theme = clearOverrides ? "" : app.cfg.theme;
+    const std::string accent = clearOverrides ? "" : app.cfg.accent;
+    const std::string primary = clearOverrides ? "" : app.cfg.themePrimary;
+    const std::string secondary = clearOverrides ? "" : app.cfg.themeSecondary;
+    const std::string tertiary = clearOverrides ? "" : app.cfg.themeTertiary;
+    app.paletteClearPending = clearOverrides;
+    if (clearOverrides) {
+        app.paletteClearSource = source;
+        app.paletteClearAt = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    }
     const std::string script = assetsDir() + "/../matugen/apply.sh";
-    runDetached({script.c_str(), (wallpaper.empty() ? source : wallpaper).c_str(), app.cfg.colorMode.c_str(), app.cfg.colorScheme.c_str(),
-                 app.cfg.accent.c_str(), app.cfg.theme.c_str(), app.cfg.themePrimary.c_str(), app.cfg.themeSecondary.c_str(),
-                 app.cfg.themeTertiary.c_str(), source.c_str(), recordWallpaper ? "record" : "palette-only"});
+    runDetached({script.c_str(), shown.c_str(), app.cfg.colorMode.c_str(), app.cfg.colorScheme.c_str(),
+                 accent.c_str(), theme.c_str(), primary.c_str(), secondary.c_str(),
+                 tertiary.c_str(), source.c_str(), recordWallpaper ? "record" : "palette-only"});
 }
 
 void syncWallpaperPalette(App& app) {
-    if (wallpaperPaletteSource(app, app.wallpaper) != app.paletteWallpaper)
-        runPalette(app, app.wallpaper);
+    const std::string& source = wallpaperPaletteSource(app, app.wallpaper);
+    if (source.empty() || source == app.paletteWallpaper) return;
+    if (app.paletteClearPending && source == app.paletteClearSource && std::chrono::steady_clock::now() < app.paletteClearAt)
+        return;  // already generating the wallpaper's colors (a failed one is retried after the wait)
+    runPalette(app, app.wallpaper);
 }
 
 // Video wallpapers (scripts/video_wallpaper.sh, mpvpaper). videoStill: the first frame of the video as a picture, cached; "" if it cannot be made.

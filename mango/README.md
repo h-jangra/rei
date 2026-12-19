@@ -1,13 +1,12 @@
 # MangoWC files
 
 - The config templates live in [`installer/templates/mango/`](../installer/templates/mango/): the full TOML template
-  `config.toml` (installed as `~/.config/mango/config.toml`; it sources `rei.conf`, which the installer writes next to
-  it with the one line that starts the shell) and the minimal `config.conf` fallback. `@HOME@` in them is replaced with
-  your home folder by the installer. `tools/sync-installer-templates.sh` refreshes the TOML template from
-  `~/.config/mango/config.toml` of the machine that makes the package.
+  `config.toml` (installed as `~/.config/mango/config.toml`; `@RUNTIME@` in it is replaced with the installed runtime
+  folder, `~/.local/share/rei/runtime`, by the installer).
 - The tags are the workspaces, `SUPER` is the main key, the terminal is `foot`.
-- `rei.conf` also starts the user audio session (`scripts/session-audio.sh`: PipeWire, then WirePlumber, then
-  the PulseAudio compatibility socket) before the shell, so `wpctl` and `pactl` work at login.
+- Its `exec_once` starts the user audio session (PipeWire, which starts WirePlumber and pipewire-pulse
+  through the `pipewire.conf.d` examples the installer links) and the shell watchdog, so `wpctl` and `pactl`
+  work at login.
 - The shell talks to MangoWC through `mmsg` (tags, windows, focus, keyboard layout); Hyprland-only features
   (overview, cursor zoom, key-bind list) stay off. See [Connect MangoWC](../docs/install.md#install).
 - **Settings → Mango** edits the running config directly (gaps, master, borders from the palette, shadows, blur,

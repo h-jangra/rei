@@ -1,8 +1,6 @@
 # Optional programs of the Void Linux repositories. install.sh shows this list and you pick which ones to install.
 # Format: package | what it is
-kitty          | terminal (the one the config is made for)
 foot           | terminal, with the config of this package (the MangoWC template uses it)
 eza            | ls with colours and icons
 btop           | resource monitor
-easyeffects    | audio effects
 cava           | audio visualizer for the media panel

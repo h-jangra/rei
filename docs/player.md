@@ -2,7 +2,7 @@
 
 # Player: the music player
 
-The music player, a program of its own (`rei-player`, or `rei player [song or folder]`). ffmpeg decodes, PipeWire plays, TagLib reads the tags and the cover; no toolkit. A folder with thousands of songs is in the queue at once (the tags are read in the background, from the rows on screen onwards). Cover on a Material shape, a wavy progress bar, synced lyrics (the same sources as the player of the bar), search, saved playlists, the queue of the last time, and MPRIS, so the bar, the media keys and `playerctl` see and control it.
+The music player, a program of its own (`rei-player`, or `rei player [song or folder]`). ffmpeg decodes, PipeWire plays, TagLib reads the tags and the cover; no toolkit. A folder with thousands of songs is in the queue at once (the tags are read in the background, from the rows on screen onwards). Cover on a Material shape, a wavy progress bar, search, saved playlists, the queue of the last time, and MPRIS, so the bar, the media keys and `playerctl` see and control it.
 
 ## Launching it
 

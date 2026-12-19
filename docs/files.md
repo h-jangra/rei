@@ -33,7 +33,7 @@ When you press Ctrl+O in Geany, save a download in Firefox or attach a file in a
 
 | What | Where |
 |---|---|
-| The chooser service | `build/rei-portal-filechooser` (it quits by itself after a minute without requests; the bus starts it again when needed) |
+| The chooser service | `rei-portal-filechooser` (installed in `/usr/local/bin`; it quits by itself after a minute without requests, the bus starts it again when needed) |
 | Its D-Bus service file | `~/.local/share/dbus-1/services/org.freedesktop.impl.portal.desktop.rei.service` |
 | Its portal definition | `~/.local/share/xdg-desktop-portal/portals/rei.portal` |
 | The portal preference | the `org.freedesktop.impl.portal.FileChooser` line of `~/.config/xdg-desktop-portal/<desktop>-portals.conf` (or `portals.conf`): `rei` goes first and what was there stays after it, so `off` puts the file back as it was |

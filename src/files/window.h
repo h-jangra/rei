@@ -2067,10 +2067,8 @@ int run(int argc, char** argv) {
     g.favoritesFirst = favoritesFirstPreference();
     loadViewPrefs();
     std::string mat, style, scale;
-    matsym::assetsDir() = assetsDir();
-    matsym::enabled() = jsonValue(cfg, "materialIcons", mat) && mat == "1";
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
-    if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style;
+    if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style == "line-duotone" ? "line-duotone" : "filled-color";
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();
     if (g.pick.on && g.pick.title.empty()) g.pick.title = markdown ? ("Open Markdown file") : g.pick.save ? ("Save") : g.pick.dir ? ("Select") : ("Open");

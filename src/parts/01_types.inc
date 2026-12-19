@@ -87,6 +87,7 @@ struct Bar {
     hidpi::SurfaceScale scale;
     zwlr_layer_surface_v1* layerSurface = nullptr;
     bool configured = false;
+    bool visible = true;  // whether the bar's main layer surface exists (barSurfaceWanted decides)
     uint32_t width = 0;
     uint32_t height = kBarHeight;
     wl_buffer* buffer = nullptr;
@@ -155,13 +156,13 @@ constexpr const char* kPrefixDefaults = "/>;:=$?<.";
 char* const kPrefixSlots[kPrefixCount] = {&kPfxAction, &kPfxApp, &kPfxClipboard, &kPfxEmoji, &kPfxMath, &kPfxShell, &kPfxWeb, &kPfxKeybind, &kPfxTranslate};
 int g_animEnabled = 1, g_animSpeed = 100;
 std::string g_animStyle = "boing";
-std::string g_iconStyle = "line-duotone";
+std::string g_iconStyle = "filled-color";
 int g_iconScale = 100;  // % of the size every icon is asked for (Settings > Appearance > Font & Icons)
 
 const std::vector<std::string> kSchemes = {"scheme-tonal-spot", "scheme-neutral", "scheme-content", "scheme-expressive", "scheme-fidelity",
                                            "scheme-fruit-salad", "scheme-monochrome", "scheme-rainbow", "scheme-vibrant", "scheme-smart"};
 const std::vector<std::string> kCornerActions = {"none", "controlcenter", "media", "wallpapers", "launcher", "overview", "notifications", "power", "lock", "settings", "tasks"};
-const std::vector<std::string> kModules = {"workspaces", "media", "quickactions", "network", "volume", "clock", "notifications", "settings", "avatar", "battery", "systray", "resources", "launcher", "power", "tools", "weather", "aiusage", "keyboard", "activewindow", "divider", "visualizer", "updates", "bluetooth", "docktopanel", "drives", "privacy", "layout"};
+const std::vector<std::string> kModules = {"workspaces", "media", "quickactions", "network", "volume", "clock", "notifications", "settings", "avatar", "battery", "systray", "resources", "launcher", "power", "tools", "weather", "keyboard", "activewindow", "divider", "visualizer", "updates", "bluetooth", "docktopanel", "drives", "privacy", "layout"};
 
 inline bool validNotifPosition(const std::string& p) {
     for (const char* n : {"top_left", "top_center", "top_right", "bottom_left", "bottom_center", "bottom_right", "widget"})
@@ -190,7 +191,6 @@ inline const std::vector<WidgetStyleSet>& widgetStyleSets() {
         {"network", "Network", "", withBtn(withFrames({{"label", "Label"}}))},
         {"battery", "Battery", "", withFrames({{"ring", "Ring"}, {"bar", "Bar"}, {"text", "Text"}})},
         {"keyboard", "Keyboard layout", "", withFrames({{"code", "Code"}, {"icon", "Icon"}})},
-        {"aiusage", "AI usage", "", {{"plain", "Plain"}, {"pill", "Pill", true}, {"outline", "Outline", true}, {"badge", "Badge", true}, {"tonal", "Tonal", true}, {"square", "Square", true}, {"ring", "Ring"}, {"bar", "Bar"}, {"text", "Text"}}},
         {"activewindow", "Active window", "", withFrames({{"title", "Title"}, {"chip", "Chip"}})},
         {"notifications", "Notifications", "", withBtn({{"plain", "Plain"}, {"pill", "Pill", true}, {"outline", "Outline", true}, {"badge", "Badge", true}, {"square", "Square", true}, {"dot", "Dot"}, {"count", "Count"}})},
         {"settings", "Settings button", "", withBtn(roundFrames)},
@@ -228,7 +228,7 @@ inline const std::vector<std::pair<std::string, std::vector<std::string>>>& side
         {"workspaces", {"icons", "default", "gnome", "pill", "bar", "ring", "m3"}},
         {"resources", {"filled", "outline", "text", "m3"}},
         {"avatar", {"plain", "ring", "squircle", "m3"}},
-        {"visualizer", {"dots", "winamp", "reflect", "m3"}}, {"weather", frames}, {"volume", btnFrames}, {"network", btnFrames}, {"battery", frames}, {"keyboard", frames}, {"aiusage", frames},
+        {"visualizer", {"dots", "winamp", "reflect", "m3"}}, {"weather", frames}, {"volume", btnFrames}, {"network", btnFrames}, {"battery", frames}, {"keyboard", frames},
         {"activewindow", frames}, {"media", frames},
         {"notifications", {"plain", "pill", "outline", "badge", "square", "dot", "m3soft", "m3filled", "m3"}},
         {"settings", {"plain", "pill", "outline", "badge", "square", "m3soft", "m3filled", "m3"}}, {"launcher", {"plain", "pill", "outline", "badge", "square", "m3soft", "m3filled", "m3"}},
@@ -378,6 +378,8 @@ struct Config {
     std::string widgetScreen;
     std::string barPosition = "top";
     std::string barStyle = "panel";
+    int barAutoHide = 0;  // 1: the bar hides while the active window of the current workspace is fullscreen/maximized (0: always shown)
+    int barHidden = 0;   // 1: hidden by hand (the `rei bar` command)
     std::vector<std::string> layoutLeft = {"media"};
     std::vector<std::string> layoutCenter = {"workspaces"};
     std::vector<std::string> layoutRight = {"quickactions", "network", "volume", "battery", "clock", "notifications", "settings"};
@@ -432,12 +434,6 @@ struct Config {
     std::string dividerStyle = "line";
     std::string groupLooks;  // the looks picked from the popups of the bar in the Separated group style: "<widget>=<look>,..." (a widget without one keeps the look the group style gives it)
     std::string dividerLooks;  // what some dividers of the bar look like on their own, by their order in the bar: "<n>:<line|dot|space|slash|backslash|->:<spacing|->,..." (a "-" follows the bar's)
-    int aiClaude = 1, aiCodex = 1;
-    int aiCodexResets = 0;  // 1: ask Codex (over the network, with your own login) for the usage resets available on the account; off unless you switch it on
-    std::string aiCodexPercent = "used";
-    std::string aiCodexWindow = "5h";
-    std::string aiCodexResetFormat = "countdown";
-    int aiTokenLimit = 1000;
     std::string resStyle = "filled";
     int weatherTheme = 0;
     int weatherInterval = 10;
@@ -449,8 +445,7 @@ struct Config {
     std::string notificationShape = "Cookie9Sided";
     std::string selectorShape = "Cookie9Sided";
     std::string fontFamily;
-    std::string iconStyle = "line-duotone";
-    int materialIcons = 0;
+    std::string iconStyle = "filled-color";
     int iconScale = 100;
     int fontWeightText = 450, fontWeightTitle = 550;  // wght of a variable font: normal text and bold/titles (Settings > Appearance > Font & Icons)
     int launcherFiles = 0;  // the launcher also searches files (off by default)
@@ -827,6 +822,7 @@ enum OsdKind { OsdVolume, OsdBrightness };
 struct Osd {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     int kind = OsdVolume;
@@ -837,7 +833,7 @@ struct Osd {
     bool open() const { return surface != nullptr; }
 };
 
-struct OnlineItem { std::string id, thumb, full, dl, author, title; int w = 0, h = 0; };
+struct OnlineItem { std::string id, thumb, full, author, title; int w = 0, h = 0; };
 
 struct Selector {
     wl_surface* surface = nullptr;
@@ -895,8 +891,6 @@ struct Selector {
     std::string onlineSort = "toplist";
     int onlineRes = 0;
     std::string onlineSeed, onlineNote;
-    bool keyPanel = false, keyReveal = false, keySaving = false;
-    std::string keyInput, keyMsg;
     std::set<std::string> downloading;
     std::string msgShown;
     std::chrono::steady_clock::time_point msgAt{};
@@ -977,21 +971,11 @@ struct Capture {
     bool open() const { return surface != nullptr; }
 };
 
-struct LyricLine {
-    double time = 0;
-    std::string text;
-};
 struct MediaColors {
     Color layer0, layer1, onLayer0, subtext, primary, primaryHover, primaryActive;
     Color secondaryContainer, secondaryContainerHover, secondaryContainerActive, onPrimary, onSecondaryContainer;
 };
 
-struct EqState {  // the equalizer of the media panel (see 13d_eq_backend.inc); it outlives the panel
-    double gain[10] = {};
-    double preamp = 0;
-    bool enabled = false, loaded = false;
-    int preset = 0;  // the index of the preset the curve matches, -1: a curve of its own
-};
 struct MediaPanel {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
@@ -1005,7 +989,7 @@ struct MediaPanel {
     cairo_surface_t* shadow = nullptr;
     std::string coverKey;
     MediaColors col;
-    Rect rPrev, rPlay, rNext, rArt, rSlider, rPin, rLyrics, rLyricsRetry;
+    Rect rPrev, rPlay, rNext, rArt, rSlider, rPin;
     int hover = 0;
     int drag = 0;
     double position = 0, length = 0, volume = 1;
@@ -1015,19 +999,6 @@ struct MediaPanel {
     int cavaFd = -1;
     std::string cavaBuf;
     std::vector<double> points;
-    bool lyricsMode = false;
-    double lyricT = 0, lyricV = 0;
-    bool eqMode = false, eqMoving = false;  // the equalizer page grows the card; eqT animates like lyricT
-    double eqT = 0, eqV = 0;
-    std::chrono::steady_clock::time_point eqLast{}, eqApplied{};
-    Rect rEq, rEqToggle, eqBand[11], eqChip[8];
-    int eqDrag = -1, eqHover = -1;  // a band (0..9, 10: the preamp) being dragged; hover: 100 + band, 200 + chip, 300 the switch
-    bool lyricMoving = false;
-    std::chrono::steady_clock::time_point lyricLast{}, lyricChange{};
-    std::vector<LyricLine> lyrics;
-    std::string lyricStatus = "idle";
-    uint64_t lyricSeen = 0;
-    int lyricActive = -2;
     double cardH = 140;
     bool anchoredBottom = false;
     BarPopupSide side;
@@ -1409,16 +1380,8 @@ struct WeatherW : DeskWidget {
 
 struct MediaW : DeskWidget {
     cairo_surface_t* blur = nullptr;
-    std::string blurKey, trackKey;
-    std::vector<LyricLine> lines;
-    std::vector<double> lineH, lineTop;
-    int lineHW = 0;
-    std::string lyricsStatus = "idle";
-    uint64_t lyricsSeen = 0;
-    int activeIdx = -1;
-    double anim = 0;
-    bool animating = false;
-    std::chrono::steady_clock::time_point last{}, nextPoll{}, nextDraw{};
+    std::string blurKey;
+    std::chrono::steady_clock::time_point nextPoll{}, nextDraw{};
 };
 
 struct ResW : DeskWidget {
@@ -1469,8 +1432,7 @@ struct ClockPanel {
     TabAnim ta;
     double cardH = 0;
     int shadowForH = 0;
-    bool adding = false, codexResetsExpanded = false;
-    int codexResetScroll = 0;
+    bool adding = false;
     std::string query;
     int pick = 0;
     int year = 0, month = 0;
@@ -1773,13 +1735,7 @@ struct App {
     double islandMusicT = 0;
     std::chrono::steady_clock::time_point islandLast{};
     struct BarWeather { bool ok = false; int temp = 0, code = 0; bool day = true; } barWeather;
-    enum class CodexRefresh { Idle, Pending, Failed } codexRefresh = CodexRefresh::Idle;
-    double codexLiveAt = 0;
-    int codexAvailableResets = -1;  // no account balance reported
-    std::vector<long long> codexResetExpiries;  // 0 means no expiry, -1 means unknown
-    struct BarAi { bool seen = false; double pct = 0; int sessions = 0; long long resetsAt = 0; } barAi[2], codexWeekly;
-    int weatherBarW = 0, aiBarW = 0, netSpeedW = 64;
-    double aiPillSplit = 0;
+    int weatherBarW = 0, netSpeedW = 64;
     // The bar's "keyboard" module and its popup: the layouts of the main keyboard and the one in use.
     struct KbdLayout { std::string code, name; };
     struct { std::string cls, title; cairo_surface_t* icon = nullptr; std::string iconFor; int barW = 0, titleW = 0, clsW = 0, m3W = 0;
@@ -1900,7 +1856,6 @@ struct App {
     NotifPanel panel;
     bool onPanel = false;
     MediaPanel media;
-    EqState eq;
     cairo_surface_t* avatar = nullptr;
     bool avatarTried = false;
     bool onMedia = false;
@@ -1985,6 +1940,9 @@ struct App {
     std::string wallpaper;
     monitor_wallpapers::Paths monitorWallpapers;
     std::string paletteWallpaper;
+    bool paletteClearPending = false;  // a wallpaper pick is generating; clear the theme/accent overrides once it succeeds
+    std::string paletteClearSource;
+    std::chrono::steady_clock::time_point paletteClearAt{};
 
     Color color(const char* name) const {
         auto it = colors.find(name);
@@ -2123,7 +2081,6 @@ bool timeZoneSync(App& app);  // the computer's time zone changed: the clocks fo
 void deskVizCheckCovered(App& app);
 void deskRedrawAll(App& app);
 void mediaWTick(App& app, std::chrono::steady_clock::time_point now, int& timeoutMs);
-void mediaWApply(App& app);
 void mediaWInit(MediaW& X);
 void resWInit(ResW& X);
 void calWInit(CalW& X);
@@ -2188,7 +2145,7 @@ inline std::string dividerLooksWith(const std::string& looks, int n, const Divid
     return out;
 }
 
-constexpr Hit HitNone = 0, HitClock = 1, HitVolume = 2, HitPrev = 3, HitPlay = 4, HitNext = 5, HitNetwork = 6, HitNotif = 7, HitMedia = 8, HitSettings = 9, HitAvatar = 10, HitTray = 11, HitLauncher = 12, HitPower = 13, HitWeather = 14, HitDivider = 16, HitKeyboard = 17, HitActiveWindow = 18, HitTools = 15, HitUpdates = 19, HitBluetooth = 24, HitDrives = 26, HitPrivacy = 27, HitIsland = 25, HitSpecialWs = 28, HitSpecialWsCompact = 29, HitSpecialWsClosed = 30, HitLayout = 31, kHitAi = 50, kHitViz = 60, kHitStatus = 20, kHitRes = 40, kHitWs = 100, kHitQuick = 300, kHitTray = 600, kHitDtp = 800, kHitDiv = 1200;
+constexpr Hit HitNone = 0, HitClock = 1, HitVolume = 2, HitPrev = 3, HitPlay = 4, HitNext = 5, HitNetwork = 6, HitNotif = 7, HitMedia = 8, HitSettings = 9, HitAvatar = 10, HitTray = 11, HitLauncher = 12, HitPower = 13, HitWeather = 14, HitDivider = 16, HitKeyboard = 17, HitActiveWindow = 18, HitTools = 15, HitUpdates = 19, HitBluetooth = 24, HitDrives = 26, HitPrivacy = 27, HitIsland = 25, HitSpecialWs = 28, HitSpecialWsCompact = 29, HitSpecialWsClosed = 30, HitLayout = 31, kHitViz = 60, kHitStatus = 20, kHitRes = 40, kHitWs = 100, kHitQuick = 300, kHitTray = 600, kHitDtp = 800, kHitDiv = 1200;
 
 std::string widgetStyle(const App& app, const std::string& mod);
 double roundBtnW(const App& app, const char* mod) { return kQuickBox + (!sideBar(app) && widgetStyle(app, mod) == "m3" ? kM3Box - kQuickBox : 0); }

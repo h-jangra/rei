@@ -142,60 +142,6 @@ void mediaWPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     text(app.musicArtist, 13, false, tx, pad + 46, 0.75, tw2);
     text(M.status == "Playing" ? "Playing" : "Paused", 10, true, tx, pad + 68, 0.5, tw2);
 
-    const double lTop = pad + art + 14, lBottom = H - 112, lH = lBottom - lTop, center = lTop + lH / 2;
-    if (lH > 50) {
-        if (X.lyricsStatus == "ok" && !X.lines.empty()) {
-            const double lw = W - 2 * pad - 10, gap = 18;
-            PangoFontDescription* fd = pango_font_description_from_string("Sans Bold");
-            pango_font_description_set_absolute_size(fd, 20 * PANGO_SCALE);
-            pango_layout_set_font_description(layout, fd);
-            pango_font_description_free(fd);
-            pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
-            pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
-            pango_layout_set_width(layout, static_cast<int>(lw * PANGO_SCALE));
-            auto lineText = [&](size_t i) { pango_layout_set_text(layout, X.lines[i].text.empty() ? "♪" : X.lines[i].text.c_str(), -1); };
-            if (X.lineHW != W || X.lineH.size() != X.lines.size()) {
-                X.lineH.assign(X.lines.size(), 0);
-                X.lineTop.assign(X.lines.size(), 0);
-                double y = 0;
-                for (size_t i = 0; i < X.lines.size(); i++) {
-                    lineText(i);
-                    int tw = 0, th = 0;
-                    pango_layout_get_pixel_size(layout, &tw, &th);
-                    X.lineH[i] = th;
-                    X.lineTop[i] = y;
-                    y += th + gap;
-                }
-                X.lineHW = W;
-            }
-            const int n = static_cast<int>(X.lines.size());
-            const int f0 = std::clamp(static_cast<int>(std::floor(X.anim)), 0, n - 1), f1 = std::min(f0 + 1, n - 1);
-            const double fr = std::clamp(X.anim - f0, 0.0, 1.0);
-            const double c0 = X.lineTop[f0] + X.lineH[f0] / 2, c1 = X.lineTop[f1] + X.lineH[f1] / 2, here = c0 + (c1 - c0) * fr;
-            cairo_save(cr);
-            cairo_rectangle(cr, 0, lTop, W, lH);
-            cairo_clip(cr);
-            for (int i = 0; i < n; i++) {
-                const double top = center + X.lineTop[i] - here, bottom = top + X.lineH[i];
-                if (bottom < lTop - 4) continue;
-                if (top > lBottom + 4) break;
-                const double mid = (top + bottom) / 2;
-                const double emph = std::clamp(1.0 - std::fabs(i - X.anim), 0.0, 1.0);
-                const double edge = std::clamp(std::min(mid - lTop, lBottom - mid) / 44.0, 0.0, 1.0);
-                lineText(i);
-                cairo_set_source_rgba(cr, 1, 1, 1, (0.30 + 0.70 * emph) * (0.25 + 0.75 * edge));
-                cairo_move_to(cr, pad + 8 * emph, top);
-                pango_cairo_show_layout(cr, layout);
-            }
-            cairo_restore(cr);
-            pango_layout_set_wrap(layout, PANGO_WRAP_WORD);
-            pango_layout_set_width(layout, -1);
-        } else {
-            const std::string msg = X.lyricsStatus == "loading" ? "Looking for the lyrics…" : "No synced lyrics for this track";
-            drawIcon(cr, "music-notes", pad, center - 34, 26, Color{1, 1, 1}, false);
-            text(msg, 14, true, pad, center + 6, 0.8, W - 2 * pad);
-        }
-    }
 
     const double py = H - 90, pw = W - 2 * pad;
     const double len = M.length, pos = mediaPositionNow(M), frac = len > 0 ? std::clamp(pos / len, 0.0, 1.0) : 0;
@@ -254,30 +200,12 @@ void mediaWClick(App& app, DeskWidget& d, int id) {
         mediaSend(app, {"position", buf});
         M.position = frac * M.length;
         M.polledAt = now;
-        X.activeIdx = -1;
     } else return;
     X.nextPoll = now + std::chrono::milliseconds(300);
     deskDraw(app, X);
 }
 
 int mediaWCursor(const DeskWidget&, int id) { return id >= 1 && id <= 4 ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER : -1; }
-
-void mediaWApply(App& app) {
-    MediaW& X = app.mediaW;
-    std::vector<LyricLine> lines;
-    std::string status;
-    uint64_t v = 0;
-    lyricsSvcGet(lines, status, &v);
-    if (v == X.lyricsSeen) return;
-    X.lyricsSeen = v;
-    if (!X.open()) return;
-    X.lines = std::move(lines);
-    X.lineH.clear();
-    X.lyricsStatus = status;
-    X.activeIdx = -1;
-    X.anim = 0;
-    deskDraw(app, X);
-}
 
 // The ring of the Progress look of the bar's media widget moves with the song: a redraw a second while it plays, and a poll now and then (or
 // when the track changes) to stay in sync.
@@ -305,44 +233,12 @@ void mediaWTick(App& app, std::chrono::steady_clock::time_point now, int& timeou
     if (!X.open() || !X.configured) return;
     auto want = [&](int ms) { timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms); };
     bool redraw = false;
-    const std::string key = app.musicTitle + "\x1f" + app.musicArtist;
-    if (key != X.trackKey) {
-        X.trackKey = key;
-        X.lines.clear();
-        X.lineH.clear();
-        X.activeIdx = -1;
-        X.anim = 0;
-        redraw = true;
-        if (!app.musicTitle.empty() && !app.musicArtist.empty()) {
-            pollMedia(app);
-            lyricsSvcRequest(app.musicTitle, app.musicArtist, app.media.length);
-            X.lyricsStatus = "loading";
-            X.nextPoll = now + std::chrono::seconds(1);
-        } else X.lyricsStatus = "idle";
-    }
     const bool playing = app.media.status == "Playing" && !app.musicStatus.empty();
     if (!app.musicStatus.empty() && now >= X.nextPoll) {
         pollMedia(app);
         X.nextPoll = now + std::chrono::seconds(1);
         redraw = true;
     }
-    if (X.lyricsStatus == "ok" && !X.lines.empty()) {
-        const double pos = mediaPositionNow(app.media) + 0.15;
-        int lo = 0, hi = static_cast<int>(X.lines.size()) - 1, idx = -1;
-        while (lo <= hi) {
-            const int mid = (lo + hi) / 2;
-            if (X.lines[mid].time <= pos) { idx = mid; lo = mid + 1; } else hi = mid - 1;
-        }
-        X.activeIdx = idx;
-    }
-    const double dt = X.last == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(now - X.last).count());
-    X.last = now;
-    const double target = std::max(X.activeIdx, 0);
-    if (std::fabs(target - X.anim) > 0.003) {
-        X.anim += (target - X.anim) * (1 - std::exp(-dt * 9));
-        redraw = true;
-        want(16);
-    } else X.anim = target;
     if (playing && now >= X.nextDraw) { X.nextDraw = now + std::chrono::milliseconds(250); redraw = true; }
     want(playing ? 100 : 500);
     if (redraw) deskDraw(app, X);
@@ -350,11 +246,9 @@ void mediaWTick(App& app, std::chrono::steady_clock::time_point now, int& timeou
 
 void mediaWToggled(App& app, bool open) {
     MediaW& X = app.mediaW;
-    X.trackKey.clear();
     X.nextPoll = std::chrono::steady_clock::now();
     if (!open) {
         if (X.blur) { cairo_surface_destroy(X.blur); X.blur = nullptr; X.blurKey.clear(); }
-        X.lines.clear();
     }
     (void)app;
 }

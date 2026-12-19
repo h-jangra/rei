@@ -1,9 +1,10 @@
 # Core packages for the VOID Linux desktop (xbps): the shell's build and runtime,
 # MangoWC, Wayland, audio, networking, portals and the small tools its features call.
-# The MangoWC compositor packages are in compositors/mango.xbps.txt.
-# Optional app build deps are in apps-build.xbps.txt, app runtime helpers in apps-runtime.xbps.txt.
+# Everything the shell needs at runtime is installed by default here.
+# Optional app build/runtime deps are in apps-build.xbps.txt / apps-runtime.xbps.txt
+# (installed only when the corresponding app is selected via meson -Dapps=…).
 
-# --- build: rei, rei-settings, rei-tools, rei-lock, rei-greet and the app windows
+# --- build: rei, rei-settings, rei-tools, rei-lock, rei-greet
 meson
 ninja
 gcc
@@ -27,70 +28,74 @@ dbus
 elogind
 polkit
 greetd
-gnome-keyring
-libsecret
 
-# --- Wayland desktop and terminals
+# --- Wayland desktop and terminal
+mangowc
 foot
 xdg-desktop-portal
-xdg-desktop-portal-gtk
-xdg-desktop-portal-wlr
-xdg-utils
-xdg-user-dirs
 mesa-dri
 
-# --- fonts
+# --- fonts (the shell's look)
 font-hack-ttf
 noto-fonts-ttf
 noto-fonts-emoji
 dejavu-fonts-ttf
 
-# --- colours/themes (core look)
+# --- theming and scripts
 matugen
 python3
-python3-Pillow
 
-# --- screenshots, recording, clipboard, notifications (core shell features)
+# --- screenshots, clipboard, notifications (core shell features)
 grim
 slurp
-wf-recorder
 wl-clipboard
 cliphist
-qrencode
-tesseract-ocr
-tesseract-ocr-eng
 jq
 libnotify
 
-# --- audio: PipeWire user session + PulseAudio compatibility + ALSA routing
+# --- audio: PipeWire user session (+ pactl for volume control)
 pipewire
 wireplumber
-alsa-pipewire
-libspa-bluetooth
 rtkit
 pulseaudio-utils
-pavucontrol
 alsa-utils
+alsa-pipewire
+libspa-bluetooth
+
+# --- core modules
+brightnessctl
 playerctl
 
-# --- network/bluetooth/power/brightness (core modules)
+# --- network and bluetooth (enabled by default)
 NetworkManager
 bluez
 upower
 power-profiles-daemon
-brightnessctl
 
-# --- file handling, thumbnails, disks
-ImageMagick
-ffmpeg6
-fd
-zenity
+# --- screen recording, QR sharing, OCR (shell features, on by default)
+wf-recorder
+qrencode
+tesseract-ocr
+tesseract-ocr-eng
+
+# --- disk management (Drives tool mounts with udisksctl)
 udisks2
+fd
 shared-mime-info
 desktop-file-utils
+
+# --- image / video processing (thumbnails, previews, video wallpaper)
+ImageMagick
+ffmpeg6
+
+# --- lock screen keyring unlock + file dialog fallback
+gnome-keyring
+libsecret
+# zenity
 
 # --- small tools used by core scripts
 curl
 glib
-dconf
-gsettings-desktop-schemas
+
+# --- repositories
+void-repo-nonfree

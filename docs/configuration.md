@@ -10,7 +10,7 @@ Your settings live in `~/.local/share/rei/` (or `$XDG_DATA_HOME/rei/`), **not** 
 | `themes/` | Your own themes |
 | `actions/` | Your own launcher actions |
 
-The folder is created the first time the shell runs. Older versions kept it inside the project or in `~/.config/rei-user`: it is copied over once and nothing is deleted.
+The folder is created the first time the shell runs. The shell's own installed files (assets, scripts) live in `runtime/` inside it and are replaced on update; everything outside `runtime/` is yours and is never touched.
 
 You normally change it from Settings, but `set` does the same from a terminal:
 

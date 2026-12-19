@@ -1,6 +1,6 @@
 #include <condition_variable>
 #include "icontheme.h"
-#include "jsonmini.h"
+#include "fileutil.h"
 #include <cairo/cairo.h>
 #include <future>
 #include <iomanip>
@@ -132,14 +132,12 @@ namespace {
 #include "parts/10c_polkit.inc"
 #include "parts/11_osd_notifications.inc"
 #include "parts/12_notif_panel.inc"
-#include "parts/13d_eq_backend.inc"
 #include "parts/13_media_panel.inc"
 #include "parts/14_tray_desktop_menu.inc"
 #include "parts/14a_weather_service.inc"
 #include "parts/14b_desk_widget.inc"
 #include "parts/14c_todo_widget.inc"
 #include "parts/14d_weather_widget.inc"
-#include "parts/14e_lyrics_service.inc"
 #include "parts/14f_media_widget.inc"
 #include "parts/14g_resources_widget.inc"
 #include "parts/14h_calendar_widget.inc"
@@ -255,6 +253,7 @@ void printUsage() {
         "\n"
         "The dock, the tray, hardware:\n"
         "  dock [on|off|toggle]             the dock                   tray | tray match | tray open|close   the tray's items\n"
+        "  bar [toggle|on|off]            hide and show the bar   (the bar's visibility can also be set in Settings -> Bar)\n"
         "  brightness [get|up|down|set N]   the screen's brightness    volume                 the volume in use\n"
         "  screenshot [region|screen|window|edit]   a screenshot       lock                   lock the screen\n"
         "  dnd [on|off|toggle]              do not disturb             updates [check]        check the pending updates\n"
@@ -285,15 +284,9 @@ int clientMain(const std::string& cmd) {
     return 0;
 }
 
-// `rei update`: scripts/update.sh of the shell's folder (the binary lives in <folder>/build), with the rest of the arguments.
+// `rei update`: scripts/update.sh of the installed shell files, with the rest of the arguments.
 int runUpdate(int argc, char** argv) {
-    char exe[4096];
-    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    if (n <= 0) { std::fprintf(stderr, "rei: cannot tell where it is installed\n"); return 1; }
-    exe[n] = 0;
-    std::string dir = exe;
-    for (int up = 0; up < 2; up++) dir = dir.substr(0, dir.find_last_of('/'));  // .../build/rei -> the shell's folder
-    const std::string script = dir + "/scripts/update.sh";
+    const std::string script = assetsDir() + "/../scripts/update.sh";
     std::vector<char*> args = {const_cast<char*>("bash"), const_cast<char*>(script.c_str())};
     for (int i = 0; i < argc; i++) args.push_back(argv[i]);
     args.push_back(nullptr);
@@ -370,8 +363,6 @@ int main(int argc, char** argv) {
     migrateConfig();
     loadConfig(app);
     app.renderingOptimized = app.cfg.renderOptimizations;
-    matsym::assetsDir() = assetsDir();
-    matsym::enabled() = app.cfg.materialIcons != 0;
     applyShellFont(app.cfg.fontFamily, app.cfg.fontWeightText, app.cfg.fontWeightTitle);
     loadMonitorCollages(app);
     app.collageShown = collageNow(app);
@@ -382,12 +373,19 @@ int main(int argc, char** argv) {
     readPeripherals(app);
     loadColors(app);
     app.wallpaper = currentWallpaper();
-    if (!app.cfg.perMonitorWallpapers || app.cfg.wallpaperPrimaryMonitor.empty()) app.paletteWallpaper = app.wallpaper;
+    if (!app.cfg.perMonitorWallpapers || app.cfg.wallpaperPrimaryMonitor.empty()) {
+        const std::string source = paletteJsonField("source");
+        app.paletteWallpaper = source.empty() ? app.wallpaper : source;
+    }
     app.monitorWallpapers = monitor_wallpapers::load(stateDir() + "/wallpapers-by-monitor.txt");
     videoWallpaper("restore");
 
     int inoFd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     int colorsWd = -1, configWd = -1;
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(generatedDir(), ec);  // the watch below must exist before the first palette is written
+    }
     if (inoFd >= 0) {
         colorsWd = inotify_add_watch(inoFd, generatedDir().c_str(), IN_CLOSE_WRITE | IN_MOVED_TO);
         configWd = inotify_add_watch(inoFd, configDir().c_str(), IN_CLOSE_WRITE | IN_MOVED_TO);
@@ -414,12 +412,12 @@ int main(int argc, char** argv) {
     if (rei_open_session_bus(&app.bus) < 0) app.bus = nullptr;
     startNotifications(app);
     startPolkit(app);
-    {  // the apps of Tools > Autostart: once per login, not each time the shell restarts (scripts/autostart.py waits for each app's window)
+    {  // the apps of Tools > Autostart: once per login, not each time the shell restarts (scripts/autostart.sh waits for each app's window)
         const char* rt = std::getenv("XDG_RUNTIME_DIR");
         const std::string marker = std::string(rt ? rt : "/tmp") + "/rei-autostarted";
         if (access(marker.c_str(), F_OK) != 0) {
             if (FILE* m = std::fopen(marker.c_str(), "w")) std::fclose(m);
-            const std::string script = assetsDir() + "/../scripts/autostart.py";
+            const std::string script = assetsDir() + "/../scripts/autostart.sh";
             runDetached({script.c_str()});
         }
     }
@@ -649,6 +647,7 @@ int main(int argc, char** argv) {
         const auto before = std::chrono::steady_clock::now();
         privacyTick(app, before);
         driveEvents.sync(app, fds[28], fds[29]);
+        refreshBarVisibility(app);  // the bar's surface setup follows the bar's visibility (manual or auto)
         if (app.osd.open() && before >= app.osd.hideAt) retractOsd(app);
         int timeoutMs = -1;
         auto wakeIn = [&](std::chrono::steady_clock::time_point when) {
@@ -699,7 +698,7 @@ int main(int argc, char** argv) {
                     if (!favs.empty()) pool = std::move(favs);
                 }
                 pool.erase(std::remove(pool.begin(), pool.end(), app.wallpaper), pool.end());
-                if (!pool.empty()) applyTheme(app, pool[std::rand() % pool.size()]);
+                if (!pool.empty()) applyTheme(app, pool[std::rand() % pool.size()], true);
             }
             wakeIn(app.wallpaperAutoNext);
         } else {
@@ -805,13 +804,11 @@ int main(int argc, char** argv) {
         deskGlideTick(app, before, timeoutMs);
         userWTick(app, before, timeoutMs);
         identifyTick(before, timeoutMs);
-        if (app.osd.open() && std::abs(app.osd.shown - app.osd.target) > 0.003) {
-            const int ms = frameStepMs(app);
-            timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
-        }
         if (app.osd.open()) {
             if (!popIsOut(app.osd.anim)) wakeIn(app.osd.hideAt);
-            if (const auto ow = popWake(app.osd.anim.phase, app.osd.anim.settleAt, std::chrono::steady_clock::now()); ow != std::chrono::steady_clock::time_point::max()) wakeIn(ow);
+            const auto ow = popupAnimWake(app.osd.rendering, app.osd.anim.phase, app.osd.anim.settleAt,
+                                          std::abs(app.osd.shown - app.osd.target) > 0.003, app, std::chrono::steady_clock::now());
+            if (ow != std::chrono::steady_clock::time_point::max()) wakeIn(ow);
         }
         if (app.brightDirty && app.brightFd < 0) wakeIn(app.brightSetAt);
         if (app.cwpA.active) {
@@ -898,6 +895,7 @@ int main(int argc, char** argv) {
             app.wallpaperScaleChanged = false;
             redrawWallpapers(app);
         }
+        flushReadyRenders();  // paint the deferred frames right at the callback (vsync), not after the whole loop body: the commit must reach the compositor before the next frame
 
         if (fds[1].revents & POLLIN) {
             uint64_t expirations;
@@ -1099,7 +1097,6 @@ int main(int argc, char** argv) {
             }
             dockStepTick(app, now);
             stepBarAnims(now);
-            flushReadyRenders();
         }
         if (fds[19].revents & POLLIN) onlineDrain(app);
         if (fds[21].revents & (POLLIN | POLLHUP | POLLERR)) pkRead(app);
@@ -1109,7 +1106,6 @@ int main(int argc, char** argv) {
             while (read(g_weatherFd, junk, sizeof junk) > 0) {}
             weatherApply(app);
             barModulesApply(app);
-            mediaWApply(app);
         }
         if (fds[8].revents & POLLIN) {
             char junk[256];
@@ -1163,12 +1159,35 @@ int main(int argc, char** argv) {
             while ((n = read(inoFd, ev, sizeof ev)) > 0) {
                 for (char* p = ev; p < ev + n;) {
                     auto* e = reinterpret_cast<inotify_event*>(p);
-                    if (e->len && e->wd == colorsWd && !std::strcmp(e->name, "colors.json")) touched = true;
-                    if (e->len && e->wd == configWd && !std::strcmp(e->name, "config.json")) cfgTouched = true;
+                    if (e->wd == colorsWd) {
+                        if (e->mask & IN_IGNORED) {  // the folder went away: make it again and keep watching it
+                            std::error_code ec;
+                            std::filesystem::create_directories(generatedDir(), ec);
+                            colorsWd = inotify_add_watch(inoFd, generatedDir().c_str(), IN_CLOSE_WRITE | IN_MOVED_TO);
+                        } else if (e->len && !std::strcmp(e->name, "colors.json")) touched = true;
+                    }
+                    if (e->wd == configWd) {
+                        if (e->mask & IN_IGNORED) configWd = inotify_add_watch(inoFd, configDir().c_str(), IN_CLOSE_WRITE | IN_MOVED_TO);
+                        else if (e->len && !std::strcmp(e->name, "config.json")) cfgTouched = true;
+                    }
                     p += sizeof(inotify_event) + e->len;
                 }
             }
             if (touched) {
+                const std::string source = paletteJsonField("source");
+                if (!source.empty()) app.paletteWallpaper = source;
+                if (app.paletteClearPending) {
+                    // The theme and accent are only dropped once the wallpaper's own palette is really on disk.
+                    if (!source.empty() && source == app.paletteClearSource && paletteJsonField("theme").empty() && paletteJsonField("accent").empty()) {
+                        app.cfg.theme.clear();
+                        app.cfg.accent.clear();
+                        app.cfg.themePrimary.clear();
+                        app.cfg.themeSecondary.clear();
+                        app.cfg.themeTertiary.clear();
+                        saveConfig(app);
+                    }
+                    app.paletteClearPending = false;
+                }
                 loadColors(app); redrawFrames(app); applyBorders(app); drawAll(app); drawSelector(app); deskRedrawAll(app);
                 if (app.dmenu.open()) drawDesktopMenu(app);
                 if (app.media.open()) drawMediaPanel(app);

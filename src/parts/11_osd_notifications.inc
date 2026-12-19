@@ -25,9 +25,10 @@ void drawOsd(App& app) {
     const std::string& pos = osdPosition(app, o.kind);
     const bool horiz = osdHorizontal(pos);
     const int W = horiz ? kOsdSurfH : kOsdSurfW, H = horiz ? kOsdSurfW : kOsdSurfH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, o.scale.factor(), "rei-osd")) return;
-    cairo_surface_t* surface = hf.surface;
+    if (o.rendering.defer([&app] { drawOsd(app); })) return;
+    hidpi::PopupBuffer hf;
+    if (!hf.begin(&o.rendering, true, app.shm, W, H, o.scale.factor(), "rei-osd")) return;
+    cairo_surface_t* surface = hf.pixels().surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
@@ -106,16 +107,16 @@ void drawOsd(App& app) {
         else cairo_pattern_destroy(cairo_pop_group(cr));
     }
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
+    wl_buffer* buffer = hf.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
-    hidpi::present(o.surface, buffer, hf, o.scale);
+    hf.present(&o.rendering, o.surface, buffer, o.scale);
 }
 
 void closeOsd(App& app) {
     Osd& o = app.osd;
     if (!o.open()) return;
     if (o.layer) zwlr_layer_surface_v1_destroy(o.layer);
+    o.rendering.clear();
     hidpi::detach(o.scale);
     wl_surface_destroy(o.surface);
     if (o.shadow) cairo_surface_destroy(o.shadow);

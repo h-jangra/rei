@@ -550,6 +550,29 @@ bool barWanted(const App& app, const Bar& bar) {
         if (!o->connector.empty() && nameInList(app.cfg.barScreens, o->connector)) return false;
     return true;
 }
+void applyFrame(Bar& bar);
+
+// The bar's layer surface (with its widgets) exists unless the bar is hidden: the manual `barHidden`, or in Auto
+// mode while the active window of the current workspace is fullscreen/maximized (any window max/full hides it;
+// a workspace with no window, or only floating windows, shows it).
+bool barSurfaceWanted(const App& app, const Bar& bar) {
+    if (!barWanted(app, bar)) return false;
+    if (app.cfg.barHidden) return false;
+    if (app.cfg.barAutoHide && app.wmActiveFullscreen) return false;
+    return true;
+}
+
+// Re-applies the bar's surface setup for the bars whose visibility changed (applyFrame rebuilds them).
+void refreshBarVisibility(App& app) {
+    for (auto& b : app.bars) {
+        const bool want = barSurfaceWanted(app, *b);
+        if (want != b->visible) {
+            b->visible = want;
+            applyFrame(*b);
+        }
+    }
+}
+
 Bar* mainBar(App& app) {
     for (auto& b : app.bars) if (b->surface) return b.get();
     return app.bars.empty() ? nullptr : app.bars.front().get();
@@ -637,7 +660,7 @@ void applyFrame(Bar& bar) {
     }
 
     bar.screensApplied = app.cfg.barScreens;
-    if (barWanted(app, bar)) {
+    if (barSurfaceWanted(app, bar)) {
     const bool side = sideBar(app), atBottom = barAtEnd(app);
     if (app.cfg.barStyle == "hug" || app.cfg.barStyle == "split") {
         app.hugRadius = mangoOptionInt("border_radius", 22);
@@ -676,6 +699,7 @@ void applyFrame(Bar& bar) {
         bar.extra = 0;
         bar.contentY = 0;
     }
+    bar.visible = barSurfaceWanted(app, bar);
 
     bar.roundApplied = std::to_string(app.cfg.fakeRounding) + ":" + std::to_string(app.cfg.fakeRoundingSize) + ":" + std::to_string(f);
     if (app.cfg.fakeRounding > 0) {
@@ -830,7 +854,7 @@ void applyConfig(App& app) {
     }
     {
         static std::string lastIcons = "?";
-        const std::string now = std::to_string(app.cfg.materialIcons) + app.cfg.iconStyle;
+        const std::string now = app.cfg.iconStyle;
         if (now != lastIcons) {
             const bool first = lastIcons == "?";
             lastIcons = now;
@@ -896,6 +920,7 @@ void applyConfig(App& app) {
             bar->styleApplied = app.cfg.barStyle + (app.cfg.barShadow && app.cfg.barBackground ? "+shadow" : "");
         }
     }
+    refreshBarVisibility(app);  // the bar's surface setup follows the bar's visibility (manual or auto)
     drawAll(app);
 }
 

@@ -3,7 +3,7 @@ Type=Application
 Name=Text
 GenericName=Text Editor
 Comment=A light text editor with syntax highlighting in the colours of the shell
-# @DIR@ is the folder of the shell (~/.config/rei); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
+# @DIR@ is the installed runtime folder (~/.local/share/rei/runtime); scripts/install-desktop-entries.sh writes the real file to ~/.local/share/applications
 Exec=rei-text %F
 Icon=@DIR@/assets/text.svg
 Terminal=false

@@ -257,14 +257,6 @@ void drawNowPlaying(cairo_t* cr, const Rect& card) {
     text(cr, pct, card.x + card.w - kPad - 40, volY + 5, 13, false, color("on_surface_variant"), 1, 40, 2);
 }
 
-// ---- the lyrics ------------------------------------------------------------------------------------------------------------------------
-int currentLyric(double pos) {
-    int cur = -1;
-    for (size_t i = 0; i < g.lyrics.size(); i++) { if (g.lyrics[i].time <= pos + 0.15) cur = static_cast<int>(i); else break; }
-    return cur;
-}
-#include "lyrics.h"
-
 // ---- a text field (the search, the name of a playlist) -----------------------------------------------------------------------------------------
 void drawField(cairo_t* cr, const Rect& r, int id, const Field& f, int which, const std::string& placeholder, bool clearButton, const char* ic = "magnifer", int clearId = SearchClear) {
     const bool focused = g.focus == which, hov = hot(r, id);
@@ -431,7 +423,7 @@ void drawQueue(cairo_t* cr, const Rect& whole) {
 }
 
 // ---- the songs of the Favorites tab and of an open playlist -----------------------------------------------------------------------------------
-const std::vector<std::string>& shownSongs() { return g.tab == 3 ? g.favorites : g.openSongs; }
+const std::vector<std::string>& shownSongs() { return g.tab == 2 ? g.favorites : g.openSongs; }
 
 void drawSongs(cairo_t* cr, const Rect& whole, const std::vector<std::string>& songs, bool detail) {
     Rect area = whole;
@@ -563,56 +555,11 @@ void drawPlaylists(cairo_t* cr, const Rect& whole) {
 
 #include "downloadui.h"
 
-// The look of the lyrics as a drop-down like the ones of Settings: a pill with the name and a segment with an arrow; the list opens under it.
-void drawLyricStyleDropdown(cairo_t* cr, const Rect& area) {
-    const std::string name = lyricStyleName(g.saved.lyricStyle);
-    constexpr double h = 36, seg = 40, gap = 2;
-    const double w = textWidth(name, 14, true) + 40;
-    const Rect label{area.x + area.w - 10 - w - gap - seg, area.y + 10, w, h}, arrow{label.x + w + gap, label.y, seg, h};
-    const bool hl = hot(label, BtnLyricStyle), ha = hot(arrow, BtnLyricStyle);
-    const Color bg = color("secondary_container"), fg = color("on_secondary_container");
-    auto segment = [&](const Rect& r, bool hov, double left, double right) {
-        src(cr, hov ? mix(fg, bg, 0.1) : bg);
-        cairo_new_sub_path(cr);
-        cairo_arc(cr, r.x + r.w - right, r.y + right, right, -M_PI / 2, 0);
-        cairo_arc(cr, r.x + r.w - right, r.y + r.h - right, right, 0, M_PI / 2);
-        cairo_arc(cr, r.x + left, r.y + r.h - left, left, M_PI / 2, M_PI);
-        cairo_arc(cr, r.x + left, r.y + left, left, M_PI, 1.5 * M_PI);
-        cairo_close_path(cr);
-        cairo_fill(cr);
-    };
-    segment(label, hl, h / 2, 6);
-    segment(arrow, ha, 6, h / 2);
-    text(cr, name, label.x + 20, label.y + (h - textHeight(name, 14, true)) / 2, 14, true, fg);
-    icon(cr, "alt-arrow-down", arrow.x + (seg - 20) / 2, arrow.y + (h - 20) / 2, 20, fg);
-    if (!g.styleMenu) return;
-    constexpr double rowH = 40, pad = 8;
-    double mw = 0;
-    for (int i = 0; i < LyStyleCount; i++) mw = std::max(mw, textWidth(lyricStyleName(i), 14, true));
-    mw += 2 * 16 + 28 + 8;  // padding, the check, a gap
-    const double mh = static_cast<int>(LyStyleCount) * rowH + 2 * pad;
-    const Rect menu{arrow.x + seg - mw, label.y + h + 6, mw, mh};
-    hot(menu, LyStyleMenuBg);
-    src(cr, color("surface_container_high"));
-    rrect(cr, menu.x, menu.y, menu.w, menu.h, 16);
-    cairo_fill(cr);
-    for (int i = 0; i < LyStyleCount; i++) {
-        const Rect r{menu.x + pad, menu.y + pad + i * rowH, menu.w - 2 * pad, rowH};
-        const bool on = i == g.saved.lyricStyle, hov = hot(r, LyStyleItem, i);
-        if (on || hov) { src(cr, on ? color("secondary_container") : color("surface_container_highest")); rrect(cr, r.x, r.y, r.w, r.h, 12); cairo_fill(cr); }
-        if (on) icon(cr, "check-circle", r.x + 10, r.y + (rowH - 20) / 2, 20, color("on_secondary_container"));
-        text(cr, lyricStyleName(i), r.x + 10 + 28, r.y + (rowH - textHeight(lyricStyleName(i), 14, true)) / 2, 14, true, color(on ? "on_secondary_container" : "on_surface"));
-    }
-}
-
 // What a tab shows inside the right card.
 void drawTabContent(cairo_t* cr, const Rect& area, int tab) {
-    if (tab == 0) {
-        drawLyrics(cr, area);
-        if (!g.lyrics.empty()) drawLyricStyleDropdown(cr, area);
-    } else if (tab == 1) drawQueue(cr, area);
-    else if (tab == 3) drawSongs(cr, area, g.favorites, false);
-    else if (tab == 4) drawDownloads(cr, area);
+    if (tab == 0) drawQueue(cr, area);
+    else if (tab == 2) drawSongs(cr, area, g.favorites, false);
+    else if (tab == 3) drawDownloads(cr, area);
     else drawPlaylists(cr, area);
 }
 
@@ -640,11 +587,11 @@ void setTab(int to) {
 // The four tabs sit in the header like the ones of the Tools window: one capsule, the open tab is a filled pill with its name that glides to the tab that is
 // clicked, the others are just their icon. It is centred in the window, between the name and the buttons.
 void drawTabs(cairo_t* cr, double W, double minX, double maxX, double y, double h) {
-    constexpr int kTabs = 5;
-    const std::string names[kTabs] = {("Lyrics"), ("Queue"), ("Playlists"), ("Favorites"), ("Downloader")};
-    const char* icons[kTabs] = {"music-notes", "playlist", "checklist-minimalistic", "heart", "cloud-download"};
-    const int ids[kTabs] = {TabLyrics, TabQueue, TabPlaylists, TabFavorites, TabDownloads};
-    const int order[kTabs] = {1, 0, 3, 2, 4};
+    constexpr int kTabs = 4;
+    const std::string names[kTabs] = {("Queue"), ("Playlists"), ("Favorites"), ("Downloader")};
+    const char* icons[kTabs] = {"playlist", "checklist-minimalistic", "heart", "cloud-download"};
+    const int ids[kTabs] = {TabQueue, TabPlaylists, TabFavorites, TabDownloads};
+    const int order[kTabs] = {0, 2, 1, 3};
     constexpr double pad = 4, padX = 18, gap = 8, ic = 20, btnH = 36;
     double widths[kTabs], total = 2 * pad, full = 2 * pad;
     for (int k = 0; k < kTabs; k++) full += 2 * padX + ic + gap + textWidth(names[order[k]], 15, true);

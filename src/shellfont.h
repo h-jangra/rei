@@ -2,7 +2,6 @@
 #include <fontconfig/fontconfig.h>
 #include <pango/pangocairo.h>
 #include <pango/pangofc-fontmap.h>
-#include "matsym.h"
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -45,7 +44,6 @@ inline void applyShellFont(const std::string& family, int textWeight = 450, int 
     }
     xml += "</fontconfig>";
     FcConfigParseAndLoadFromMemory(FcConfigGetCurrent(), reinterpret_cast<const FcChar8*>(xml.c_str()), FcTrue);
-    if (matsym::fontsAdded()) matsym::addFontFiles();
     if (PangoFontMap* map = pango_cairo_font_map_get_default())
         if (PANGO_IS_FC_FONT_MAP(map)) pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(map));
 }

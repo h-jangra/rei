@@ -174,12 +174,35 @@ def main(a):
             return 1
         picks = [x for x in a[3:6]] + [""] * (3 - len(a[3:6]))
         r = roles(found[a[1]][1], a[2] if a[2] in ("dark", "light") else "dark", picks)
-        tpl = TEMPLATE.read_text()
+        try:
+            tpl = TEMPLATE.read_text()
+        except OSError as e:
+            print(f"cannot read the palette template {TEMPLATE}: {e}", file=sys.stderr)
+            return 1
         out = re.sub(r"\{\{\s*colors\.(\w+)\.default\.hex\s*\}\}", lambda m: r.get(m.group(1), m.group(0)), tpl)
-        (STATE / "generated").mkdir(parents=True, exist_ok=True)
-        tmp = STATE / "generated/colors.json.tmp"
-        tmp.write_text(out)
-        os.replace(tmp, STATE / "generated/colors.json")
+        try:
+            data = json.loads(out)
+        except ValueError as e:
+            print(f"the theme produced an invalid palette: {e}", file=sys.stderr)
+            return 1
+        bad = [k for k, v in data.items() if not (isinstance(v, str) and HEX.match(v))]
+        if bad:
+            print("the theme produced invalid colors for: " + ", ".join(bad[:10]), file=sys.stderr)
+            return 1
+        target = Path(os.environ["REI_COLORS_OUT"]) if os.environ.get("REI_COLORS_OUT") else STATE / "generated/colors.json"
+        tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(out)
+            os.replace(tmp, target)
+        except OSError as e:
+            print(f"cannot write {target}: {e}", file=sys.stderr)
+            return 1
+        finally:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
         return 0
     print(__doc__)
     return 1

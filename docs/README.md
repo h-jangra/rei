@@ -6,7 +6,7 @@
 |---|---|
 | [Requirements and install](install.md) | Packages, the installer for Arch, building by hand, updating, the lock screen, launching the shell |
 | [Features](features.md) | Everything the shell does: bar, panels, wallpaper, capture, tools, widgets, accessibility, system |
-| [Player](player.md) | The music player: lyrics, playlists, MPRIS |
+| [Player](player.md) | The music player: playlists, MPRIS |
 | [Files](files.md) | The file manager: places, thumbnails, conversions, archives, trash |
 | [Text](text.md) | The text editor: tabs, sidebar, find and replace, syntax highlighting |
 | [Calculator](calculator.md) | The calculator: basic, scientific, programming and unit modes, history, variables and functions |

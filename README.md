@@ -73,7 +73,6 @@ Start here: [docs/overview.md](docs/overview.md) (what the shell can do) and [do
 - [Wayland](https://wayland.freedesktop.org/) and layer-shell — the display
 - [Cairo](https://www.cairographics.org/) and [Pango](https://pango.gnome.org/) — drawing and text
 - [PipeWire](https://pipewire.org/) — audio and screen capture
-- [Material Symbols](https://fonts.google.com/icons) — icons
 
 ## Credits
 

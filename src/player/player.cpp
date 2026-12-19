@@ -1,5 +1,5 @@
 // Player: the music player of the shell. A window of its own (a separate program, like the Tools window) that plays your music with the
-// engine of src/player/engine.cpp, shows the cover, the synced lyrics and the queue, and looks like the rest of the shell.
+// engine of src/player/engine.cpp, shows the cover and the queue, and looks like the rest of the shell.
 //   rei-player [files or folders...]     without arguments it opens ~/Music paused
 #include <cairo.h>
 #include <fcntl.h>
@@ -63,7 +63,7 @@ constexpr int kDefaultW = 1000, kDefaultH = 640, kMinW = 820, kMinH = 520;
 constexpr double kDragEdge = 36, kDragScroll = 10;  // dragging a song: the strip at the edge of the list that scrolls it, and how much per turn of the loop
 constexpr double kPad = 24, kRadius = 36, kLeftW = 400, kEdge = 16, kGap = 12, kTop = 72;
 
-enum Id { None, BtnOpen, BtnClose, TabLyrics, TabQueue, TabPlaylists, BtnShuffle, BtnPrev, BtnPlay, BtnNext, BtnRepeat, Progress, VolumeBar, QueueRow, LyricRow, SearchField, SearchClear, NameField, SaveList, PlaylistRow, PlaylistDelete, TabFavorites, ScrollThumb, SongRow, SongFav, SongRemove, ListBack, PlayAll, MenuItem, MenuBg, QueueFav, QueueRemove, QueueGrip, UpNext, BtnLyricStyle, ShapeTile, ShapeMenuBg, LyStyleItem, LyStyleMenuBg, TabDownloads, DlUrl, DlUrlClear, DlAdd, DlFormat, DlQuality, DlFolder, DlCancel, DlRetry, DlPlay, DlClear, DlCopy };
+enum Id { None, BtnOpen, BtnClose, TabQueue, TabPlaylists, BtnShuffle, BtnPrev, BtnPlay, BtnNext, BtnRepeat, Progress, VolumeBar, QueueRow, SearchField, SearchClear, NameField, SaveList, PlaylistRow, PlaylistDelete, TabFavorites, ScrollThumb, SongRow, SongFav, SongRemove, ListBack, PlayAll, MenuItem, MenuBg, QueueFav, QueueRemove, QueueGrip, UpNext, ShapeTile, ShapeMenuBg, TabDownloads, DlUrl, DlUrlClear, DlAdd, DlFormat, DlQuality, DlFolder, DlCancel, DlRetry, DlPlay, DlClear, DlCopy };
 struct Hit { Rect r; int id, arg; };
 #include "../gui/pageslide.h"
 enum class Drag { None, Seek, Volume, Reorder };
@@ -146,7 +146,7 @@ struct App {
     cairo_surface_t* coverShaped = nullptr;  // the cover cut to its shape at the size it is drawn
     cairo_surface_t* coverShapedFor = nullptr;
     int coverShapedPx = 0;
-    int tab = 1;  // 0 lyrics, 1 queue, 2 playlists (it opens on the queue)
+    int tab = 0;  // 0 queue, 1 playlists (it opens on the queue)
     int focus = 0;  // the text field that has the keyboard: 0 none, 1 search, 2 name of a playlist, 3 link to download
     Field search, plName;
     std::vector<int> view;  // the rows of the queue that pass the search, in order
@@ -167,22 +167,14 @@ struct App {
     Clock::time_point caretReset = Clock::now();
     Drag drag = Drag::None;
     double dragFrac = 0;
-    uint64_t lyricsSeen = 0;
-    std::vector<LyricLine> lyrics;
-    std::string lyricsStatus = "idle";
-    double lyScroll = 0, lyHeightsWidth = 0, lyPillY = 0, lyPillH = 0, tabHx = 0, tabHw = 0;
+    double tabHx = 0, tabHw = 0;
     bool shapeMenu = false, shapeMenuBusy = false, morphing = false;  // the menu of the shape of the cover; the cover is changing shape
     double shapeMenuX = 0, shapeMenuY = 0;
     Clock::time_point shapeMenuOpened = Clock::now(), morphStart = Clock::now();
     std::string morphFrom;
     Rect coverRect;
-    std::string lyTitle, lyArtist;
-    double lyDuration = 0;
-    bool lyPending = false;  // the lyrics of this track were not asked for yet
-    bool styleMenu = false;  // the drop-down of the look of the lyrics is open
     PageSlide slide;       // the change of tab (the content slides and fades like the pages of the Tools window)
     bool tabBusy = false;  // the highlight of the tabs is gliding
-    std::vector<double> lyHeights;
     Elastic queueBand;
     double queuePos = 0, queueMax = 0;
     bool queueToCurrent = false;
@@ -191,8 +183,6 @@ struct App {
     Rect bar;               // where the progress is (set when the window is drawn)
     bool barHot = false;
     int timeDrawn = -1;     // the second shown in the time label
-    bool lyBusy = false;    // the lyrics are still gliding to their place
-    int lyCurrentDrawn = -2;
     bool waveDirty = false; // only the progress changed: it can be drawn over the saved picture of the rest
     std::vector<unsigned char> base;
     int baseW = 0, baseH = 0;
@@ -243,16 +233,6 @@ void playIndex(int index, bool pushHistory = true, bool autoplay = true) {
     if (!g.engine->open(g.queue[static_cast<size_t>(index)].path, autoplay)) {
         std::fprintf(stderr, "player: %s: %s\n", g.queue[static_cast<size_t>(index)].path.c_str(), g.engine->error().c_str());
     }
-    // The lyrics are only asked for (and drawn, and animated) while their tab is open: tick() does it when the tab is shown.
-    g.lyTitle = full.title;
-    g.lyArtist = full.artist;
-    g.lyDuration = g.engine->duration() > 0 ? g.engine->duration() : full.duration;
-    g.lyPending = true;
-    requestLyrics(g.lyTitle, g.lyArtist, g.lyDuration, false);
-    g.lyrics.clear();
-    g.lyricsStatus = "idle";
-    g.lyScroll = 0;
-    g.lyPillH = 0;
     g.queueToCurrent = true;
     g.dirty = true;
 }

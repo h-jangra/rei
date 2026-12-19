@@ -442,7 +442,6 @@ const char* hitModule(Hit h) {
     case kHitStatus + 3: return "battery";
     default: break;
     }
-    if (h >= kHitAi && h < kHitAi + 2) return "aiusage";
     if (h >= kHitRes && h < kHitRes + 5) return "resources";
     if (h >= kHitViz && h < kHitViz + 2) return "visualizer";
     if (h >= kHitQuick && h < kHitTray) return "quickactions";
@@ -470,7 +469,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
     if (state != WL_POINTER_BUTTON_STATE_PRESSED) {
         if (button == kBtnLeft && app->launcher.selDrag) app->launcher.selDrag = false;
         if (button == kBtnLeft && app->sel.qDrag) app->sel.qDrag = false;
-        if (button == kBtnLeft && (app->media.drag != 0 || app->media.eqDrag >= 0)) mediaPanelRelease(*app);
+        if (button == kBtnLeft && app->media.drag != 0) mediaPanelRelease(*app);
         if (button == kBtnLeft && app->cc.drag != 0) ccRelease(*app);
         if (button == kBtnLeft && app->clockP.sliding) app->clockP.sliding = false;
         if (button == kBtnLeft) deskRelease(*app);
@@ -577,8 +576,6 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
         toggleClockPanel(*app, app->hoverBar, 1);
     } else if (hit >= kHitRes && hit < kHitRes + 5) {
         toggleClockPanel(*app, app->hoverBar, 3, hit - kHitRes);
-    } else if (hit >= kHitAi && hit < kHitAi + 2) {
-        toggleClockPanel(*app, app->hoverBar, 2, hit - kHitAi);
     } else if (hit == HitMedia) {
         toggleMediaPanel(*app, app->hoverBar);
     } else if (hit == HitNotif) {

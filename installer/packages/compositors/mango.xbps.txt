@@ -1,5 +1,3 @@
-# MangoWC: the compositor and what it needs for X11 apps and screen sharing.
+# MangoWC: the compositor.
 # Void Linux repositories (the package is called mangowc there).
 mangowc
-xdg-desktop-portal-wlr
-xorg-server-xwayland

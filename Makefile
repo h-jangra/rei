@@ -7,9 +7,7 @@ PREFIX ?= /usr/local
 DESTDIR ?=
 # Installing to $(PREFIX) and writing build/meson-logs needs root unless staging with DESTDIR.
 SUDO := $(if $(DESTDIR),,$(shell [ "$$(id -u)" -eq 0 ] || echo sudo))
-# Apps are built by default; `make build APPS=none` (or a subset) leaves them out.
-APPS ?= all
-ALL_APPS := player,files,text,images,calculator,disks,viewer,videos,software
+APPS := player,files,text,images,calculator,disks,viewer,videos,software
 
 ifeq ($(APPS),all)
 APPS_OPT := -Dapps=$(ALL_APPS)
@@ -31,8 +29,8 @@ setup:
 help:
 	@printf '%s\n' \
 		'make / make setup       full Void Linux setup (standalone installer)' \
-		'make build              build, install and restart the shell' \
-		'make build APPS=none    build the shell only (no separate apps)' \
+		'make build              build and install the shell (no separate apps)' \
+		'make build APPS=all     also build and install the separate apps' \
 		'make compile            build only, without installing' \
 		'make test               run tests' \
 		'make install            install built binaries to $(PREFIX)/bin' \
@@ -57,9 +55,10 @@ test:
 
 install: compile
 	$(SUDO) meson install -C "$(BUILD)" --no-rebuild $(if $(DESTDIR),--destdir "$(DESTDIR)")
+	./scripts/install-runtime.sh
 	./scripts/install-desktop-entries.sh
 	@if [ -n "$(SUDO)" ] && [ -e "$(BUILD)/meson-logs/install-log.txt" ]; then $(SUDO) chown "$$(id -u):$$(id -g)" "$(BUILD)/meson-logs/install-log.txt"; fi
-	@echo "installed binaries to $(DESTDIR)$(PREFIX)/bin (no build/ symlinks)"
+	@echo "installed binaries to $(DESTDIR)$(PREFIX)/bin"
 
 restart:
 	./scripts/restart.sh
@@ -69,7 +68,8 @@ uninstall:
 		$(SUDO) rm -f "$(DESTDIR)$(PREFIX)/bin/$$b"; \
 	done
 	rm -f "$${XDG_DATA_HOME:-$$HOME/.local/share}/applications"/rei-*.desktop
-	@echo "removed installed binaries and menu entries (build/ and settings kept)"
+	rm -rf "$${XDG_DATA_HOME:-$$HOME/.local/share}/rei/runtime"
+	@echo "removed installed binaries, runtime files and menu entries (build/ and settings kept)"
 
 clean:
 	rm -rf "$(BUILD)"

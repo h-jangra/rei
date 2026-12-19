@@ -1,13 +1,17 @@
 #!/bin/sh
 # Installs desktop entries for built/installed rei apps.
-# Uses the installed command name (no build/ symlink dependency).
+# @DIR@ in the templates is the folder the icons are read from: the installed runtime files
+# when they exist, else this checkout.
 set -e
-dir=$(cd "$(dirname "$0")/.." && pwd)
+here=$(cd "$(dirname "$0")/.." && pwd)
+runtime="${XDG_DATA_HOME:-$HOME/.local/share}/rei/runtime"
+dir=$here
+[ -f "$runtime/assets/icon-map.txt" ] && dir=$runtime
 target="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$target"
-for template in "$dir"/assets/rei-*.desktop; do
+for template in "$here"/assets/rei-*.desktop; do
     name=$(basename "$template" .desktop)          # rei-player
-    if [ -x "$dir/build/$name" ] || command -v "$name" >/dev/null 2>&1; then
+    if [ -x "$here/build/$name" ] || command -v "$name" >/dev/null 2>&1; then
         grep -v '^# @DIR@' "$template" | sed "s|@DIR@|$dir|g" > "$target/$name.desktop"
         echo "in the application menu: $target/$name.desktop"
     fi

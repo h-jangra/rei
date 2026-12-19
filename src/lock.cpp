@@ -81,15 +81,6 @@ void markBeforeMain() {
     std::fprintf(stderr, "rei-lock: %8.0f ms  before main (exec and dynamic linking, to the nearest %ld ms)\n", ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6 - began, 1000 / hz);
 }
 
-std::string homeDir() { const char* h = std::getenv("HOME"); return h ? h : ""; }
-std::string stateDir() {
-    const char* d = std::getenv("XDG_STATE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.local/state") + "/rei";
-}
-std::string cacheDir() {
-    const char* d = std::getenv("XDG_CACHE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.cache") + "/rei";
-}
 std::string assetsDir() {
     if (const char* e = std::getenv("REI_ASSETS"); e && *e) return e;
     char buf[4096];
@@ -99,21 +90,12 @@ std::string assetsDir() {
         for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
         if (access((p + "/assets").c_str(), R_OK) == 0) return p + "/assets";
     }
-    return homeDir() + "/.config/rei/assets";
-}
-std::string configFile() {
     const char* d = std::getenv("XDG_DATA_HOME");
-    const char* x = std::getenv("XDG_CONFIG_HOME");
-    const std::string data = d && *d ? std::string(d) : homeDir() + "/.local/share";
-    const std::string home = x && *x ? std::string(x) : homeDir() + "/.config";
-    const std::string now = data + "/rei/config.json";
-    if (access(now.c_str(), F_OK) == 0) return now;
-    for (const std::string& old : {home + "/rei-user/config.json", home + "/rei/config.json"})
-        if (access(old.c_str(), F_OK) == 0) return old;
-    return now;
+    const std::string data = d && *d ? d : homeDir() + "/.local/share";
+    return data + "/rei/runtime/assets";  // installed files (the user's settings stay one level up)
 }
 std::map<std::string, Color> g_colors;
-std::string g_iconStyle = "line-duotone";
+std::string g_iconStyle = "filled-color";
 void loadColors() {
     std::ifstream f(stateDir() + "/generated/colors.json");
     std::string line;
@@ -125,7 +107,7 @@ void loadColors() {
         const unsigned v = static_cast<unsigned>(std::strtoul(line.substr(h + 1, 6).c_str(), nullptr, 16));
         g_colors[line.substr(q1 + 1, q2 - q1 - 1)] = {((v >> 16) & 255) / 255.0, ((v >> 8) & 255) / 255.0, (v & 255) / 255.0};
     }
-    std::ifstream cf(configFile());
+    std::ifstream cf(configPath());
     std::stringstream cs;
     cs << cf.rdbuf();
     const std::string ct = cs.str();
@@ -290,12 +272,12 @@ void joinPixWriters() {
 void loadProfile() {
     const std::string ii = readFile(homeDir() + "/.config/illogical-impulse/config.json");
     std::string pic, own, display;
-    jsonValue(readFile(configFile()), "avatarPicture", own);
+    jsonValue(readFile(configPath()), "avatarPicture", own);
     jsonValue(ii, "avatarPicture", pic);
-    jsonValue(readFile(configFile()), "displayName", display);  // (the display name of Settings > Profile)
+    jsonValue(readFile(configPath()), "displayName", display);  // (the display name of Settings > Profile)
     std::string st;
-    if (jsonValue(readFile(configFile()), "iconStyle", st) && (st == "filled-color" || st == "bold")) g_iconStyle = "filled-color";
-    else g_iconStyle = "line-duotone";
+    if (jsonValue(readFile(configPath()), "iconStyle", st) && st == "line-duotone") g_iconStyle = "line-duotone";
+    else g_iconStyle = "filled-color";
     const passwd* pw = getpwuid(getuid());
     g_profile.user = pw ? pw->pw_name : "";
     g_profile.name = identity::displayName(display, g_profile.user);
@@ -377,7 +359,7 @@ KeyringUnlock unlockKeyringAt(const std::string& path, const std::string& passwo
 
 void unlockKeyring(const std::string& password) {
     std::string cfg;
-    jsonValue(readFile(configFile()), "unlockKeyring", cfg);
+    jsonValue(readFile(configPath()), "unlockKeyring", cfg);
     if (cfg == "0") return;
 
     const char* control = std::getenv("GNOME_KEYRING_CONTROL");
@@ -1318,7 +1300,7 @@ void submit() {
     g.grid.onChecking(std::chrono::steady_clock::now());
     std::string pw = g.password;
     const std::string user = g_profile.user;
-    g.password.clear();
+    wipeStr(g.password);
     std::thread([pw, user]() mutable {
         pamCheck(user, pw, [](bool ok) {
             g.authResult = ok ? 1 : 0;
@@ -1345,7 +1327,7 @@ void onKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state
     }
     if (sym == XKB_KEY_Escape || (ctrl && (sym == XKB_KEY_BackSpace || sym == XKB_KEY_u || sym == XKB_KEY_U))) {
         explicit_bzero(g.password.data(), g.password.size());
-        g.password.clear();
+        wipeStr(g.password);
         g.grid.onClear(now);
     } else if (sym == XKB_KEY_BackSpace) {
         while (!g.password.empty() && (static_cast<unsigned char>(g.password.back()) & 0xC0) == 0x80) g.password.pop_back();
@@ -1675,7 +1657,7 @@ void animTick(bool& redraw) {
 
 // The animation of coming in and going out, from the config (off when the shell's animations are off).
 void readAnimConfig() {
-    const std::string cfg = readFile(configFile());
+    const std::string cfg = readFile(configPath());
     std::string v;
     g.animMode = LockAnim::None;
     if (jsonValue(cfg, "lockAnimation", v))
@@ -1803,8 +1785,8 @@ int main(int argc, char** argv) {
     markBeforeMain();
     if (pipe(g_wake) != 0) return 1;
     loadColors();
-    applyShellFont(fontFamilyFromConfig(configFile()), fontWeightFromConfig(configFile(), "fontWeightText", 450), fontWeightFromConfig(configFile(), "fontWeightTitle", 550));
-    const std::string config = readFile(configFile());
+    applyShellFont(fontFamilyFromConfig(configPath()), fontWeightFromConfig(configPath(), "fontWeightText", 450), fontWeightFromConfig(configPath(), "fontWeightTitle", 550));
+    const std::string config = readFile(configPath());
     readClockConfig(config);
     g.sharedWallpaper = readFile(stateDir() + "/wallpaper.txt");
     while (!g.sharedWallpaper.empty() && (g.sharedWallpaper.back() == '\n' || g.sharedWallpaper.back() == '\r'))

@@ -26,18 +26,18 @@ const wl_output_listener kOutputListener = {
 void onBlurCapabilities(void* d, ext_background_effect_manager_v1*, uint32_t flags) {
     static_cast<App*>(d)->blurCapable = (flags & EXT_BACKGROUND_EFFECT_MANAGER_V1_CAPABILITY_BLUR) != 0;
 }
-// Ctrl + Tab / Ctrl + Shift + Tab: the next / previous tab of the popup that is open (the clock, weather, AI usage and resources popups, and the audio
+// Ctrl + Tab / Ctrl + Shift + Tab: the next / previous tab of the popup that is open (the clock, weather and resources popups, and the audio
 // menu). MangoWC's binds are read from the config and cannot be added while the shell runs, so CTRL+Tab / CTRL+SHIFT+Tab are bound there to
 // `rei 'popuptab next|prev'` for good; this ignores the command while no popup with tabs is open, so the bind never takes Ctrl + Tab from an app.
 bool popupHasTabs(const App& app) {
     const ClockPanel& P = app.clockP;
-    if (P.open() && P.phase < 2 && !(P.kind == 4 || P.kind == 5 || (P.kind == 2 && aiShown(app).size() < 2))) return true;
+    if (P.open() && P.phase < 2 && !(P.kind == 4 || P.kind == 5)) return true;
     return app.amenu.open() && app.amenu.configured;
 }
 void popupTabStep(App& app, int dir) {
     if (!popupHasTabs(app)) return;
     ClockPanel& P = app.clockP;
-    const bool clockTabs = P.open() && P.phase < 2 && !(P.kind == 4 || P.kind == 5 || (P.kind == 2 && aiShown(app).size() < 2));
+    const bool clockTabs = P.open() && P.phase < 2 && !(P.kind == 4 || P.kind == 5);
     if (clockTabs) {
         const int count = P.kind == 0 ? 3 : P.kind == 3 ? 4 : 2;
         clkSelectTab(P, (P.tab + dir + count) % count);
@@ -603,7 +603,7 @@ void handleClient(App& app, int listenFd) {
         else if (mode == "screen") { recordScreen(app); reply = "ok"; }
         else reply = "usage: record region|screen|window";
     }
-    else if (cmd == "config") reply = "workspaces=" + std::to_string(app.cfg.workspaces) + " frame=" + std::to_string(app.cfg.frame) + " doNotDisturb=" + std::to_string(app.cfg.doNotDisturb) + " notificationTimeout=" + std::to_string(app.cfg.notificationTimeout) + " networkAlways=" + std::to_string(app.cfg.networkAlways) + " barOpacity=" + std::to_string(app.cfg.barOpacity) + " left=" + joinQuoted(app.cfg.layoutLeft) + " center=" + joinQuoted(app.cfg.layoutCenter) + " right=" + joinQuoted(app.cfg.layoutRight) + " barPosition=" + app.cfg.barPosition + " barStyle=" + app.cfg.barStyle + " workspaceStyle=" + app.cfg.workspaceStyle + " colorScheme=" + app.cfg.colorScheme + " wallpaperTransition=" + app.cfg.wallpaperTransition + " wallpaperTransitionMs=" + std::to_string(app.cfg.wallpaperTransitionMs) + " colorMode=" + app.cfg.colorMode + " selectorShape=" + app.cfg.selectorShape + " notificationShape=" + app.cfg.notificationShape + " preferredPlayer=" + app.cfg.preferredPlayer + " iconStyle=" + app.cfg.iconStyle + " uiBackground=" + app.cfg.uiBackground;
+    else if (cmd == "config") reply = "workspaces=" + std::to_string(app.cfg.workspaces) + " frame=" + std::to_string(app.cfg.frame) + " doNotDisturb=" + std::to_string(app.cfg.doNotDisturb) + " notificationTimeout=" + std::to_string(app.cfg.notificationTimeout) + " networkAlways=" + std::to_string(app.cfg.networkAlways) + " barOpacity=" + std::to_string(app.cfg.barOpacity) + " left=" + joinQuoted(app.cfg.layoutLeft) + " center=" + joinQuoted(app.cfg.layoutCenter) + " right=" + joinQuoted(app.cfg.layoutRight) + " barPosition=" + app.cfg.barPosition + " barAutoHide=" + std::to_string(app.cfg.barAutoHide) + " barHidden=" + std::to_string(app.cfg.barHidden) + " barStyle=" + app.cfg.barStyle + " workspaceStyle=" + app.cfg.workspaceStyle + " colorScheme=" + app.cfg.colorScheme + " wallpaperTransition=" + app.cfg.wallpaperTransition + " wallpaperTransitionMs=" + std::to_string(app.cfg.wallpaperTransitionMs) + " colorMode=" + app.cfg.colorMode + " selectorShape=" + app.cfg.selectorShape + " notificationShape=" + app.cfg.notificationShape + " preferredPlayer=" + app.cfg.preferredPlayer + " iconStyle=" + app.cfg.iconStyle + " uiBackground=" + app.cfg.uiBackground;
     else if (cmd == "collage" || cmd.rfind("collage ", 0) == 0) reply = collageCommand(app, cmd.size() > 8 ? cmd.substr(8) : "");
     else if (cmd == "dock" || cmd.rfind("dock ", 0) == 0) {
         const std::string a = cmd.size() > 5 ? cmd.substr(5) : "toggle";
@@ -611,6 +611,19 @@ void handleClient(App& app, int listenFd) {
         const std::string err = setConfig(app, "dock", std::to_string(want));
         if (err.empty()) applyConfig(app);
         reply = err.empty() ? (app.cfg.dock ? "on" : "off") : err;
+    }
+    else if (cmd == "bar" || cmd.rfind("bar ", 0) == 0) {
+        // bar [toggle|on|off]: hide and show the bar; the auto mode (barAutoHide) still decides when it is shown on its own
+        const std::string a = cmd.size() > 4 ? cmd.substr(4) : "toggle";
+        if (a == "toggle") {
+            const std::string err = setConfig(app, "barHidden", app.cfg.barHidden ? "0" : "1");
+            if (err.empty()) applyConfig(app);
+            reply = err.empty() ? (app.cfg.barHidden ? "hidden" : "shown") : err;
+        } else if (a == "on" || a == "off") {
+            const std::string err = setConfig(app, "barHidden", a == "on" ? "0" : "1");
+            if (err.empty()) applyConfig(app);
+            reply = err.empty() ? (app.cfg.barHidden ? "hidden" : "shown") : err;
+        } else reply = "usage: bar [toggle|on|off]";
     }
     else if (cmd.rfind("set ", 0) == 0) {
         const size_t sp = cmd.find(' ', 4);

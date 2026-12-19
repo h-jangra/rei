@@ -98,7 +98,7 @@ executable('rei-lock-debug', 'src/lock.cpp',
 # The greetd login screen (src/greet.cpp): the lock screen's face on layer-shell surfaces of the
 # greet-session's host compositor. Authentication goes to greetd, never to PAM directly, so no pam dep.
 executable('rei-greet', 'src/greet.cpp',
-  dependencies: [wlproto_dep, wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, xkb, threads],
+  dependencies: [wlproto_dep, wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
   install: true)
 
 # Where the desktop widgets are placed on screens of many sizes (src/deskplace.h): `meson test -C build`, or tests/desk/run.sh
@@ -140,6 +140,13 @@ test('greetdata', executable('greetdata-test', 'tests/greet/test_greetdata.cpp',
 # The shared flat JSON reader (src/jsonmini.h): the escape round-trips the old per-binary copies got wrong.
 test('json', executable('json-test', 'tests/json/test_jsonmini.cpp', install: false))
 
+# The centralized file and JSON helpers (src/fileutil.h): homeDir, stateDir,
+# cacheDir, configPath, jsonValue, wipeStr.
+test('fileutil', executable('fileutil-test', 'tests/fileutil/test_fileutil.cpp', install: false))
+
+# The list parsing of the autostart script (scripts/autostart.sh): `meson test -C build`.
+test('autostart', find_program('sh'), args: files('tests/autostart/test_autostart.sh'), timeout: 30)
+
 # Phone Share (src/phone_share.h): the file name rules, the multipart reader and the HTTP server on loopback.
 test('phone', executable('phone-test', 'tests/phone/test_phone.cpp', dependencies: threads, install: false), timeout: 60)
 
@@ -148,6 +155,7 @@ python3 = find_program('python3', required: false)
 if python3.found()
   test('audio_devices', python3, args: files('tests/audio/test_audio_devices.py'), timeout: 60)
   test('mangoconf', python3, args: files('tests/mangoconf/test_mangoconf.py'), timeout: 60)
+  test('matugen', python3, args: files('tests/matugen/test_matugen.py'), timeout: 180)
 endif
 
 # Headless media integration: real shell code with a temporary fake playerctl.

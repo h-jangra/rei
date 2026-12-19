@@ -57,8 +57,7 @@ std::string schemeLabel(const std::string& id) {
     return out;
 }
 
-const std::vector<std::pair<std::string, std::string>> kOnlineProviders = {{"wallhaven", "Wallhaven"}, {"unsplash", "Unsplash"}, {"pexels", "Pexels"}};
-bool providerNeedsKey(const std::string& p) { return p == "unsplash" || p == "pexels"; }
+const std::vector<std::pair<std::string, std::string>> kOnlineProviders = {{"wallhaven", "Wallhaven"}};
 std::string providerLabel(const std::string& p) {
     for (const auto& [id, name] : kOnlineProviders) if (id == p) return name;
     return p;
@@ -362,7 +361,7 @@ std::string baseName(const std::string& path, bool noExt) {
 std::string dirName(const std::string& path) { return path.substr(0, path.rfind('/') == std::string::npos ? 0 : path.rfind('/')); }
 
 void drawSelector(App& app);
-void applyTheme(App& app, const std::string& wallpaper);
+void applyTheme(App& app, const std::string& wallpaper, bool clearOverrides = false);
 
 struct WallpaperDestination {
     std::string connector;
@@ -449,7 +448,7 @@ void onlineFetch(App& app, int page, bool append) {
     const int gen = ++sel.onlineGen;
     const int width = kOnlineResWidths[std::clamp(sel.onlineRes, 0, 2)];
     const std::string provider = sel.onlineProvider, query = sel.query, dir = onlineThumbDir(), script = onlineScript();
-    const std::string sort = provider == "wallhaven" ? sel.onlineSort : "", seed = page > 1 ? sel.onlineSeed : "";
+    const std::string sort = sel.onlineSort, seed = page > 1 ? sel.onlineSeed : "";
     sel.onlineQuery = query;
     std::thread([=] {
         const std::string out = captureArgv({"python3", "-I", script, "--search", provider, query, std::to_string(page), std::to_string(width), dir, sort, seed});
@@ -464,10 +463,6 @@ void onlineStart(App& app, const std::string& provider) {
     sel.files.clear();
     sel.query.clear();
     sel.onlinePage = sel.onlinePages = 0;
-    sel.keyPanel = sel.keyReveal = sel.keySaving = false;
-    std::fill(sel.keyInput.begin(), sel.keyInput.end(), '\0');
-    sel.keyInput.clear();
-    sel.keyMsg.clear();
     sel.scrollRow = 0;
     onlineFetch(app, 1, false);
 }
@@ -483,22 +478,8 @@ void onlineSearch(App& app) {
 
 void onlineMaybeMore(App& app) {
     Selector& sel = app.sel;
-    if (sel.onlineProvider.empty() || sel.keyPanel || sel.onlineState != 0 || sel.onlinePage <= 0 || sel.onlinePage >= sel.onlinePages) return;
+    if (sel.onlineProvider.empty() || sel.onlineState != 0 || sel.onlinePage <= 0 || sel.onlinePage >= sel.onlinePages) return;
     if (sel.scrollRow + kVisRows + 1 >= totalRowsOf(sel.files.size())) onlineFetch(app, sel.onlinePage + 1, true);
-}
-
-void onlineSaveKey(App& app) {
-    Selector& sel = app.sel;
-    if (sel.keyInput.empty() || sel.keySaving || sel.onlineProvider.empty()) return;
-    sel.keySaving = true;
-    sel.keyMsg.clear();
-    std::string key = sel.keyInput;
-    const std::string provider = sel.onlineProvider, script = onlineScript();
-    std::thread([key, provider, script]() mutable {
-        const std::string out = captureArgv({"python3", "-I", script, "--key-set", provider}, key);
-        std::fill(key.begin(), key.end(), '\0');
-        onlinePost({"key", provider, firstLine(out), "", 0, false});
-    }).detach();
 }
 
 void onlineDownload(App& app, const OnlineItem& it, bool apply, WallpaperDestination destination = {}) {
@@ -524,7 +505,7 @@ void onlineDownload(App& app, const OnlineItem& it, bool apply, WallpaperDestina
     }
     const OnlineItem item = it;
     std::thread([=] {
-        const std::string out = captureArgv({"python3", "-I", script, "--download", provider, item.id, item.full, item.dl, dest});
+        const std::string out = captureArgv({"python3", "-I", script, "--download", provider, item.id, item.full, dest});
         onlinePost({"download", provider, firstLine(out), item.id, 0, false, apply, destination});
     }).detach();
 }
@@ -561,18 +542,6 @@ void onlineDrain(App& app) {
             }
         } else if (!sel.open()) {
             continue;
-        } else if (ev.kind == "key") {
-            if (ev.provider != sel.onlineProvider) continue;
-            sel.keySaving = false;
-            if (ev.text == "ok") {
-                std::fill(sel.keyInput.begin(), sel.keyInput.end(), '\0');
-                sel.keyInput.clear();
-                sel.keyPanel = false;
-                sel.keyMsg.clear();
-                onlineFetch(app, 1, false);
-            } else {
-                sel.keyMsg = ev.text.rfind("error: ", 0) == 0 ? ev.text.substr(7) : "The key could not be saved.";
-            }
         } else if (ev.kind == "search") {
             if (ev.gen != sel.onlineGen || ev.provider != sel.onlineProvider) continue;
             const auto lines = [&] {
@@ -586,14 +555,8 @@ void onlineDrain(App& app) {
             if (lines.empty()) { sel.onlineState = 2; sel.onlineError = "The service did not answer. Is the helper installed (python3)?"; }
             else if (lines[0].rfind("error\t", 0) == 0) {
                 const auto f = splitTabs(lines[0]);
-                if (f.size() > 1 && f[1] == "1") {
-                    sel.keyPanel = true;
-                    sel.keyMsg = sel.onlineItems.empty() && !sel.keyInput.empty() ? "" : (f.size() > 2 && f[2].find("rejected") != std::string::npos ? f[2] : "");
-                    sel.files.clear();
-                } else {
-                    sel.onlineState = 2;
-                    sel.onlineError = f.size() > 2 ? f[2] : "Something went wrong.";
-                }
+                sel.onlineState = 2;
+                sel.onlineError = f.size() > 2 ? f[2] : "Something went wrong.";
             } else {
                 if (!ev.append) { sel.onlineItems.clear(); sel.scrollRow = 0; }
                 for (size_t i = 0; i < lines.size(); i++) {
@@ -606,15 +569,13 @@ void onlineDrain(App& app) {
                     if (f.size() < 3) continue;
                     OnlineItem it;
                     it.id = f[0]; it.thumb = f[1]; it.full = f[2];
-                    it.dl = f.size() > 3 ? f[3] : "";
-                    it.w = f.size() > 4 ? std::atoi(f[4].c_str()) : 0;
-                    it.h = f.size() > 5 ? std::atoi(f[5].c_str()) : 0;
-                    it.author = f.size() > 6 ? f[6] : "";
-                    it.title = f.size() > 7 ? f[7] : "";
+                    it.w = f.size() > 3 ? std::atoi(f[3].c_str()) : 0;
+                    it.h = f.size() > 4 ? std::atoi(f[4].c_str()) : 0;
+                    it.author = f.size() > 5 ? f[5] : "";
+                    it.title = f.size() > 6 ? f[6] : "";
                     sel.onlineItems.push_back(it);
                 }
                 sel.onlinePage = ev.append ? sel.onlinePage + 1 : 1;
-                sel.keyPanel = false;
                 onlineRebuildFiles(sel);
             }
         }
@@ -667,7 +628,7 @@ void rebuildSelectorList(App& app) {
 
 struct SelGeom {
     Rect search, hero, light, dark, shuffle, fav, folder, pick, close;
-    Rect keyCard, keyInput, keyEye, keySave, keyOpen, change, retry;
+    Rect retry;
     Rect dlgCard, dlgPreview, dlgCancel, dlgOk, targetButton, targetMenu;
     std::vector<Rect> targets;
     std::vector<Rect> nav;
@@ -683,7 +644,7 @@ SelGeom selGeom(const Selector& sel) {
     g.hero = {double(kMainX), double(kHeroY), double(kMainW), double(kHeroH)};
     const double by0 = g.hero.y + g.hero.h - 28 - 46, right = g.hero.x + g.hero.w - 28;
     g.pick = {right - 46, by0, 46, 46};
-    if (!sel.wallpaperTargets.empty() && !sel.keyPanel) {
+    if (!sel.wallpaperTargets.empty()) {
         g.targetButton = {g.search.x + g.search.w - 192, g.search.y + 4, 188, 36};
         if (sel.wallpaperMenuOpen) {
             constexpr int rowsPerColumn = 15;
@@ -723,7 +684,7 @@ SelGeom selGeom(const Selector& sel) {
         const double cy = g.hero.y + g.hero.h - 28 - 34;
         g.chipLabelY = cy - 18;
         double x = g.hero.x + 28;
-        if (sel.onlineProvider == "wallhaven") {
+        if (!sel.onlineProvider.empty()) {
             g.sortLabelX = x;
             for (const auto& [label, id] : kWallhavenSorts) { g.sortChips.push_back({x, cy, chipW(label), 34}); x += chipW(label) + 6; }
             x += 20;
@@ -731,16 +692,10 @@ SelGeom selGeom(const Selector& sel) {
         g.resLabelX = x;
         for (int i = 0; i < 3; i++) { g.resChips.push_back({x, cy, chipW(kOnlineResLabels[i]), 34}); x += chipW(kOnlineResLabels[i]) + 6; }
     }
-    g.keyCard = {kMainX + (kMainW - 620) / 2.0, double(kHeadY), 620, 428};
-    g.keyInput = {g.keyCard.x + 40, g.keyCard.y + 228, g.keyCard.w - 80, 52};
-    g.keyEye = {g.keyInput.x + g.keyInput.w - 46, g.keyInput.y + 8, 36, 36};
-    g.keySave = {g.keyCard.x + g.keyCard.w / 2 - 164, g.keyCard.y + 318, 160, 46};
-    g.keyOpen = {g.keyCard.x + g.keyCard.w / 2 + 4, g.keyCard.y + 318, 160, 46};
     g.dlgCard = {(kSelW - 480) / 2.0, (kSelH - 432) / 2.0, 480, 432};
     g.dlgPreview = {g.dlgCard.x + 40, g.dlgCard.y + 36, 400, 225};
     g.dlgCancel = {g.dlgCard.x + 40, g.dlgCard.y + 358, 190, 46};
     g.dlgOk = {g.dlgCard.x + 250, g.dlgCard.y + 358, 190, 46};
-    g.change = {double(kMainX + kMainW - 150), double(kHeadY - 8), 150, 32};
     g.retry = {kMainX + kMainW / 2.0 - 60, double(kGridTop + 56), 120, 40};
     return g;
 }
@@ -780,15 +735,10 @@ SelHit selectorHit(const Selector& sel, double x, double y) {
     if (g.light.contains(x, y)) h.mode = 0;
     else if (g.dark.contains(x, y)) h.mode = 1;
     const bool online = !sel.onlineProvider.empty();
-    if (online && sel.keyPanel) {
-        if (g.keyEye.contains(x, y)) h.btn = 9;
-        else if (g.keySave.contains(x, y)) h.btn = 7;
-        else if (g.keyOpen.contains(x, y)) h.btn = 8;
-    } else if (online) {
+    if (online) {
         for (size_t i = 0; i < g.sortChips.size(); i++) if (g.sortChips[i].contains(x, y)) h.btn = 20 + static_cast<int>(i);
         for (size_t i = 0; i < g.resChips.size(); i++) if (g.resChips[i].contains(x, y)) h.btn = 30 + static_cast<int>(i);
-        if (h.btn < 0 && providerNeedsKey(sel.onlineProvider) && g.change.contains(x, y)) h.btn = 6;
-        else if (h.btn < 0 && sel.onlineState == 2 && sel.files.empty() && g.retry.contains(x, y)) h.btn = 10;
+        if (h.btn < 0 && sel.onlineState == 2 && sel.files.empty() && g.retry.contains(x, y)) h.btn = 10;
     }
     if (h.btn >= 0) {}
     else if (g.close.contains(x, y)) h.btn = 5;
@@ -1047,12 +997,10 @@ void drawSelector(App& app) {
                 const auto [lw, lh] = textW(label, "Sans Bold 10");
                 text(label, "Sans Bold 10", r.x + (r.w - lw) / 2.0, r.y + (r.h - lh) / 2.0, on ? app.color("on_primary") : white);
             };
-            if (!sel.keyPanel) {
-                if (!G.sortChips.empty()) text("ORDER", "Sans Bold 8", G.sortLabelX + 4, G.chipLabelY, white, 0.75);
-                for (size_t i = 0; i < G.sortChips.size(); i++) chip(G.sortChips[i], kWallhavenSorts[i].first, kWallhavenSorts[i].second == sel.onlineSort, sel.hoverBtn == 20 + static_cast<int>(i));
-                text("SIZE", "Sans Bold 8", G.resLabelX + 4, G.chipLabelY, white, 0.75);
-                for (int i = 0; i < 3; i++) chip(G.resChips[i], kOnlineResLabels[i], i == sel.onlineRes, sel.hoverBtn == 30 + i);
-            }
+            if (!G.sortChips.empty()) text("ORDER", "Sans Bold 8", G.sortLabelX + 4, G.chipLabelY, white, 0.75);
+            for (size_t i = 0; i < G.sortChips.size(); i++) chip(G.sortChips[i], kWallhavenSorts[i].first, kWallhavenSorts[i].second == sel.onlineSort, sel.hoverBtn == 20 + static_cast<int>(i));
+            text("SIZE", "Sans Bold 8", G.resLabelX + 4, G.chipLabelY, white, 0.75);
+            for (int i = 0; i < 3; i++) chip(G.resChips[i], kOnlineResLabels[i], i == sel.onlineRes, sel.hoverBtn == 30 + i);
         } else {
         const bool shuffleHot = sel.hoverBtn == 0;
         roundedRect(cr, G.shuffle.x, G.shuffle.y, G.shuffle.w, G.shuffle.h, 23);
@@ -1122,14 +1070,6 @@ void drawSelector(App& app) {
         const std::string name = kind == "all" ? "All wallpapers" : kind == "fav" ? "Favorites" : kind == "recent" ? "Recently used" : sel.cats[sel.cat].first;
         const std::string shown = sel.browse.empty() ? name : baseName(sel.browse, false);
         text(shown, "Sans Bold 13", kMainX + 4, kHeadY + 2, app.color("on_surface"));
-        if (onlineList && providerNeedsKey(sel.onlineProvider) && !sel.keyPanel) {
-            roundedRect(cr, G.change.x, G.change.y, G.change.w, G.change.h, 16);
-            setSource(cr, app.color("surface_container_high"));
-            cairo_fill(cr);
-            if (sel.hoverBtn == 6) { roundedRect(cr, G.change.x, G.change.y, G.change.w, G.change.h, 16); setSource(cr, app.color("on_surface"), 0.08); cairo_fill(cr); }
-            drawIcon(cr, "key", G.change.x + 14, G.change.y + 6, 20, app.color("on_surface_variant"));
-            text("Change API key", "Sans Bold 9", G.change.x + 42, G.change.y + 8, app.color("on_surface_variant"));
-        }
         {
             const bool isErr = !sel.onlineError.empty() && !sel.files.empty();
             const std::string msg = isErr ? sel.onlineError : sel.onlineNote;
@@ -1138,7 +1078,7 @@ void drawSelector(App& app) {
             if (!msg.empty() && age >= 4.0) { sel.onlineNote.clear(); if (isErr) sel.onlineError.clear(); sel.msgShown.clear(); }
             else if (!msg.empty()) {
                 const double alpha = std::clamp((4.0 - age) / 0.5, 0.0, 1.0);
-                const double right = onlineList && providerNeedsKey(sel.onlineProvider) && !sel.keyPanel ? G.change.x - 12 : kMainX + kMainW - 4;
+                const double right = kMainX + kMainW - 4;
                 const auto [mw, mh] = textW(msg, "Sans 10");
                 const double bw = std::min<double>(mw + 28, right - kMainX - 200), bx = right - bw, by = kHeadY - 8;
                 roundedRect(cr, bx, by, bw, 32, 16);
@@ -1148,84 +1088,7 @@ void drawSelector(App& app) {
             }
         }
     }
-    if (onlineList && sel.keyPanel) {
-        const Rect& c = G.keyCard;
-        roundedRect(cr, c.x, c.y, c.w, c.h, 28);
-        setSource(cr, app.color("surface_container"));
-        cairo_fill(cr);
-        cairo_arc(cr, c.x + c.w / 2, c.y + 46, 28, 0, 2 * M_PI);
-        setSource(cr, app.color("secondary_container"));
-        cairo_fill(cr);
-        drawIcon(cr, "key", c.x + c.w / 2 - 14, c.y + 32, 28, app.color("on_secondary_container"), true);
-        const std::string pname = providerLabel(sel.onlineProvider);
-        {
-            const std::string title = pname + " needs an API key";
-            const auto [tw, th] = textW(title, "Sans Bold 16");
-            text(title, "Sans Bold 16", c.x + (c.w - tw) / 2.0, c.y + 88, app.color("on_surface"));
-            (void)th;
-        }
-        const bool unsplash = sel.onlineProvider == "unsplash";
-        const std::string steps = unsplash
-            ? "1.  Open unsplash.com/developers and sign in.\n2.  Create a new application and accept the terms.\n3.  Copy the Access Key and paste it below."
-            : "1.  Open pexels.com/api and sign in.\n2.  Ask for a free API key.\n3.  Copy it and paste it below.";
-        {
-            std::istringstream lines(steps);
-            std::string ln;
-            for (int i = 0; std::getline(lines, ln); i++) text(ln, "Sans 10", c.x + 56, c.y + 128 + i * 25, app.color("on_surface_variant"), 1.0, c.w - 112);
-        }
-        const Rect& in = G.keyInput;
-        roundedRect(cr, in.x, in.y, in.w, in.h, 26);
-        setSource(cr, app.color("surface_container_highest"));
-        cairo_fill(cr);
-        roundedRect(cr, in.x + 1, in.y + 1, in.w - 2, in.h - 2, 25);
-        setSource(cr, app.color(sel.keyMsg.empty() ? "primary" : "error"), 0.9);
-        cairo_set_line_width(cr, 2);
-        cairo_stroke(cr);
-        drawIcon(cr, "lock", in.x + 18, in.y + 15, 22, app.color("on_surface_variant"));
-        if (sel.keyInput.empty()) {
-            text("Paste your key here", "Sans 11", in.x + 52, in.y + 15, app.color("on_surface_variant"), 0.8);
-        } else {
-            std::string shown;
-            if (sel.keyReveal) shown = sel.keyInput;
-            else for (size_t i = 0; i < sel.keyInput.size(); i++) shown += "•";
-            const int tw = text(shown, "Sans 11", in.x + 52, in.y + 15, app.color("on_surface"), 1.0, in.w - 52 - 60);
-            setSource(cr, app.color("primary"));
-            cairo_rectangle(cr, in.x + 53 + tw, in.y + 13, 1.5, 26);
-            cairo_fill(cr);
-        }
-        if (sel.hoverBtn == 9) {
-            cairo_arc(cr, G.keyEye.x + 18, G.keyEye.y + 18, 18, 0, 2 * M_PI);
-            setSource(cr, app.color("on_surface"), 0.10);
-            cairo_fill(cr);
-        }
-        drawIcon(cr, sel.keyReveal ? "eye-closed" : "eye", G.keyEye.x + 8, G.keyEye.y + 8, 20, app.color("on_surface_variant"));
-        if (!sel.keyMsg.empty()) text(sel.keyMsg, "Sans 10", in.x + 18, in.y + in.h + 8, app.color("error"), 1.0, in.w - 36);
-        const bool canSave = !sel.keyInput.empty() && !sel.keySaving;
-        roundedRect(cr, G.keySave.x, G.keySave.y, G.keySave.w, G.keySave.h, 23);
-        if (canSave) setSource(cr, app.color(sel.hoverBtn == 7 ? "primary_fixed_dim" : "primary"));
-        else setSource(cr, app.color("on_surface"), 0.12);
-        cairo_fill(cr);
-        {
-            const std::string lab = sel.keySaving ? "Saving…" : "Save key";
-            const auto [lw, lh] = textW(lab, "Sans Bold 11");
-            text(lab, "Sans Bold 11", G.keySave.x + (G.keySave.w - lw) / 2.0, G.keySave.y + (G.keySave.h - lh) / 2.0, canSave ? app.color("on_primary") : app.color("on_surface"), canSave ? 1.0 : 0.38);
-        }
-        roundedRect(cr, G.keyOpen.x, G.keyOpen.y, G.keyOpen.w, G.keyOpen.h, 23);
-        setSource(cr, app.color("secondary_container"), sel.hoverBtn == 8 ? 1.0 : 0.7);
-        cairo_fill(cr);
-        {
-            const auto [lw, lh] = textW("Open the site", "Sans Bold 11");
-            text("Open the site", "Sans Bold 11", G.keyOpen.x + (G.keyOpen.w - lw) / 2.0, G.keyOpen.y + (G.keyOpen.h - lh) / 2.0, app.color("on_secondary_container"));
-        }
-        {
-            const std::string note = "Saved in your system keyring (GNOME Keyring, KWallet…), never in a file.";
-            const auto [nw, nh] = textW(note, "Sans 9");
-            const double nx = c.x + (c.w - (nw + 24)) / 2.0, ny = c.y + 392;
-            (void)nh;
-            drawIcon(cr, "lock-keyhole", nx, ny, 16, app.color("on_surface_variant"), false);
-            text(note, "Sans 9", nx + 22, ny + 1, app.color("on_surface_variant"));
-        }
-    } else if (sel.files.empty()) {
+    if (sel.files.empty()) {
         const std::string& kind = sel.cats[std::clamp(sel.cat, 0, static_cast<int>(sel.cats.size()) - 1)].second;
         std::string msg = !sel.query.empty() && !onlineList ? "Nothing matches “" + sel.query + "”"
                         : kind == "fav" ? "No favorites yet: the star on a wallpaper adds it here."
@@ -1499,9 +1362,6 @@ void closeSelector(App& app) {
     sel.onlineItems.clear();
     sel.onlineProvider.clear();
     ++sel.onlineGen;
-    std::fill(sel.keyInput.begin(), sel.keyInput.end(), '\0');
-    sel.keyInput.clear();
-    sel.keyPanel = sel.keyReveal = sel.keySaving = false;
     sel.confirmPath.clear();
     sel.hoverTile = sel.hoverChip = sel.hoverMode = sel.hoverNav = sel.hoverBtn = -1;
     sel.kbFocus = false;
@@ -1561,7 +1421,6 @@ void openSelector(App& app, const std::string& connector = {}) {
     loadOnlinePrefs(sel);
     sel.onlineProvider.clear();
     sel.onlineItems.clear();
-    sel.keyPanel = sel.keyReveal = sel.keySaving = false;
     sel.onlineState = 0;
     sel.onlineError.clear();
     sel.modeT = sel.modeTarget = app.cfg.colorMode == "dark" ? 1 : 0;
@@ -1654,7 +1513,7 @@ void rememberWallpaper(App& app, const std::string& wallpaper) {
 
 void applyWallpaperDestination(App& app, const std::string& wallpaper, const WallpaperDestination& destination) {
     if (wallpaper.empty()) return;
-    if (destination.connector.empty()) { applyTheme(app, wallpaper); return; }
+    if (destination.connector.empty()) { applyTheme(app, wallpaper, true); return; }
     if (!app.cfg.perMonitorWallpapers) return;
     Selector& sel = app.sel;
     sel.onlineError.clear();
@@ -1673,12 +1532,12 @@ void applyWallpaperDestination(App& app, const std::string& wallpaper, const Wal
     }
 }
 
-void applyTheme(App& app, const std::string& wallpaper) {
+void applyTheme(App& app, const std::string& wallpaper, bool clearOverrides) {
     if (wallpaper.empty()) return;
     // The still picture of the playing video (dark/light switch and the like re-apply app.wallpaper): the palette changes, the video stays.
     if (wallpaper.find("/rei/video-stills/") != std::string::npos) {
         changeWallpaper(app, wallpaper);
-        runPalette(app, wallpaper, true);
+        runPalette(app, wallpaper, true, clearOverrides);
         return;
     }
     rememberWallpaper(app, wallpaper);
@@ -1689,7 +1548,7 @@ void applyTheme(App& app, const std::string& wallpaper) {
         if (!still.empty()) picture = still;
     }
     changeWallpaper(app, picture);
-    runPalette(app, picture, true);
+    runPalette(app, picture, true, clearOverrides);
     app.videoPaused = false;  // (a new player is running)
     videoWallpaper(isVideoPath(wallpaper) && picture != wallpaper ? "start" : "stop", wallpaper);
 }
@@ -1776,9 +1635,6 @@ void selectCategory(App& app, int idx) {
     sel.onlineProvider.clear();
     sel.onlineItems.clear();
     sel.onlineState = 0;
-    sel.keyPanel = false;
-    std::fill(sel.keyInput.begin(), sel.keyInput.end(), '\0');
-    sel.keyInput.clear();
     sel.query.clear();
     rebuildSelectorList(app);
 }
@@ -1842,7 +1698,7 @@ void selectorClick(App& app) {
     }
     {
         const SelGeom sg = selGeom(sel);
-        if (!sel.query.empty() && !sel.keyPanel && sg.search.contains(app.pointerX, app.pointerY) && app.pointerX < (sg.targetButton.w > 0 ? sg.targetButton.x - 120 : sg.search.x + sg.search.w - 120)) {
+        if (!sel.query.empty() && sg.search.contains(app.pointerX, app.pointerY) && app.pointerX < (sg.targetButton.w > 0 ? sg.targetButton.x - 120 : sg.search.x + sg.search.w - 120)) {
             textsel::Field f(sel.query, sel.qCur, sel.qAnc);
             const bool shift = app.xkbState && xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
             const int n = sel.qClicks.press(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), app.pointerX, app.pointerY);
@@ -1879,16 +1735,6 @@ void selectorClick(App& app) {
         if (i < kWallhavenSorts.size() && kWallhavenSorts[i].second != sel.onlineSort) { sel.onlineSort = kWallhavenSorts[i].second; saveOnlinePrefs(sel); onlineSearch(app); }
     } else if (sel.hoverBtn >= 30 && sel.hoverBtn < 33) {
         if (sel.hoverBtn - 30 != sel.onlineRes) { sel.onlineRes = sel.hoverBtn - 30; saveOnlinePrefs(sel); onlineSearch(app); }
-    } else if (sel.hoverBtn == 6) {
-        sel.keyPanel = true;
-        sel.keyMsg.clear();
-        sel.files.clear();
-    } else if (sel.hoverBtn == 7) {
-        onlineSaveKey(app);
-    } else if (sel.hoverBtn == 8) {
-        runDetached({"xdg-open", sel.onlineProvider == "unsplash" ? "https://unsplash.com/developers" : "https://www.pexels.com/api/"});
-    } else if (sel.hoverBtn == 9) {
-        sel.keyReveal = !sel.keyReveal;
     } else if (sel.hoverBtn == 10) {
         onlineFetch(app, 1, false);
     } else if (sel.hoverBtn == 0) {

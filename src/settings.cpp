@@ -1,4 +1,5 @@
 #include <cairo.h>
+#include "fileutil.h"
 #include "jsonmini.h"
 #include "identity.h"
 #include "hotcorners.h"
@@ -75,11 +76,8 @@ struct Rect {
     bool contains(double px, double py) const { return px >= x && px < x + w && py >= y && py < y + h; }
 };
 
-std::string homeDir() { const char* h = std::getenv("HOME"); return h ? h : ""; }
-std::string stateDir() {
-    const char* d = std::getenv("XDG_STATE_HOME");
-    return (d ? std::string(d) : homeDir() + "/.local/state") + "/rei";
-}
+std::string dataHome() { const char* x = std::getenv("XDG_DATA_HOME"); return x && *x ? std::string(x) : homeDir() + "/.local/share"; }
+std::string configDir() { return dataHome() + "/rei"; }
 std::string projectDir() {
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
@@ -89,19 +87,10 @@ std::string projectDir() {
         for (int i = 0; i < 2; i++) p = p.substr(0, p.rfind('/'));
         if (access((p + "/assets").c_str(), R_OK) == 0) return p;
     }
-    return homeDir() + "/.config/rei";
+    // Installed files: $XDG_DATA_HOME/rei/runtime (the user's settings stay one level up).
+    return configDir() + "/runtime";
 }
 std::string assetsDir() { return projectDir() + "/assets"; }
-std::string configHome() { const char* x = std::getenv("XDG_CONFIG_HOME"); return x && *x ? std::string(x) : homeDir() + "/.config"; }
-std::string dataHome() { const char* x = std::getenv("XDG_DATA_HOME"); return x && *x ? std::string(x) : homeDir() + "/.local/share"; }
-std::string configDir() { return dataHome() + "/rei"; }
-std::string configPath() {
-    const std::string now = configDir() + "/config.json";
-    if (access(now.c_str(), F_OK) == 0) return now;
-    for (const std::string& old : {configHome() + "/rei-user/config.json", projectDir() + "/config.json"})
-        if (access(old.c_str(), F_OK) == 0) return old;
-    return now;
-}
 std::string pageFile() { return stateDir() + "/settings-page"; }
 void savePage();
 double searchFlash(int pi, int ri);  // (Search, below)
@@ -110,19 +99,8 @@ void ruleSend(const std::string& key, const std::string& value);
 std::string colorsPath() { return stateDir() + "/generated/colors.json"; }
 std::string runtimeDir() { const char* d = std::getenv("XDG_RUNTIME_DIR"); return d ? d : "/tmp"; }
 
-std::string readFile(const std::string& path) {
-    std::ifstream f(path);
-    std::stringstream ss;
-    ss << f.rdbuf();
-    return ss.str();
-}
-
 bool widgetEnabled(const std::string& name) {  // The shell writes these files under ~/.local/state; XDG_STATE_HOME is not followed.
     return readFile(homeDir() + "/.local/state/rei/" + name + ".txt").find("enabled\t1") != std::string::npos;
-}
-time_t mtimeOf(const std::string& path) {
-    struct stat st{};
-    return stat(path.c_str(), &st) == 0 ? st.st_mtime : 0;
 }
 
 bool widgetEnabled(const std::string& name);
@@ -148,9 +126,6 @@ std::string ipc(const std::string& cmd) {
     return reply;
 }
 
-bool jsonValue(const std::string& text, const std::string& key, std::string& out) {
-    return jsonmini::field(text, key.c_str(), out);
-}
 bool jsonValueIs(const std::string& t, const char* key, const char* want) {
     std::string v;
     return jsonValue(t, key, v) && v == want;
@@ -267,7 +242,6 @@ std::vector<Page> makePages() {
         {Slider, "fontWeightText", "Text weight", "How heavy the normal text is, with a variable font like Google Sans Flex. 450 is the default.", {}, 300, 700, 10, ""},
         {Slider, "fontWeightTitle", "Title weight", "How heavy bold text and titles are. 550 is the default.", {}, 400, 900, 10, ""},
         {Action, "fontWeightReset", "Default weights", "Back to 450 for the text and 550 for the titles.", {}, 0, 100, 1, "Reset"},
-        {Toggle, "materialIcons", "Material Symbols", "Use Google's Material Symbols for every icon instead of the built-in set.", {}},
         {Slider, "iconScale", "Icon size", "How big the icons of the shell are, in either icon set. 100% is the original size.", {}, 60, 150, 10, "%"},
         {IconStyle, "iconStyle", "Icon style", "The look of the Solar icons.", {{"line-duotone", "Line duotone"}, {"filled-color", "Filled color"}}},
         {ThemeCards, "theme", "Themes", "Ready-made palettes instead of colors taken from the wallpaper. Add your own with the last card, or drop a .json in ~/.local/share/rei/themes (see schemes/README.md)."},
@@ -284,6 +258,8 @@ std::vector<Page> makePages() {
     p.push_back({"Bar", "slider-minimalistic-horizontal", {
         {Choice, "barPosition", "Position", "Which edge of the screen the bar sits on.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
         {Choice, "barStyle", "Style", "Shape of the bar.", {{"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"hug", "Hug"}, {"notch", "Notch"}, {"split", "Split hug"}}},
+        {Choice, "barAutoHide", "Bar visibility", "Off: the bar is always shown. Auto: the bar hides while the active window of the current workspace is fullscreen or maximized; it shows when there is a floating window or no window at all.", {{"0", "Off"}, {"1", "Auto"}}},
+        {Toggle, "barHidden", "Bar manual hidden", "The bar is hidden even in Off mode. `rei bar toggle` flips it.", {}},
         {Slider, "notchWidth", "Notch width", "How wide the Notch bar is, as a share of the screen. 0 makes it only as wide as its widgets need.", {}, 0, 100, 5, "%"},
         {Slider, "islandRounding", "Island rounding", "How round the corners of each island are, as a share of its height. 50 makes them fully round.", {}, 0, 50, 1, "%"},
         {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of the bar that replaces the avatar, the clock and the media widget: the avatar and the time, or the cover and a visualizer while music plays. Island and Split hug bars only.", {}},
@@ -351,13 +327,6 @@ std::vector<Page> makePages() {
         {Slider, "resWarnCpu", "CPU warning", "It turns red at this load.", {}, 50, 100, 5, "%"},
         {Slider, "resWarnMem", "RAM warning", "It turns red at this use.", {}, 50, 100, 5, "%"},
         {Slider, "resWarnSwap", "Swap warning", "It turns red at this use.", {}, 50, 100, 5, "%"},
-        {Toggle, "aiClaude", "Claude Code", "The tokens used in the current 5 hour window, as a percentage. It shows only while Claude Code has left data on this machine.", {}},
-        {Slider, "aiTokenLimit", "Claude limit", "How many thousands of tokens count as 100 % of the window. Anthropic does not publish the number of your plan, so set the one you reach.", {}, 100, 5000, 100, "k"},
-        {Toggle, "aiCodex", "Codex", "The usage limit Codex reports. It shows only while Codex has left data on this machine.", {}},
-        {Toggle, "aiCodexResets", "Codex resets", "Show the usage resets available on your account, as a number on the icon and a list in the popup. To know them it asks Codex over the network with your own login, every 5 minutes (read only). Off unless you switch it on.", {}},
-        {Choice, "aiCodexPercent", "Codex percentage", "Show the percentage left or used for Codex.", {{"available", "Remaining"}, {"used", "Used"}}},
-        {Choice, "aiCodexResetFormat", "Codex reset time format", "Show how long until each limit resets, or show the local reset time with a date for the weekly limit.", {{"countdown", "Countdown"}, {"local", "Local time"}}},
-        {Choice, "aiCodexWindow", "Codex bar limit", "Choose which Codex limit the bar displays.", {{"5h", "5h"}, {"weekly", "Weekly"}}},
     }});
     p.push_back({"Interface", "layers-minimalistic", {
         {Toggle, "animEnabled", "Animations", "Popups, menus, the launcher and the wallpaper picker grow and settle with a motion. Off: they appear and go at once.", {}},
@@ -379,7 +348,7 @@ std::vector<Page> makePages() {
         {Choice, "lockAnimation", "Lock animation", "How the lock screen comes in and goes out. Split: two halves slide in from the top and bottom (or from the sides) and meet in the middle. Shape: the shape of the centered wallpaper grows from the center until it fills the screen, and shrinks back when you unlock. Zoom: the lock screen settles from a bigger picture with a small rebound, fading in over the desktop.", {{"none", "None"}, {"split_h", "Split top and bottom"}, {"split_v", "Split sides"}, {"shape", "Shape"}, {"zoom", "Zoom"}}},
         {Choice, "lockAnimationPace", "Lock animation pace", "Choose how quickly the lock screen moves.",
          {{"classic", "Classic"}, {"snappy", "Snappy"}}},
-        {Toggle, "unlockKeyring", "Unlock the keyring", "When you unlock the lock screen, also unlock the password keyring (gnome-keyring) with the same password, so apps do not ask for it again. Your API keys for the online wallpapers live there.", {}},
+        {Toggle, "unlockKeyring", "Unlock the keyring", "When you unlock the lock screen, also unlock the password keyring (gnome-keyring) with the same password, so apps do not ask for it again.", {}},
         {Toggle, "lockPlayer", "Show the player", "While music plays, the lock screen shows the title, the artist and the controls on the right side.", {}},
         {Choice, "lockScreens", "Lock screen monitors", "Pick the screens that show the full lock screen. Other screens show the dimmed wallpaper.", {}},
         {Toggle, "sys:greeter", "Login screen", "The rei screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.", {}},
@@ -563,7 +532,7 @@ std::vector<Page> makePages() {
     for (auto& pg : p) {
         if (pg.name == "General") sections(pg, {{"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
-        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"aiClaude", "AI usage"}});
+        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"barAutoHide", "Position & Style"}, {"barHidden", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}});
         else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"rule:add", "Rules"}, {"mangoReset", "Reset"}});
         else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
@@ -589,7 +558,7 @@ struct ModInfo { const char* id; const char* label; const char* icon; };
 const ModInfo kMods[] = {{"workspaces", "Workspaces", "widget-4"}, {"media", "Player", "music-note"}, {"quickactions", "Quick actions", "bolt"},
                          {"network", "Network", "wi-fi-router"}, {"volume", "Volume", "volume-loud"}, {"bluetooth", "Bluetooth", "bluetooth"}, {"drives", "Removable drives", "flash-drive"}, {"privacy", "Privacy indicators", "shield-check"}, {"clock", "Clock", "clock-circle"},
                          {"notifications", "Notifications", "bell"}, {"settings", "Settings", "settings"}, {"avatar", "Avatar", "user-circle"}, {"battery", "Battery", "battery-full"}, {"systray", "System tray", "widget-2"}, {"resources", "Resources", "cpu"}, {"launcher", "Launcher", "magnifer"}, {"power", "Power", "power"}, {"tools", "Tools", "ruler-pen/list"}, {"updates", "Updates", "download-square"},
-                         {"weather", "Weather", "cloud-sun"}, {"aiusage", "AI usage", "magic-stick-3"}, {"keyboard", "Keyboard layout", "keyboard"}, {"activewindow", "Active window", "window-frame"}, {"divider", "Divider", "menu-dots"},
+                         {"weather", "Weather", "cloud-sun"}, {"keyboard", "Keyboard layout", "keyboard"}, {"activewindow", "Active window", "window-frame"}, {"divider", "Divider", "menu-dots"},
                          {"visualizer", "Visualizer", "soundwave"}, {"docktopanel", "Dock to panel", "layers-minimalistic"}, {"layout", "Layout", "widget-5"}};
 const ModInfo* modInfo(const std::string& id) {
     for (const auto& m : kMods) if (id == m.id) return &m;
@@ -638,6 +607,7 @@ struct App {
     wp_cursor_shape_manager_v1* cursorMgr = nullptr;
     wp_cursor_shape_device_v1* cursorDev = nullptr;
     wl_surface* surface = nullptr;
+    wl_callback* frameCallback = nullptr;  // one draw per compositor frame: a timer alone lands between vsyncs and judders
     hidpi::SurfaceScale scale;
     xdg_surface* xsurface = nullptr;
     xdg_toplevel* toplevel = nullptr;
@@ -657,7 +627,7 @@ struct App {
     Clock::time_point animStart;
     double scroll = 0;
     time_t colorsStamp = 0, configStamp = 0;
-    std::string iconStyle = "line-duotone";
+    std::string iconStyle = "filled-color";
 
     double px = 0, py = 0;
     bool inside = false;
@@ -771,7 +741,7 @@ void loadConfig() {
     const std::string t = readFile(configPath());
     g.val["hotCornerActions"].clear();
     jsonValue(t, "hotCornerActions", g.val["hotCornerActions"]);
-    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"switcherStyle", "grid"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"materialIcons", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"templateFoot", "0"}, {"aiClaude", "1"}, {"aiCodex", "1"}, {"aiTokenLimit", "1000"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"hideEmptyWorkspaces", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
+    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"switcherStyle", "grid"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"templateFoot", "0"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"hideEmptyWorkspaces", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
         g.val.insert(d);
     if (const std::string zoom = ipc("magnifier get"); !zoom.empty() && std::isdigit(static_cast<unsigned char>(zoom[0]))) g.val["magnifier"] = zoom.substr(0, 3);
     g.val.insert({"mediaAlways", "0"});
@@ -782,10 +752,6 @@ void loadConfig() {
     g.val.insert({"mediaClickPopupPosition", "widget"});
     g.val.insert({"notificationPanelPosition", "widget"});
     g.val.insert({"controlCenterShortcutPosition", "end"});
-    g.val.insert({"aiCodexPercent", "used"});
-    g.val.insert({"aiCodexResets", "0"});
-    g.val.insert({"aiCodexWindow", "5h"});
-    g.val.insert({"aiCodexResetFormat", "countdown"});
     g.val.insert({"updatesEnable", "1"});
     for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"hotCornerWidth", "6"}, {"hotCornerHeight", "6"}, {"hotCornerVisible", "0"}, {"hotCornerHover", "0"}}) g.val.insert(d);
     g.val.insert({"cornerTL", "none"});
@@ -808,6 +774,8 @@ void loadConfig() {
     g.val.insert({"lockPlayer", "1"});
     g.val.insert({"frameColor", "black"});
     g.val.insert({"barFollowsFrame", "0"});
+    g.val.insert({"barAutoHide", "0"});
+    g.val.insert({"barHidden", "0"});
     g.val.insert({"lockOnStart", "0"});
     g.val.insert({"lockAnimation", "none"});
     g.val.insert({"lockAnimationPace", "snappy"});
@@ -864,6 +832,8 @@ void loadConfig() {
     g.val["collagePrimary"] = "1";
     g.val["collageTree"] = kCollageDefaultTree;
     g.val.insert({"cookieTime", "1"});
+    g.val.insert({"barAutoHide", "0"});
+    g.val.insert({"barHidden", "0"});
     g.val.insert({"cookieDial", "full"});
     g.val.insert({"cookieHour", "fill"});
     g.val.insert({"cookieMinute", "medium"});
@@ -967,10 +937,9 @@ void loadConfig() {
     loadWidgetStates();
     if (g.focusRow < 0) g.configStamp = mtimeOf(configPath());
     {
-        const std::string st = g.val.count("iconStyle") ? g.val["iconStyle"] : "line-duotone";
-        g.iconStyle = (st == "filled-color") ? "filled-color" : "line-duotone";
+        const std::string st = g.val.count("iconStyle") ? g.val["iconStyle"] : "filled-color";
+        g.iconStyle = st == "line-duotone" ? "line-duotone" : "filled-color";
     }
-    matsym::enabled() = g.val.count("materialIcons") && g.val["materialIcons"] == "1";
     loadColors();
     if (g_profPic != (g.val.count("avatarPicture") ? g.val["avatarPicture"] : "") || g_profName != (g.val.count("displayName") ? g.val["displayName"] : "")) loadProfile();
 }
@@ -1514,7 +1483,6 @@ void sendSet(const std::string& key, const std::string& value) {
         const std::string fam = key == "fontFamily" ? (value == "-" ? "" : value) : (g.val["fontFamily"] == "-" ? "" : g.val["fontFamily"]);
         applyShellFont(fam, std::atoi(g.val["fontWeightText"].c_str()), std::atoi(g.val["fontWeightTitle"].c_str()));
     }
-    if (key == "materialIcons") matsym::enabled() = value == "1";
     g.configStamp = 0;
 }
 
@@ -1621,12 +1589,12 @@ cairo_surface_t* iconMaskIn(const std::string& style, const std::string& name, i
 
 cairo_surface_t* iconMask(const std::string& name, int size, bool bold = false) {
     static std::map<std::string, cairo_surface_t*> cache;
-    const std::string key = (bold ? "bold!" : g.iconStyle) + "/" + name + "/" + std::to_string(size) + (matsym::enabled() ? "|m" : "");
+    const std::string key = (bold ? "bold!" : g.iconStyle) + "/" + name + "/" + std::to_string(size);
     if (auto it = cache.find(key); it != cache.end()) return it->second;
-    cairo_surface_t* mask = matsym::makeMask(name, bold, size);
-    for (const std::string& st : {g.iconStyle, std::string("line-duotone")}) {
+    cairo_surface_t* mask = nullptr;
+    for (const std::string& st : {g.iconStyle, std::string("filled-color")}) {
         if (mask) break;
-        const std::string path = assetsDir() + "/icons/" + st + "/" + (name == "widget" ? "widget" : matsym::baseName(name)) + ".svg";
+        const std::string path = assetsDir() + "/icons/" + st + "/" + (name == "widget" ? "widget" : name) + ".svg";
         if (access(path.c_str(), R_OK) != 0) continue;
         if (RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr)) {
             mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
@@ -2765,7 +2733,6 @@ bool rowAvailable(const Row& r) {
     if (r.key == "islandClick") return g.val["dynamicIsland"] == "1" && (g.val["barStyle"] == "island" || g.val["barStyle"] == "split");
     if (r.key == "dynamicIsland") return g.val["barStyle"] == "island" || g.val["barStyle"] == "split";
     if (r.key == "islandRounding") return g.val["barStyle"] == "island";
-    if (r.key == "iconStyle") return g.val["materialIcons"] != "1";
     if (r.key == "workspaces") return moduleUsed("workspaces");
     if (r.key == "workspaceStyle") {  // the full list, or Dots / M3 only in the group styles
         const bool grp = (g.val["barPosition"] == "top" || g.val["barPosition"] == "bottom") && g.val["groupStyle"] != "free";
@@ -2785,8 +2752,6 @@ bool rowAvailable(const Row& r) {
     }
     for (const char* k : {"resCpu", "resRam", "resTemp", "resDisk", "resSwap", "resValue", "resInterval", "resWarnCpu", "resWarnMem", "resWarnSwap"})
         if (r.key == k) return moduleUsed("resources");
-    if (r.key == "aiCodexWindow" || r.key == "aiCodexResetFormat" || r.key == "aiCodexPercent" || r.key == "aiCodexResets") return moduleUsed("aiusage") && g.val["aiCodex"] == "1";
-    if (r.key == "aiClaude" || r.key == "aiCodex" || r.key == "aiTokenLimit") return moduleUsed("aiusage");
     return true;
 }
 std::vector<std::string> sectionNames(const Page& pg) {
@@ -4718,8 +4683,11 @@ void drawSearchPill(cairo_t* cr) {
 }
 
 void motion();
+void onFrameDone(void*, wl_callback* cb, uint32_t) { wl_callback_destroy(cb); g.frameCallback = nullptr; }
+const wl_callback_listener kFrameListener = {onFrameDone};
+
 void render() {
-    if (!g.configured || !g.surface) return;
+    if (!g.configured || !g.surface || g.frameCallback) return;
     g_galMade = 0;
     syncTabAnims();
     const int W = g.width, H = g.height;
@@ -4880,6 +4848,8 @@ void render() {
     wl_buffer* buf = hidpi::buffer(hf, g.shm);
     if (!buf) return;
     wl_buffer_add_listener(buf, &kBufferListener, nullptr);
+    g.frameCallback = wl_surface_frame(g.surface);
+    if (g.frameCallback) wl_callback_add_listener(g.frameCallback, &kFrameListener, nullptr);
     hidpi::present(g.surface, buf, hf, g.scale);
     g.dirty = false;
     if (!g.drag.on && g.dragHit < 0 && g.animT >= 1) motion();
@@ -5254,7 +5224,11 @@ void click() {
         if (h.opt >= 0 && h.opt < static_cast<int>(tr.opts.size())) {
             const std::string id = tr.opts[h.opt].first;
             if (id == "+") importTheme();
-            else { sendSet("theme", id); loadThemeAccents(); }
+            else {
+                sendSet("theme", id);
+                if (id.empty()) sendSet("accent", "");  // "Wallpaper colors" also drops a fixed accent
+                loadThemeAccents();
+            }
         }
         g.dirty = true;
         return;
@@ -5726,8 +5700,7 @@ int main() {
         for (int c = 0; std::fscanf(f, "%d", &c) == 1;) savedChips.push_back(std::max(0, c));
         std::fclose(f);
     }
-    matsym::assetsDir() = assetsDir();
-    applyShellFont(fontFamilyFromConfig(configDir() + "/config.json"), fontWeightFromConfig(configDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(configDir() + "/config.json", "fontWeightTitle", 550));
+    applyShellFont(fontFamilyFromConfig(configPath()), fontWeightFromConfig(configPath(), "fontWeightText", 450), fontWeightFromConfig(configPath(), "fontWeightTitle", 550));
     g.display = wl_display_connect(nullptr);
     if (!g.display) { std::fprintf(stderr, "rei-settings: no Wayland display\n"); return 1; }
     g.registry = wl_display_get_registry(g.display);
@@ -5774,9 +5747,16 @@ int main() {
 
         const auto before = Clock::now();
         int timeout = 1000;
-        if (g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1)) timeout = g.refreshHz > 16 ? std::max(1, 1000 / g.refreshHz) : 16;  // at the panel's own rate, not a flat 16 ms between vsyncs
-        else if (g.focusRow >= 0 || g.searchOpen || g.createPid > 0 || g.updChecking || collagePickBusy()) timeout = 200;
+        if (!g.frameCallback && (g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1))) timeout = g.refreshHz > 16 ? std::max(1, 1000 / g.refreshHz) : 16;  // (a pending frame callback is the tick: it arrives at vsync)
+        else if (g.focusRow >= 0 || g.createPid > 0 || g.updChecking || collagePickBusy()) timeout = 200;
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
+        if (g.searchOpen) {  // the caret blinks: wake at its next change, and repaint only then (a flat 200 ms loop made it blink unevenly)
+            const long ms = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(before - g.caretReset).count() % 1000);
+            timeout = std::min(timeout, static_cast<int>(ms < 600 ? 600 - ms : 1000 - ms) + 1);
+            static bool caretOn = true;
+            const bool on = ms < 600;
+            if (on != caretOn) { caretOn = on; g.dirty = true; }
+        }
 
         pollfd pfd = {wl_display_get_fd(g.display), POLLIN, 0};
         if (poll(&pfd, 1, timeout) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
@@ -5811,12 +5791,12 @@ int main() {
             g.sideAnim.stepNow(before);
             g.dirty = true;
         }
+        static Clock::time_point lastSpring = before;
         if (g_springsMoving) {
-            static Clock::time_point lastSpring = before;
             stepSprings(std::chrono::duration<double>(before - lastSpring).count());
-            lastSpring = before;
             g.dirty = true;
         }
+        lastSpring = before;  // (also while idle: the first step of the next spring starts from a real frame, not a stale one)
         if (!g_splitOpen.empty() && g_splitT < 1) {
             g_splitT = std::min(1.0, std::chrono::duration<double>(now - g_splitStart).count() / 0.18);
             g.dirty = true;
@@ -5830,7 +5810,7 @@ int main() {
             if (!handleKey(g.repeatKey)) g.repeatKey = 0;
             g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
         }
-        if (g.focusRow >= 0 || g.searchOpen || g_galPending) { g.dirty = true; g_galPending = false; }
+        if (g.focusRow >= 0 || g_galPending) { g.dirty = true; g_galPending = false; }
         {
             static bool wasFlashing = false;
             const bool flashing = searchFlashing();
@@ -5872,6 +5852,7 @@ int main() {
     }
 
     if (g.focusRow >= 0) commitText();
+    if (g.frameCallback) wl_callback_destroy(g.frameCallback);
     wl_display_disconnect(g.display);
     return 0;
 }

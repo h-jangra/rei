@@ -1,6 +1,6 @@
 // Tools: the apps that start with the session (page_autostart.inc). They live in ~/.local/share/rei/autostart.tsv, one app per line:
 //   enabled (1/0) TAB workspace (0 = wherever the window opens, -1 = the special workspace) TAB name TAB icon TAB command
-// scripts/autostart.py starts them, in this order, when the session starts (the shell runs it once per login).
+// scripts/autostart.sh starts them, in this order, when the session starts (the shell runs it once per login).
 // Included by src/tools.cpp (inside its anonymous namespace).
 
 constexpr int kAsMaxWs = 20;      // two monitors: ten workspaces each
