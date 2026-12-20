@@ -1,6 +1,9 @@
 // What Images draws. Included once by images.cpp, inside its anonymous namespace.
 #pragma once
 
+bool convActive();
+void drawConvertView(cairo_t* cr, const Rect& area);
+
 bool hot(const Rect& r, int id, int arg = 0) {
     g.hits.push_back({r, id, arg});
     return g.hoverId == id && g.hoverArg == arg;
@@ -356,26 +359,35 @@ void drawHeader(cairo_t* cr, int W) {
         text(cr, "Images", x, y + (h - textHeight("Images", 20, true)) / 2, 20, true, color("on_surface"));
         x += nameW + 18;
     }
-    const bool several = g.siblings.size() > 1;
+    const bool converting = convActive();
     double rx = W - kPad - h;
     discButton(cr, {rx, y, h, h}, BtnClose, "close-circle", false, true);
     rx -= h + 6;
-    discButton(cr, {rx, y, h, h}, BtnSave, "diskette", false, false, 0, g.image && g.edits.dirty());
-    rx -= h + 6;
-    discButton(cr, {rx, y, h, h}, BtnTrash, "trash-bin-2", false, false, 0, !g.path.empty());
-    rx -= h + 6;
-    discButton(cr, {rx, y, h, h}, BtnCopy, "copy", false, false, 0, g.image != nullptr);
-    rx -= h + 6;
-    discButton(cr, {rx, y, h, h}, BtnRotate, "restart", false, false, 0, g.image != nullptr);
-    rx -= h + 6;
-    discButton(cr, {rx, y, h, h}, BtnEdit, "pen", g.editing, false, 0, g.image != nullptr);
-    rx -= h + 6;
-    discButton(cr, {rx, y, h, h}, BtnOpen, "folder-open");
-    rx -= h + 6;
-    discButton(cr, {rx, y, h, h}, BtnNext, "arrow-right", false, false, 0, several);
-    rx -= h + 6;
-    discButton(cr, {rx, y, h, h}, BtnPrev, "arrow-left", false, false, 0, several);
-    rx -= 14;
+    if (converting) {
+        discButton(cr, {rx, y, h, h}, BtnConvert, "transfer-horizontal", true);
+        rx -= 14;
+        if (rx - x > 60) {
+            text(cr, "Convert & Batch Convert", x, y + (h - textHeight("Convert & Batch Convert", 15, true)) / 2, 15, true, color("on_surface_variant"), 1, rx - x, 1);
+        }
+        return;
+    }
+    if (g.editing) {  // the actions of an edit (the tools are on the bar below); Edit stays where it is, to leave again
+        discButton(cr, {rx, y, h, h}, BtnSave, "diskette", false, false, 0, g.image && g.edits.dirty());
+        rx -= h + 6;
+        discButton(cr, {rx, y, h, h}, BtnRotate, "restart", false, false, 0, g.image != nullptr);
+        rx -= h + 6;
+        discButton(cr, {rx, y, h, h}, BtnEdit, "pen", true, false, 0, g.image != nullptr);
+        rx -= h + 6;
+        discButton(cr, {rx, y, h, h}, BtnConvert, "transfer-horizontal", false);
+        rx -= 14;
+    } else {  // the actions of the view (the rest are on the keys)
+        discButton(cr, {rx, y, h, h}, BtnTrash, "trash-bin-2", false, false, 0, !g.path.empty());
+        rx -= h + 6;
+        discButton(cr, {rx, y, h, h}, BtnCopy, "copy", false, false, 0, g.image != nullptr);
+        rx -= h + 6;
+        discButton(cr, {rx, y, h, h}, BtnEdit, "pen", false, false, 0, g.image != nullptr);
+        rx -= 14;
+    }
     const double room = rx - x;
     if (room > 60 && g.image) {
         const im::Pt s = imageSize();
@@ -434,6 +446,11 @@ void drawWindow(cairo_t* cr, int W, int H) {
     Rect canvas;
     if (g.fullscreen) canvas = {0, 0, double(W), double(H)};
     else { drawHeader(cr, W); canvas = {kPad, kPad + kHead + 12, W - 2 * kPad, H - kPad - (kPad + kHead + 12)}; }
+    if (convActive()) {
+        drawConvertView(cr, canvas);
+        drawToast(cr, W, H);
+        return;
+    }
     drawCanvas(cr, canvas);
     if (g.editing && g.image) drawToolbar(cr, canvas);
     drawToast(cr, W, H);

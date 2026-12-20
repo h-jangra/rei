@@ -20,7 +20,7 @@ static bool sameColor(const Color& a, const Color& b, double eps = 0.01) {
 
 static void testLayout1080p() {
     const Layout l = computeLayout(1920, 1080);
-    CHECK(kTileCount == 11);
+    CHECK(kTileCount == 9);
     CHECK(kIconCount == 4);
     CHECK(near(l.hexR, 44.0));
     CHECK(near(l.hexW, 88.0));
@@ -29,10 +29,25 @@ static void testLayout1080p() {
     CHECK(near(l.cx, 960.0));
     CHECK(near(l.cy, 540.0));
     CHECK(near(l.tileCenter(kTileOrder[0]).x, 960.0) && near(l.tileCenter(kTileOrder[0]).y, 540.0));
-    CHECK(near(l.sleepBtn.x, 0.0) && near(l.sleepBtn.w, 66.0) && near(l.sleepBtn.h, 76.0));
-    CHECK(near(l.powerBtn.x + l.powerBtn.w, 1920.0) && near(l.powerBtn.w, 66.0) && near(l.powerBtn.h, 76.0));
+    CHECK(near(l.sleepBtn.x, 14.0) && near(l.sleepBtn.w, l.hexW) && near(l.sleepBtn.h, l.hexH));
+    CHECK(near(l.powerBtn.x + l.powerBtn.w, 1906.0) && near(l.powerBtn.w, l.hexW) && near(l.powerBtn.h, l.hexH));
+    CHECK(near(l.hostHex.x, l.cx) && l.hostHex.y > 0.0 && l.hostHex.y < 0.15 * l.H);
     CHECK(l.leftSpanEnd > l.leftSpanStart);
     CHECK(l.rightSpanEnd > l.rightSpanStart);
+
+    // 9 hexagons, symmetric about both axes, with the top and bottom tips gone.
+    int maxHy = 0, maxQ = 0;
+    for (const HexCoord& h : kTileOrder) {
+        maxHy = std::max(maxHy, std::abs(h.hy));
+        maxQ = std::max(maxQ, std::abs(h.q));
+    }
+    CHECK(maxHy == 2 && maxQ == 2);
+    CHECK(static_cast<int>(kTileOrder.size()) == kTileCount);
+    auto has = [](const HexCoord& c) {
+        for (const HexCoord& h : kTileOrder) if (h.q == c.q && h.hy == c.hy) return true;
+        return false;
+    };
+    for (const HexCoord& h : kTileOrder) CHECK(has({-h.q, -h.hy}) && has({h.q, -h.hy}));
 
     // Every inner-ring hexagon (indices 1..6) sits at exact honeycomb pitch dy from center.
     const Point ctr = l.tileCenter(kTileOrder[0]);
@@ -48,6 +63,27 @@ static void testLayout1080p() {
     CHECK(kTileOrder[4].q == -1 && kTileOrder[4].hy == 1);
 }
 
+static void testBackdropHoneycomb() {
+    const Layout l = computeLayout(1920, 1080);
+    const std::vector<HexCoord> hexes = backdropHexes(l);
+    CHECK(!hexes.empty());
+    for (const HexCoord& h : hexes) {
+        CHECK(((h.q + h.hy) % 2) == 0);
+        for (const HexCoord& t : kTileOrder) CHECK(!(h.q == t.q && h.hy == t.hy));
+        const Point p = l.tileCenter(h);
+        CHECK(p.x >= -l.hexR && p.x <= l.W + l.hexR && p.y >= -l.hexR && p.y <= l.H + l.hexR);
+    }
+    // The pattern reaches every corner of the screen.
+    for (const Point corner : {Point{0, 0}, Point{double(l.W), 0}, Point{0, double(l.H)}, Point{double(l.W), double(l.H)}}) {
+        double nearest = 1e9;
+        for (const HexCoord& h : hexes) {
+            const Point p = l.tileCenter(h);
+            nearest = std::min(nearest, std::hypot(p.x - corner.x, p.y - corner.y));
+        }
+        CHECK(nearest < l.dy);
+    }
+}
+
 static void testTypingAndRandomIcons() {
     const ThemePalette pal;
     State s;
@@ -60,7 +96,12 @@ static void testTypingAndRandomIcons() {
 
     s.onType(t0);
     {
-        const GridVisual v = s.evaluate(pal, t0 + std::chrono::milliseconds(50));
+        const GridVisual v = s.evaluate(pal, t0 + std::chrono::milliseconds(20));
+        CHECK(v.tiles[0].fillAlpha > 0.40 && v.tiles[0].fillAlpha < 1.0);
+        CHECK(v.tiles[0].showDot && v.tiles[0].dotAlpha > 0.0 && v.tiles[0].dotAlpha < 1.0);
+    }
+    {
+        const GridVisual v = s.evaluate(pal, t0 + std::chrono::milliseconds(100));
         CHECK(sameColor(v.tiles[0].fill, pal.activeFill) && near(v.tiles[0].fillAlpha, 1.0));
         CHECK(v.tiles[0].showDot && sameColor(v.tiles[0].dotColor, pal.activeDot));
     }
@@ -162,6 +203,7 @@ static void testBackspaceClearWrongAndUnlock() {
 
 int main() {
     testLayout1080p();
+    testBackdropHoneycomb();
     testTypingAndRandomIcons();
     testBackspaceClearWrongAndUnlock();
     std::printf("%d/%d checks passed\n", g_run - g_fail, g_run);

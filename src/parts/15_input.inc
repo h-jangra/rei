@@ -510,6 +510,15 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
         else if (rh == HitNone && app->hoverBar)  // the empty part of the bar: the control center opens where it was clicked
             toggleControlCenter(*app, false, app->hoverBar->connector, sideBar(*app) ? app->pointerY : app->pointerX);
         else if (rh == HitNotif) setDoNotDisturb(*app, !app->cfg.doNotDisturb);  // the alternate action of each widget
+        else if (rh == HitClock) {
+            if (setConfig(*app, "clockDate", app->cfg.clockDate ? "0" : "1").empty()) {
+                applyConfig(*app);
+                app->clockTime.clear();
+                updateClock(*app);
+                drawAll(*app);
+            }
+        }
+        else if (rh == kHitStatus + 3) { quickAction(*app, kQaPerf); drawAll(*app); }
         else if (rh == HitUpdates) startUpdatesNow(*app);
         else if (rh == HitVolume) runDetached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"});
         else if (rh == HitBluetooth) btTogglePower(*app);

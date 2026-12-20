@@ -13,7 +13,7 @@ const std::vector<std::string>& mangoConfigPaths() {
     const std::string home = std::getenv("HOME") ? std::getenv("HOME") : "";
     if (paths.empty() || home != cachedHome) {
         cachedHome = home;
-        paths = {home + "/.config/mango/config.conf", home + "/.config/mango/config.toml",
+        paths = {home + "/.config/mango/rei.toml", home + "/.config/mango/config.conf", home + "/.config/mango/config.toml",
                  "/etc/mango/config.conf", "/etc/mango/config.toml"};
     }
     return paths;
@@ -604,21 +604,6 @@ int wmWorkspaceCount() {
     const auto mons = mangoMonitorsNow();
     const auto* act = mangoActiveMonitor(mons);
     return act ? act->tagNum : 0;
-}
-
-bool wmAllMonitorsCoveredByFullscreen() {
-    if (wmKind() != Wm::Mango) return false;
-    const auto mons = mangoMonitorsNow();
-    if (mons.empty()) return false;
-    const auto clients = mangoClientsNow();
-    for (const auto& m : mons) {
-        bool covered = false;
-        for (const auto& c : clients) {
-            if (c.monitor == m.name && c.fullscreen && c.visible) { covered = true; break; }
-        }
-        if (!covered) return false;
-    }
-    return true;
 }
 
 bool wmMonitorCoveredByFullscreen(const std::string& conn) {

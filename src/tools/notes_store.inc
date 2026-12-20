@@ -71,9 +71,9 @@ std::string utcStamp() {
     return buf;
 }
 
-// Runs argv (no shell). `in` goes to its stdin, its stdout is collected into `out` (or dropped). The child is always reaped,
-// and killed when it takes longer than timeoutMs.
-bool runChild(const std::vector<std::string>& args, const std::string* in, std::string* out, int timeoutMs) {
+// Runs argv (no shell). `in` goes to its stdin, its stdout is collected into `out` (or dropped), up to outLimit bytes.
+// The child is always reaped, and killed when it takes longer than timeoutMs.
+bool runChild(const std::vector<std::string>& args, const std::string* in, std::string* out, int timeoutMs, size_t outLimit = kMaxPaste) {
     static const bool ignoreSigpipe = (signal(SIGPIPE, SIG_IGN), true);
     (void)ignoreSigpipe;
     int inPipe[2] = {-1, -1}, outPipe[2] = {-1, -1};
@@ -114,7 +114,7 @@ bool runChild(const std::vector<std::string>& args, const std::string* in, std::
             if (poll(&p, 1, left) <= 0) continue;
             const ssize_t n = read(outPipe[0], buf, sizeof buf);
             if (n <= 0) break;
-            if (out->size() < kMaxPaste) out->append(buf, static_cast<size_t>(n));
+            if (out->size() < outLimit) out->append(buf, static_cast<size_t>(n));
         }
         close(outPipe[0]);
     }
@@ -129,10 +129,25 @@ bool runChild(const std::vector<std::string>& args, const std::string* in, std::
 bool clipboardCopy(const std::string& s) { return runChild({"wl-copy"}, &s, nullptr, 2000); }
 bool clipboardPaste(std::string& s) {
     s.clear();
-    if (!runChild({"wl-paste", "--no-newline"}, nullptr, &s, 2000)) return false;
+    runChild({"wl-paste", "--no-newline", "--type", "text"}, nullptr, &s, 2000);
+    if (s.empty()) {  // (a clipboard that offers no text type: take what there is, but only if it is text)
+        s.clear();
+        if (!runChild({"wl-paste", "--no-newline"}, nullptr, &s, 2000) ||
+            !g_utf8_validate(s.data(), static_cast<gssize>(s.size()), nullptr)) { s.clear(); return false; }
+    }
     s = validUtf8(s.substr(0, kMaxPaste));
     s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
     return true;
+}
+// A picture on the clipboard (PNG first, then JPEG), as its bytes. Empty and false when there is none or it is too big.
+bool clipboardPasteImage(std::string& s) {
+    for (const char* type : {"image/png", "image/jpeg"}) {
+        s.clear();
+        if (!runChild({"wl-paste", "--no-newline", "--type", type}, nullptr, &s, 2000, ff::kMaxImage + 1)) continue;
+        if (!s.empty() && s.size() <= ff::kMaxImage) return true;
+    }
+    s.clear();
+    return false;
 }
 
 constexpr size_t kMaxLinkedNote = 16 * 1024 * 1024;

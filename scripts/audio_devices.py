@@ -16,8 +16,9 @@
   audio_devices.py [--fixture FILE] set sink|source NAME [PORT]
   audio_devices.py [--fixture FILE] profile sink|source CARD PROFILE
   audio_devices.py [--fixture FILE] connect sink|source MAC
+  audio_devices.py [--fixture FILE] cap PERCENT
       The actions. set makes NAME the default, sets its port, and moves the playing streams to it (sink inputs, and source
-      outputs that record a microphone, not a monitor).
+      outputs that record a microphone, not a monitor). cap lowers wired earphones and Bluetooth outputs to PERCENT (0: off).
 
 Rules: monitor sources (what every sink exposes for recording) are left out. A device whose ports are all unplugged is left
 out, and so is a port that is unplugged. Card profiles that would give an output or an input (HDMI, DisplayPort...) are
@@ -345,6 +346,29 @@ def set_default(backend, kind, name, port=""):
     return 0
 
 
+def is_personal_audio(dev):
+    """Wired earphones/headset or a Bluetooth audio device: what the safe-volume limit protects."""
+    props = dev.get("properties") or {}
+    if clean(props.get("device.bus")).lower() == "bluetooth":
+        return True
+    text = " ".join(clean(v) for v in (dev.get("name"), dev.get("description"), dev.get("active_port"),
+                                      props.get("device.icon_name"), props.get("device.form_factor"))).lower()
+    return any(word in text for word in ("headphone", "headset", "earphone", "earbud"))
+
+
+def cap_volume(backend, limit):
+    """Lower the volume of connected earphones and Bluetooth outputs to `limit` percent (never raises another device)."""
+    limit = max(0, min(50, int(limit)))
+    if limit <= 0:  # 0 is the off position of the slider
+        return 0
+    for dev in backend.lists("sinks"):
+        if is_monitor(dev) or not is_personal_audio(dev):
+            continue
+        if volume_of(dev) > limit:
+            backend.act("pactl", "set-sink-volume", dev.get("name", ""), f"{limit}%")
+    return 0
+
+
 def run_action(backend, argv):
     if len(argv) >= 3 and argv[0] == "set" and argv[1] in ("sink", "source"):
         return set_default(backend, argv[1], argv[2], argv[3] if len(argv) > 3 else "")
@@ -373,6 +397,11 @@ def main(argv, backend=None):
         return 0
     if argv[:1] in (["set"], ["profile"], ["connect"]):
         return run_action(backend, argv)
+    if argv[:1] == ["cap"] and len(argv) >= 2:
+        try:
+            return cap_volume(backend, int(argv[1]))
+        except ValueError:
+            return 2
     print(__doc__)
     return 2
 

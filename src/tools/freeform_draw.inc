@@ -150,6 +150,72 @@ void drawText(cairo_t* cr, const ff::Item& it, const Color& bg) {
     g_object_unref(l);
 }
 
+// A pasted picture, decoded once and kept while it is on the board: a big one must not be decoded every frame.
+// The decoded copy is at most 4096 pixels a side (the PNG itself keeps its full size), and the cache keeps a few.
+void capImageSize(GdkPixbufLoader* loader, gint w, gint h, gpointer) {
+    const int big = std::max(w, h);
+    if (big > 4096) gdk_pixbuf_loader_set_size(loader, std::max(1, w * 4096 / big), std::max(1, h * 4096 / big));
+}
+cairo_surface_t* imageSurface(const std::string& data) {
+    static std::map<std::string, cairo_surface_t*> cache;
+    if (auto it = cache.find(data); it != cache.end()) return it->second;
+    if (cache.size() >= 6) {
+        for (auto& entry : cache) if (entry.second) cairo_surface_destroy(entry.second);
+        cache.clear();
+    }
+    cairo_surface_t* out = nullptr;
+    GdkPixbufLoader* loader = gdk_pixbuf_loader_new();
+    g_signal_connect(loader, "size-prepared", G_CALLBACK(capImageSize), nullptr);
+    GError* err = nullptr;
+    bool ok = gdk_pixbuf_loader_write(loader, reinterpret_cast<const guchar*>(data.data()), data.size(), &err);
+    ok = ok && gdk_pixbuf_loader_close(loader, nullptr);
+    GdkPixbuf* pb = ok ? gdk_pixbuf_loader_get_pixbuf(loader) : nullptr;
+    const int pw = pb ? gdk_pixbuf_get_width(pb) : 0, ph = pb ? gdk_pixbuf_get_height(pb) : 0;
+    if (pb && pw > 0 && ph > 0) {
+        const int nch = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
+        out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+        if (cairo_surface_status(out) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(out); out = nullptr; }
+        else {
+            const guchar* px = gdk_pixbuf_get_pixels(pb);
+            unsigned char* dst = cairo_image_surface_get_data(out);
+            const int drs = cairo_image_surface_get_stride(out);
+            for (int y = 0; y < ph; y++)
+                for (int x = 0; x < pw; x++) {
+                    const guchar* q = px + y * rs + x * nch;
+                    const unsigned a = nch == 4 ? q[3] : 255;
+                    *reinterpret_cast<uint32_t*>(dst + y * drs + x * 4) = (a << 24) | (((q[0] * a + 127) / 255) << 16) | (((q[1] * a + 127) / 255) << 8) | ((q[2] * a + 127) / 255);
+                }
+            cairo_surface_mark_dirty(out);
+        }
+    }
+    if (err) g_error_free(err);
+    g_object_unref(loader);
+    cache[data] = out;  // (nullptr too: broken bytes are not tried again every frame)
+    return out;
+}
+bool imageSize(const std::string& data, double& w, double& h) {
+    cairo_surface_t* s = imageSurface(data);
+    if (!s) return false;
+    w = cairo_image_surface_get_width(s);
+    h = cairo_image_surface_get_height(s);
+    return w > 0 && h > 0;
+}
+void drawImage(cairo_t* cr, const ff::Item& it) {
+    if (it.pts.size() < 2 || !it.image) return;
+    cairo_surface_t* s = imageSurface(*it.image);
+    if (!s) return;
+    const int iw = cairo_image_surface_get_width(s), ih = cairo_image_surface_get_height(s);
+    const ff::Box b = shapeBox(it);
+    if (iw <= 0 || ih <= 0 || b.w <= 0 || b.h <= 0) return;
+    cairo_save(cr);
+    cairo_translate(cr, b.x, b.y);
+    cairo_scale(cr, b.w / iw, b.h / ih);
+    cairo_set_source_surface(cr, s, 0, 0);
+    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+    cairo_paint(cr);
+    cairo_restore(cr);
+}
+
 // The pill with the phrase on a link, centred on the middle of the arrow.
 bool linkLabelBox(const ff::Items& items, const ff::Item& link, bool editing, ff::Box& out) {
     ff::Pt a, b;
@@ -201,6 +267,7 @@ void drawItem(cairo_t* cr, const ff::Items& items, const ff::Item& it, const Col
         case ff::Item::Shape: drawShape(cr, it, bg); break;
         case ff::Item::Text: drawText(cr, it, bg); break;
         case ff::Item::Link: drawLink(cr, items, it, bg, editing); break;
+        case ff::Item::Image: drawImage(cr, it); break;
     }
 }
 

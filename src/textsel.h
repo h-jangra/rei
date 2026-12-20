@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace textsel {
 inline bool isContinuation(char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
@@ -151,6 +152,30 @@ struct Field {
         const size_t to = word ? nextWord(text, caret) : nextChar(text, caret);
         text.erase(caret, to - caret);
         anchor = caret;
+        return true;
+    }
+};
+
+// The undo history of one field: a snapshot of the text and the two offsets before each change.
+// The host keeps one next to its field and saves a snapshot whenever a key changed something.
+// shortcut: one step per change (typing is not grouped, there is no redo); group it if a field ever needs more.
+struct History {
+    struct State { std::string text; size_t caret = 0, anchor = 0; };
+    static constexpr size_t kLimit = 200;
+    std::vector<State> past;
+
+    void save(const std::string& text, size_t caret, size_t anchor) {
+        if (!past.empty() && past.back().text == text && past.back().caret == caret && past.back().anchor == anchor) return;
+        past.push_back({text, caret, anchor});
+        if (past.size() > kLimit) past.erase(past.begin());
+    }
+    bool undo(std::string& text, size_t& caret, size_t& anchor) {
+        if (past.empty()) return false;
+        State s = std::move(past.back());
+        past.pop_back();
+        text = std::move(s.text);
+        caret = s.caret;
+        anchor = s.anchor;
         return true;
     }
 };

@@ -706,12 +706,7 @@ void captureFinish(App& app, bool save) {
     std::string file = capCacheDir() + "/capture-copy.png";
     bool saved = false;
     if (save) {
-        std::string dir = app.cfg.screenshotDir.empty() ? "" : expandHome(app.cfg.screenshotDir);
-        if (dir.empty()) {
-            std::string pics = captureArgv({"xdg-user-dir", "PICTURES"});
-            while (!pics.empty() && (pics.back() == '\n' || pics.back() == ' ')) pics.pop_back();
-            dir = (pics.empty() ? homeDir() + "/Pictures" : pics) + "/Screenshots";
-        }
+        std::string dir = app.cfg.screenshotDir.empty() ? homeDir() + "/Pictures/Screenshots" : expandHome(app.cfg.screenshotDir);
         std::filesystem::create_directories(dir);
         char stamp[64];
         const std::time_t now = std::time(nullptr);

@@ -51,7 +51,6 @@ bool initMpv() {
     mpv_observe_property(g.mpv, 2, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(g.mpv, 3, "pause", MPV_FORMAT_FLAG);
     mpv_observe_property(g.mpv, 4, "eof-reached", MPV_FORMAT_FLAG);
-    mpv_observe_property(g.mpv, 5, "aid", MPV_FORMAT_STRING);
     setDouble("volume", g.volume);
     setFlag("mute", g.muted);
     return true;
@@ -98,7 +97,8 @@ void play(const std::string& path) {
     listSiblings(path);
     updateTitle();
     cmd({"loadfile", path.c_str(), "replace"});
-    setFlag("pause", false);
+    setFlag("pause", g_ed.active);
+    if (g_ed.active) edEnsureProbed();
     touch();
 }
 // Only files that are there (not addresses): the player opens what you chose in the window or gave on the command line.
@@ -154,6 +154,24 @@ void setVolume(double v) {
 }
 void toggleMute() { g.muted = !g.muted; setFlag("mute", g.muted); saveSettings(); touch(); }
 void toggleAutoplay() { g.autoplay = !g.autoplay; saveSettings(); say(std::string(("Continuous playback")) + ": " + (g.autoplay ? ("On") : ("Off"))); touch(); }
+vid::Proc g_shotProc;
+std::string g_shotPath;
+void saveScreenshot() {
+    if (!g.loaded || !g.hasVideo || g.path.empty() || g_shotProc.running()) return;
+    std::string dir;
+    const std::string cfg = readFile(configPath());
+    if (jsonValue(cfg, "screenshotDir", dir) && !dir.empty()) {
+        if (dir.rfind("~/", 0) == 0) dir = homeDir() + dir.substr(1);
+    } else dir = homeDir() + "/Pictures/Screenshots";
+    if (!vid::mkdirs(dir)) { say("Could not create screenshots folder"); return; }
+    const double pos = g_ed.active ? edPlayheadPos() : g.pos;
+    const std::string stem = vid::stemOf(g.path) + "_" + std::to_string(static_cast<long>(std::lround(std::max(0.0, pos) * 1000)));
+    std::string out = dir + "/" + stem + ".png";
+    for (int i = 2; vid::fileExists(out) && i < 1000; i++) out = dir + "/" + stem + "_" + std::to_string(i) + ".png";
+    g_shotPath = out;
+    if (!g_shotProc.start({"ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-ss", vid::fmtSec(pos), "-i", g.path, "-frames:v", "1", out}, false))
+        say("ffmpeg not found");
+}
 void cycleSpeed() { g.speed = vid::nextSpeed(g.speed); setDouble("speed", g.speed); say(std::string(("Speed")) + " " + vid::speedLabel(g.speed)); touch(); }
 // Goes to the next track of that kind ("sid" or "aid") and says which one it is.
 void cycleTrack(const char* prop, const char* label) {
@@ -211,10 +229,12 @@ void handleEvents() {
                 auto* p = static_cast<mpv_event_property*>(ev->data);
                 if (!p || p->format == MPV_FORMAT_NONE) break;
                 const std::string name = p->name;
-                if (name == "time-pos" && p->format == MPV_FORMAT_DOUBLE) g.pos = *static_cast<double*>(p->data);
+                if (name == "time-pos" && p->format == MPV_FORMAT_DOUBLE) {
+                    if (!(g_ed.active && edTimeLocked())) g.pos = *static_cast<double*>(p->data);
+                    else continue;
+                }
                 else if (name == "duration" && p->format == MPV_FORMAT_DOUBLE) g.dur = *static_cast<double*>(p->data);
                 else if (name == "pause" && p->format == MPV_FORMAT_FLAG) { g.paused = *static_cast<int*>(p->data) != 0; g.lastActivity = Clock::now(); }
-                else if (name == "aid" && p->format == MPV_FORMAT_STRING) { const char* v = *static_cast<char**>(p->data); g.audioOff = !v || std::string(v) == "no"; }
                 else if (name == "eof-reached" && p->format == MPV_FORMAT_FLAG) {
                     const bool eof = *static_cast<int*>(p->data) != 0;
                     if (eof && !g.ended) {
@@ -246,6 +266,7 @@ bool handleKey(uint32_t key) {
             default: return false;
         }
     }
+    if (g_ed.active) return edHandleKey(sym, shift, key);
     switch (sym) {
         case XKB_KEY_space: case XKB_KEY_k: case XKB_KEY_K: togglePause(); return false;
         case XKB_KEY_Left: seekBy(shift ? -30 : -5); return true;
@@ -255,6 +276,7 @@ bool handleKey(uint32_t key) {
         case XKB_KEY_Up: setVolume(g.volume + 5); return true;
         case XKB_KEY_Down: setVolume(g.volume - 5); return true;
         case XKB_KEY_m: case XKB_KEY_M: toggleMute(); return false;
+        case XKB_KEY_e: case XKB_KEY_E: toggleEditor(); return false;
         case XKB_KEY_c: case XKB_KEY_C: toggleAutoplay(); return false;
         case XKB_KEY_f: case XKB_KEY_F: case XKB_KEY_F11: toggleFullscreen(); return false;
         case XKB_KEY_Escape: if (g.fullscreen) toggleFullscreen(); return false;
@@ -279,12 +301,16 @@ void setHoverImpl() {
 void updateCursor() {
     if (!g.cursorMgr || !g.pointer || !g.inside) return;
     if (!g.cursorDev) g.cursorDev = wp_cursor_shape_manager_v1_get_pointer(g.cursorMgr, g.pointer);
-    const bool hide = g.loaded && !g.paused && !controlsShown();
+    const bool hide = !g_ed.active && g.loaded && !g.paused && !controlsShown();
     if (hide) {  // the pointer goes away with the controls
         if (!g.cursorHidden) { wl_pointer_set_cursor(g.pointer, g.enterSerial, nullptr, 0, 0); g.cursorHidden = true; }
         return;
     }
-    int shape = g.hoverId == None || g.hoverId == Canvas ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
+    const bool nearHandle = g_ed.active && g.hoverId == EdTimeline && edHitHandle(g.px) != 0;
+    int shape = g_ed.active && (g_ed.drag == EditorState::DragStart || g_ed.drag == EditorState::DragEnd || nearHandle)
+                    ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE
+                : g.hoverId == None || g.hoverId == Canvas ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT
+                : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
     if (shape == g.cursorShape && !g.cursorHidden) return;
     g.cursorHidden = false;
     g.cursorShape = shape;
@@ -301,13 +327,15 @@ void dragSeek() {
 void dragVolume() { setVolume(vid::barFraction(g.px, g.volumeBar.x, g.volumeBar.w) * 130.0); }
 
 void onMotion() {
-    touch();
+    if (!g_ed.active) touch();
+    if (g_ed.active && g_ed.drag != EditorState::NoDrag) { edDragTo(g.px); updateCursor(); return; }
     if (g.seeking) { dragSeek(); return; }
     if (g.draggingVolume) { dragVolume(); return; }
     setHover();
 }
 void onRelease(uint32_t button) {
     if (button != 0x110) return;
+    if (g_ed.active) { edRelease(); setHover(); }
     if (g.seeking) { g.seeking = false; seekTo(g.seekFraction, true); g.pos = g.seekFraction * g.dur; g.dirty = true; }
     g.draggingVolume = false;
 }
@@ -315,8 +343,21 @@ void onClick(uint32_t button) {
     setHoverImpl();  // (what is under the pointer now, not at the last motion)
     touch();
     if (button != 0x110) return;
+    if (g_ed.active) {
+        if (g_ed.editingTime >= 0) edCommitTimeEdit();
+        switch (g.hoverId) {
+            case BtnOpen: startOpenDialog(); return;
+            case BtnEdit: toggleEditor(); return;
+            case BtnClose: g.running = false; return;
+            case BtnPlay: edTogglePlay(); return;
+            case BtnMute: toggleMute(); return;
+            case BtnShot: saveScreenshot(); return;
+            default: edHandleClick(g.hoverId, g.px); return;
+        }
+    }
     switch (g.hoverId) {
         case BtnOpen: startOpenDialog(); return;
+        case BtnEdit: toggleEditor(); return;
         case BtnClose: g.running = false; return;
         case BtnPlay: togglePause(); return;
         case BtnPrev: navigate(-1); return;
@@ -325,7 +366,7 @@ void onClick(uint32_t button) {
         case BtnSpeed: cycleSpeed(); return;
         case BtnAuto: toggleAutoplay(); return;
         case BtnSubs: cycleTrack("sid", ("Subtitles")); return;
-        case BtnAudio: cycleTrack("aid", ("Audio")); return;
+        case BtnShot: saveScreenshot(); return;
         case BtnFull: toggleFullscreen(); return;
         case Seek: g.seeking = true; dragSeek(); return;
         case Volume: g.draggingVolume = true; dragVolume(); return;
@@ -341,7 +382,11 @@ void onClick(uint32_t button) {
         default: return;
     }
 }
-void onWheel(double v) { if (g.loaded) setVolume(g.volume + (v < 0 ? 5 : -5)); }
+void onWheel(double v) {
+    if (!g.loaded) return;
+    if (g_ed.active && g.hoverId == EdTimeline) { edSeekSec(g.pos + (v > 0 ? 1.0 : -1.0), true); return; }
+    setVolume(g.volume + (v < 0 ? 5 : -5));
+}
 
 // ---- Wayland ---------------------------------------------------------------------------------------------------------------------------
 void onFrameDone(void*, wl_callback* cb, uint32_t) { wl_callback_destroy(cb); g.frameCallback = nullptr; }
@@ -372,16 +417,20 @@ Buffer* acquireBuffer(int width, int height, double scale) {
     return spare;
 }
 
-// Asks mpv for the frame it is showing, as big as the window in real pixels.
+// Asks mpv for the frame it is showing (full window in player mode, or the preview stage rect in editor mode).
 cairo_surface_t* videoFrame(const hidpi::Frame& f) {
     if (!g.rctx || !g.loaded || !g.hasVideo) return nullptr;
-    if (!g.videoSurf || cairo_image_surface_get_width(g.videoSurf) != f.pw || cairo_image_surface_get_height(g.videoSurf) != f.ph) {
+    double lw = f.lw, lh = f.lh;
+    if (g_ed.active) edStageSize(g.width, g.height, lw, lh);
+    const int pw = g_ed.active ? hidpi::bufferExtent(static_cast<int>(std::lround(lw)), g.scale.factor()) : f.pw;
+    const int ph = g_ed.active ? hidpi::bufferExtent(static_cast<int>(std::lround(lh)), g.scale.factor()) : f.ph;
+    if (!g.videoSurf || cairo_image_surface_get_width(g.videoSurf) != pw || cairo_image_surface_get_height(g.videoSurf) != ph) {
         if (g.videoSurf) cairo_surface_destroy(g.videoSurf);
-        g.videoSurf = cairo_image_surface_create(CAIRO_FORMAT_RGB24, f.pw, f.ph);
-        cairo_surface_set_device_scale(g.videoSurf, double(f.pw) / f.lw, double(f.ph) / f.lh);
+        g.videoSurf = cairo_image_surface_create(CAIRO_FORMAT_RGB24, pw, ph);
+        cairo_surface_set_device_scale(g.videoSurf, double(pw) / lw, double(ph) / lh);
     }
     cairo_surface_flush(g.videoSurf);
-    int size[2] = {f.pw, f.ph};
+    int size[2] = {pw, ph};
     size_t stride = static_cast<size_t>(cairo_image_surface_get_stride(g.videoSurf));
     const char* format = "bgr0";
     mpv_render_param params[] = {{MPV_RENDER_PARAM_SW_SIZE, size}, {MPV_RENDER_PARAM_SW_FORMAT, const_cast<char*>(format)}, {MPV_RENDER_PARAM_SW_STRIDE, &stride},
@@ -520,6 +569,11 @@ void tick() {
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
+    if (g_shotProc.pump() && g_shotProc.exited) {
+        if (g_shotProc.code == 0 && vid::fileSize(g_shotPath) > 0) say("Saved " + vid::baseName(g_shotPath));
+        else { unlink(g_shotPath.c_str()); say("Could not save screenshot"); }
+    }
+    if (edTick()) g.dirty = true;
     if (!g.toast.empty()) g.dirty = true;
     // the controls going away: one more picture when the time is up (and the pointer goes with them)
     static bool wasShown = true;
@@ -529,7 +583,7 @@ void tick() {
 
 // The loop wakes when the next key repeat is due, and when the controls are about to go away.
 int pollTimeout() {
-    int t = g.loaded && !g.paused ? 80 : !g.toast.empty() ? 100 : 400;
+    int t = (g.loaded && !g.paused) || edBusy() || g_shotProc.running() ? 60 : !g.toast.empty() ? 100 : 400;
     if (g.repeatKey) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - Clock::now()).count();
         t = std::min<int>(t, static_cast<int>(std::max<long long>(1, left)));
@@ -538,6 +592,8 @@ int pollTimeout() {
 }
 
 void teardown() {
+    if (g_ed.exporter.running()) edDiscardOutput();
+    g_ed.media.clear();
     if (g.rctx) mpv_render_context_free(g.rctx);
     if (g.mpv) mpv_terminate_destroy(g.mpv);
     if (g.videoSurf) cairo_surface_destroy(g.videoSurf);

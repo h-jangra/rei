@@ -7,14 +7,12 @@
 
 namespace tools_tabs {
 
-// Order matches the original TOOLS_PAGE indices.
-enum Tab { Notes, Freeform, Converter, Video, Units, Timers, Stopwatch, Reminders, Keybinds, Autostart, Phone, Count };
+// Order matches the remaining TOOLS_PAGE indices (Converter and Video moved into rei-images and rei-videos).
+enum Tab { Notes, Freeform, Units, Timers, Stopwatch, Reminders, Keybinds, Autostart, Phone, Count };
 struct TabInfo { const char* id; const char* label; };
 inline constexpr std::array<TabInfo, Count> tabs{{
     {"notes", "Notes"},
     {"freeform", "Freeform"},
-    {"converter", "Image Converter"},
-    {"video", "Video Editor"},
     {"units", "Units"},
     {"timers", "Timers"},
     {"stopwatch", "Stopwatch"},

@@ -7,6 +7,6 @@ files|libarchive
 files|unrar
 # Player downloader
 player|yt-dlp
-# Video wallpaper / lock video / thumbnails
+# Video player / thumbnails
 videos|mpv
 videos|ffmpeg6

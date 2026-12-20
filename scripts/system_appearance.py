@@ -46,37 +46,21 @@ def mangoconf_mod():
 
 
 def mango_cursor_values():
-    """cursor_theme / cursor_size as MangoWC reads them: what the pointer really is, so it wins over gsettings."""
+    """cursor_theme / cursor_size as MangoWC reads them (rei.toml over the main config): what the pointer really is, so it wins over gsettings."""
     mc = mangoconf_mod()
-    path = mc.main_config() if mc else None
-    if not path:
+    if mc is None or not mc.main_config():
         return {}
-    lines = (mc.read(path) or "").splitlines()
-    if path.endswith(".toml"):  # only [global]: the same names elsewhere in a .toml are not the cursor
-        start, end = mc.find_global_span(lines, True)
-        if start is None:
-            return {}
-        lines = lines[start:end]
-    out = {}
-    for line in lines:
-        m = re.match(r"\s*(cursor_theme|cursor_size)\s*=\s*(.*?)\s*(?:#.*)?$", line)
-        if m:
-            out[m.group(1)] = m.group(2).strip().strip('"')
-    return out
+    glob = mc.effective_globals()
+    return {k: glob[k] for k in ("cursor_theme", "cursor_size") if k in glob}
 
 
 def mango_cursor_set(theme, size):
-    """MangoWC draws its pointer from cursor_theme / cursor_size of its config: written the way Settings -> Mango writes one (a
-    candidate copy first, kept only when `mango -d -p` accepts it), then applied with `mmsg dispatch reload_config`."""
+    """MangoWC draws its pointer from cursor_theme / cursor_size: written to rei.toml (a candidate first, kept only when
+    `mango -d -p` accepts it), then applied with `mmsg dispatch reload_config`."""
     mc = mangoconf_mod()
     if mc is None:
         return
-
-    def apply(lines, is_toml):
-        lines = mc.set_key(lines, "cursor_theme", json.dumps(theme) if is_toml else theme, is_toml)
-        return mc.set_key(lines, "cursor_size", str(size), is_toml)
-
-    mc.commit(apply)
+    mc.set_raw_globals([("cursor_theme", json.dumps(theme)), ("cursor_size", str(size))])
 
 
 def themes(kind):

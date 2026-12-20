@@ -107,7 +107,10 @@ std::vector<std::string> ffmpegArgs(Op op, const int* sel, const Info& info, con
     switch (op) {
         case kTrim:
             if (sel[0] == 1) add(a, {"-c", "copy", "-avoid_negative_ts", "make_zero"});
-            else add(a, {"-c:v", "libx264", "-crf", "20", "-c:a", "aac"});
+            else {
+                add(a, {"-c:v", "libx264", "-crf", "20"});
+                if (info.audio) add(a, {"-af", "aresample=async=1:first_pts=0", "-c:a", "aac"});
+            }
             break;
         case kConvert: convertArgs(a, sel[0]); break;
         case kAudio: audioArgs(a, sel[0], info); break;
@@ -117,6 +120,161 @@ std::vector<std::string> ffmpegArgs(Op op, const int* sel, const Info& info, con
             if (partial) add(a, {"-c:v", "libx264", "-crf", "20", "-an"});
             else add(a, {"-c", "copy", "-an"});
             break;
+        default: break;
+    }
+    a.push_back(out);
+    return a;
+}
+
+struct Segment {
+    double start = 0;
+    double end = 0;
+    double len() const { return std::max(0.0, end - start); }
+};
+constexpr double kMinSegLen = 0.1;
+
+double totalDuration(const std::vector<Segment>& segs) {
+    double sum = 0;
+    for (const Segment& s : segs) sum += s.len();
+    return sum;
+}
+
+bool isFullSingle(const std::vector<Segment>& segs, double dur) {
+    return segs.size() == 1 && segs[0].start <= 0.001 && segs[0].end >= dur - 0.001;
+}
+
+bool exportNeedsReencode(Op op, const int* sel, const std::vector<Segment>& segs) {
+    return segs.size() > 1 && ((op == kTrim && sel[0] == 1) || (op == kConvert && sel[0] == 2));
+}
+
+bool resizeSegment(std::vector<Segment>& segs, int idx, bool isStart, double t, double dur) {
+    if (idx < 0 || idx >= static_cast<int>(segs.size())) return false;
+    Segment& s = segs[static_cast<size_t>(idx)];
+    if (isStart) s.start = std::clamp(t, 0.0, std::max(0.0, s.end - kMinSegLen));
+    else s.end = std::clamp(t, std::min(dur, s.start + kMinSegLen), dur);
+    return true;
+}
+
+int splitSegmentByIndex(std::vector<Segment>& segs, int idx, double t) {
+    if (idx < 0 || idx >= static_cast<int>(segs.size())) return -1;
+    const Segment cur = segs[static_cast<size_t>(idx)];
+    if (t < cur.start + kMinSegLen || t > cur.end - kMinSegLen) return -1;
+    segs[static_cast<size_t>(idx)].end = t;
+    segs.insert(segs.begin() + idx + 1, {t, cur.end});
+    return idx + 1;
+}
+
+int splitSegmentAt(std::vector<Segment>& segs, double t, int preferred = -1) {
+    if (preferred >= 0) {
+        const int r = splitSegmentByIndex(segs, preferred, t);
+        if (r >= 0) return r;
+    }
+    for (int i = 0; i < static_cast<int>(segs.size()); i++) {
+        const int r = splitSegmentByIndex(segs, i, t);
+        if (r >= 0) return r;
+    }
+    return -1;
+}
+
+bool removeSegment(std::vector<Segment>& segs, int idx) {
+    if (segs.size() <= 1 || idx < 0 || idx >= static_cast<int>(segs.size())) return false;
+    segs.erase(segs.begin() + idx);
+    return true;
+}
+
+bool moveSegment(std::vector<Segment>& segs, int from, int to) {
+    const int n = static_cast<int>(segs.size());
+    if (from < 0 || from >= n || to < 0 || to >= n || from == to) return false;
+    if (from < to) std::rotate(segs.begin() + from, segs.begin() + from + 1, segs.begin() + to + 1);
+    else std::rotate(segs.begin() + to, segs.begin() + from, segs.begin() + from + 1);
+    return true;
+}
+
+double outputPosFor(const std::vector<Segment>& segs, int segIdx, double srcPos) {
+    if (segs.empty()) return 0;
+    const int idx = std::clamp(segIdx, 0, static_cast<int>(segs.size()) - 1);
+    double out = 0;
+    for (int i = 0; i < idx; i++) out += segs[static_cast<size_t>(i)].len();
+    const Segment& cur = segs[static_cast<size_t>(idx)];
+    return out + std::clamp(srcPos - cur.start, 0.0, cur.len());
+}
+
+bool sourcePosFor(const std::vector<Segment>& segs, double outPos, int& segIdx, double& srcPos) {
+    if (segs.empty()) return false;
+    const double total = totalDuration(segs);
+    double rem = std::clamp(outPos, 0.0, total);
+    for (int i = 0; i < static_cast<int>(segs.size()); i++) {
+        const Segment& s = segs[static_cast<size_t>(i)];
+        const double l = s.len();
+        if (rem <= l || i == static_cast<int>(segs.size()) - 1) {
+            segIdx = i;
+            srcPos = s.start + std::clamp(rem, 0.0, l);
+            return true;
+        }
+        rem -= l;
+    }
+    return false;
+}
+
+// Output-order timeline args: single segment reuses ffmpegArgs() verbatim (preserving fast copy); multiple segments concat via filter_complex.
+std::vector<std::string> ffmpegSegmentsArgs(Op op, const int* sel, const Info& info, const std::string& in, const std::string& out, const std::vector<Segment>& segs) {
+    if (segs.empty()) return {};
+    if (op == kAudio && !info.audio) return {};
+    if (segs.size() == 1)
+        return ffmpegArgs(op, sel, info, in, out, !isFullSingle(segs, info.dur), segs[0].start, segs[0].len());
+
+    const int n = static_cast<int>(segs.size());
+    const bool wantVideo = op != kAudio;
+    const bool wantAudio = op == kAudio || (info.audio && op != kGif && op != kMute);
+    std::string fc;
+    for (int i = 0; i < n; i++) {
+        const std::string s = fmtSec(segs[static_cast<size_t>(i)].start), e = fmtSec(segs[static_cast<size_t>(i)].end);
+        const std::string id = std::to_string(i);
+        // Explicit first video/audio streams + PTS reset + async audio resample keeps A/V synced across split/reordered cuts.
+        if (wantVideo) fc += "[0:v:0]trim=start=" + s + ":end=" + e + ",setpts=PTS-STARTPTS[v" + id + "];";
+        if (wantAudio) fc += "[0:a:0]atrim=start=" + s + ":end=" + e + ",asetpts=PTS-STARTPTS,aresample=async=1:first_pts=0[a" + id + "];";
+    }
+    for (int i = 0; i < n; i++) {
+        const std::string id = std::to_string(i);
+        if (wantVideo) fc += "[v" + id + "]";
+        if (wantAudio) fc += "[a" + id + "]";
+    }
+    fc += "concat=n=" + std::to_string(n) + ":v=" + (wantVideo ? "1" : "0") + ":a=" + (wantAudio ? "1" : "0");
+    if (wantVideo) fc += "[vout]";
+    if (wantAudio) fc += "[aout]";
+
+    std::string vmap = "[vout]";
+    if (op == kGif) {
+        fc += ";[vout]fps=10,scale=" + std::to_string(kGifWidth[sel[0]]) + ":-1:flags=lanczos,split[ga][gb];[ga]palettegen[gp];[gb][gp]paletteuse[gout]";
+        vmap = "[gout]";
+    } else if (op == kCompress && kMaxHeight[sel[1]] > 0) {
+        fc += ";[vout]scale=-2:'min(" + std::to_string(kMaxHeight[sel[1]]) + ",ih)'[vscaled]";
+        vmap = "[vscaled]";
+    }
+
+    std::vector<std::string> a = {"ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-progress", "pipe:1", "-nostats", "-i", in, "-filter_complex", fc};
+    if (wantVideo) { a.push_back("-map"); a.push_back(vmap); }
+    if (wantAudio) { a.push_back("-map"); a.push_back("[aout]"); }
+    switch (op) {
+        case kTrim:
+            add(a, {"-c:v", "libx264", "-crf", "20"});
+            if (wantAudio) add(a, {"-c:a", "aac"});
+            break;
+        case kConvert:
+            if (sel[0] == 2) {  // stream copy cannot run after filter_complex
+                add(a, {"-c:v", "libx264", "-crf", "20"});
+                if (wantAudio) add(a, {"-c:a", "aac"});
+            } else convertArgs(a, sel[0]);
+            break;
+        case kAudio: audioArgs(a, sel[0], info); break;
+        case kGif: add(a, {"-an"}); break;
+        case kCompress:
+            add(a, {"-c:v", "libx264", "-preset", "medium", "-crf"});
+            a.push_back(std::to_string(kCrf[sel[0]]));
+            if (wantAudio) add(a, {"-c:a", "aac", "-b:a", "128k"});
+            add(a, {"-movflags", "+faststart"});
+            break;
+        case kMute: add(a, {"-c:v", "libx264", "-crf", "20", "-an"}); break;
         default: break;
     }
     a.push_back(out);

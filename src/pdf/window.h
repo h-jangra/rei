@@ -700,10 +700,10 @@ void onWheel(uint32_t axis, double v) {
         return;
     }
     if (!haveDoc()) return;
-    if (g.sideRect.contains(g.px, g.py) && g.sideOpen) { g.sideScroll = std::clamp(g.sideScroll + v * 4, 0.0, std::max(0.0, g.sideMax)); g.scrollAt = Clock::now(); g.dirty = true; return; }
+    if (g.sideRect.contains(g.px, g.py) && g.sideOpen) { g.sideScroll = std::clamp(g.sideScroll + wheel::pixels(v, 40), 0.0, std::max(0.0, g.sideMax)); g.scrollAt = Clock::now(); g.dirty = true; return; }
     if (modActive(XKB_MOD_NAME_CTRL)) { zoomAround(std::pow(1.1, -v / 10.0), g.px, g.py); return; }
-    if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL || modActive(XKB_MOD_NAME_SHIFT)) { g.panX = std::clamp(g.panX + v * 4, 0.0, panMax()); g.dirty = true; return; }
-    scrollBy(v * 5);
+    if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL || modActive(XKB_MOD_NAME_SHIFT)) { g.panX = std::clamp(g.panX + wheel::pixels(v, 40), 0.0, panMax()); g.dirty = true; return; }
+    scrollBy(wheel::pixels(v, 40));
 }
 
 // ---- Wayland ---------------------------------------------------------------------------------------------------------------------------

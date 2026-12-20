@@ -62,7 +62,7 @@ class MangoConfCase(unittest.TestCase):
         self.statedir = os.path.join(self.dir, "state", "rei")
         os.makedirs(self.cfgdir)
         mc.CONFIG_DIR, mc.STATE_DIR = self.cfgdir, self.statedir
-        mc.BASELINE = os.path.join(self.statedir, "mango-baseline")
+        mc.REI_CONFIG = os.path.join(self.cfgdir, "rei.toml")
         mc.STATUS = os.path.join(self.statedir, "mango-status.txt")
         self._path = os.environ.get("PATH", "")
         os.environ["PATH"] = BIN + os.pathsep + self._path
@@ -90,15 +90,15 @@ def call_main(*args):
 
 
 class PrecedenceTests(MangoConfCase):
-    def test_conf_wins_over_toml(self):  # MangoWC's own lookup order
+    def test_rei_toml_wins_over_the_main_config(self):
         self.write("config.conf", "gap_inner_horizontal=3\ngap_inner_vertical=3\n")
-        self.write("config.toml", "[global]\ngap_inner_horizontal = 7\ngap_inner_vertical = 7\n")
+        self.write("rei.toml", "[global]\ngap_inner_horizontal = 12\ngap_inner_vertical = 12\n")
         code, out = call_main("--dump", "gapsIn")
-        self.assertEqual((code, out.strip()), (0, "gapsIn=3"))
+        self.assertEqual((code, out.strip()), (0, "gapsIn=12"))
         code, _ = call_main("--set", "cursorSize", "33")
         self.assertEqual(code, 0)
-        self.assertIn("cursor_size=33", self.read("config.conf"))
-        self.assertNotIn("cursor_size", self.read("config.toml"))
+        self.assertIn("cursor_size = 33", self.read("rei.toml"))
+        self.assertNotIn("cursor_size", self.read("config.conf"))
 
     def test_toml_used_when_no_conf(self):
         self.write("config.toml", "[global]\ngap_inner_horizontal = 7\ngap_inner_vertical = 7\n")
@@ -107,35 +107,28 @@ class PrecedenceTests(MangoConfCase):
 
 
 class DuplicateKeyTests(MangoConfCase):
-    def test_conf_duplicate_last_wins_and_set_replaces_all(self):
-        self.write("config.conf", "gap_inner_horizontal=3\ngap_inner_horizontal=9\n")
-        code, out = call_main("--dump", "gapsIn")
-        self.assertEqual(out.strip(), "gapsIn=9")
-        code, _ = call_main("--set", "gapsIn", "20")
-        self.assertEqual(code, 0)
-        self.assertEqual(self.read("config.conf").count("gap_inner_horizontal=20"), 2)
-
-    def test_toml_duplicate_last_wins_and_set_replaces_all(self):
+    def test_main_duplicate_last_wins_and_set_goes_to_rei(self):
         self.write("config.toml", "[global]\ngap_inner_horizontal = 3\ngap_inner_horizontal = 9\n")
         code, out = call_main("--dump", "gapsIn")
         self.assertEqual(out.strip(), "gapsIn=9")  # not the default (5): tomllib refuses duplicates, MangoWC takes the last
         code, _ = call_main("--set", "gapsIn", "20")
         self.assertEqual(code, 0)
-        self.assertEqual(self.read("config.toml").count("gap_inner_horizontal = 20"), 2)
+        self.assertIn("gap_inner_horizontal = 20", self.read("rei.toml"))
+        self.assertEqual(self.read("config.toml").count("gap_inner_horizontal"), 2)
 
 
-class SetResetRestoreTests(MangoConfCase):
-    def test_set_reset_restore(self):
+class SetResetImportExportTests(MangoConfCase):
+    def test_set_reset_keeps_the_main_config(self):
         self.write("config.toml", "[global]\ncursor_size = 24\n")
         code, _ = call_main("--set", "cursorSize", "40")
         self.assertEqual(code, 0)
-        self.assertIn("cursor_size = 40", self.read("config.toml"))
+        self.assertIn("cursor_size = 40", self.read("rei.toml"))
+        self.assertIn("source =", self.read("config.toml"))
+        self.assertIn("cursor_size = 24", self.read("config.toml"))
         code, _ = call_main("--reset", "cursorSize")
         self.assertEqual(code, 0)
-        self.assertNotIn("cursor_size", self.read("config.toml"))
-        code, _ = call_main("--restore")
-        self.assertEqual(code, 0)
-        self.assertEqual(self.read("config.toml"), "[global]\ncursor_size = 24\n")
+        self.assertNotIn("cursor_size", self.read("rei.toml"))
+        self.assertIn("cursor_size = 24", self.read("config.toml"))
 
     def test_refused_change_leaves_config_untouched(self):
         self.write("config.toml", "[global]\ncursor_size = 24\n")
@@ -144,11 +137,29 @@ class SetResetRestoreTests(MangoConfCase):
         self.assertEqual(code, 1)
         self.assertIn("stub refusal", out)
         self.assertEqual(self.read("config.toml"), "[global]\ncursor_size = 24\n")
+        self.assertFalse(os.path.exists(os.path.join(self.cfgdir, "rei.toml")))
         self.assertTrue(mc.read(mc.STATUS).startswith("error: "))
 
+    def test_import_and_export(self):
+        self.write("config.toml", "[global]\ncursor_size = 24\n\n[bind.default]\n\"SUPER+Return\" = \"spawn,foot\"\n")
+        imported = os.path.join(self.dir, "import.toml")
+        with open(imported, "w", encoding="utf-8") as f:
+            f.write("[global]\ngap_inner_horizontal = 11\ngap_inner_vertical = 11\n")
+        code, _ = call_main("--import", imported)
+        self.assertEqual(code, 0)
+        exported = os.path.join(self.dir, "export.toml")
+        code, out = call_main("--export", exported)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), exported)
+        with open(exported, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("gap_inner_horizontal = 11", text)
+        self.assertIn("cursor_size = 24", text)
+        self.assertIn("[bind.default]", text)
+        self.assertNotIn("source", text)
+        self.assertEqual(text.count("gap_inner_horizontal"), 1)
+
     def test_tag_num_sets_and_clamps_and_reloads(self):
-        code, out = call_main("--dump", "tag_num")
-        self.assertEqual((code, out.strip()), (0, "tag_num=9"))
         self.write("config.toml", "[global]\ntag_num = 8\n")
         code, out = call_main("--dump", "tag_num")
         self.assertEqual((code, out.strip()), (0, "tag_num=8"))
@@ -158,17 +169,18 @@ class SetResetRestoreTests(MangoConfCase):
         try:
             code, _ = call_main("--set", "tag_num", "10")
             self.assertEqual(code, 0)
-            self.assertIn("tag_num = 10", self.read("config.toml"))
+            self.assertIn("tag_num = 10", self.read("rei.toml"))
             with open(log, encoding="utf-8") as f:
                 self.assertEqual(f.read().strip(), "dispatch reload_config")
             code, _ = call_main("--set", "tag_num", "99")
             self.assertEqual(code, 0)
-            self.assertIn("tag_num = 31", self.read("config.toml"))
+            self.assertIn("tag_num = 31", self.read("rei.toml"))
             os.remove(os.path.join(self.cfgdir, "config.toml"))
             self.write("config.conf", "tag_num=8\n")
             code, _ = call_main("--set", "tag_num", "0")
             self.assertEqual(code, 0)
-            self.assertIn("tag_num=1", self.read("config.conf"))
+            self.assertIn("tag_num = 1", self.read("rei.toml"))
+            self.assertIn("source=", self.read("config.conf"))
         finally:
             os.environ.pop("MANGO_INSTANCE_SIGNATURE", None)
             os.environ.pop("MANGOCONF_MMSG_LOG", None)

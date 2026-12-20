@@ -77,6 +77,8 @@ int main() {
         CHECK(s.size() == 2 && s[0].id == "firefox" && s[0].version == "115.0_1" && s[0].installed && s[0].summary == "Mozilla Firefox web browser" && !s[1].installed && s[1].src == Source::Xbps);
         const auto li = parseXbpsInstalled("ii firefox-115.0_1 Mozilla Firefox web browser\nuu halfconfigured-1.0_1 Half\nhr going-1.0_1 Gone\n");
         CHECK(li.size() == 2 && li[0].installed && li[1].id == "halfconfigured");
+        const auto sizes = parseXbpsInstalledSizes("ntfs-3g-2024.10.9_1: 1234KB\nlibsigc++-2.12.1_1: 512KB\nbroken line\n");
+        CHECK(sizes.size() == 2 && sizes.at("ntfs-3g") == "1234KB" && sizes.at("libsigc++") == "512KB");
         const auto info = parseXbpsInfo("architecture: x86_64\npkgname: firefox\npkgver: firefox-115.0_1\nshort_desc: Mozilla Firefox web browser\nhomepage: https://www.mozilla.org/firefox/\nlicense: MPL-2.0\nmaintainer: Void Linux contributors\nrepository: https://repo-default.voidlinux.org/current\ninstalled_size: 312MiB\nfilename-size: 812KiB\nrun_depends:\n\tglibc>=2.40_1\n\tnss>=3.100_1\n", false);
         CHECK(info.size() == 1 && info[0].id == "firefox" && info[0].version == "115.0_1" && info[0].summary.find("Mozilla") == 0 && info[0].url.starts_with("https://www.mozilla.org") && info[0].license == "MPL-2.0" && info[0].origin == "current" && info[0].installedSize == "312MiB" && info[0].downloadSize == "812KiB" && info[0].depends.size() == 2 && info[0].depends[0] == "glibc>=2.40_1");
         CHECK(parseXbpsInfo("pkgver: -bad-1_1\n", true).empty());

@@ -715,6 +715,14 @@ bool audioEventsChangeMic(const std::string& events) {
 
 std::string amScriptPath() { return assetsDir() + "/../scripts/audio_devices.py"; }
 
+// Keep wired earphones and Bluetooth outputs at the safe volume (0 turns it off). The script only lowers
+// devices that are actually personal audio, so speakers, HDMI and virtual sinks are left alone.
+void capSafeAudioVolume(const App& app) {
+    if (app.cfg.safeEarphoneVolume <= 0) return;
+    const std::string script = amScriptPath(), limit = std::to_string(app.cfg.safeEarphoneVolume);
+    runDetached({"python3", "-I", script.c_str(), "cap", limit.c_str()});
+}
+
 void startAudioDevicesJob(App& app) {
     AudioMenu& A = app.amenu;
     if (A.job.fd >= 0) { A.job.dirty = true; return; }

@@ -95,12 +95,6 @@ const OnlineItem* onlineItemFor(const Selector& sel, const std::string& key) {
     return nullptr;
 }
 
-// A video wallpaper (played by mpvpaper, scripts/video_wallpaper.sh). The shell itself only ever paints the still picture of it.
-bool isVideoExt(const std::string& lowerExt) { return lowerExt == "mp4" || lowerExt == "webm" || lowerExt == "mkv" || lowerExt == "mov"; }
-bool isVideoPath(const std::string& path) {
-    const size_t dot = path.rfind('.');
-    return dot != std::string::npos && isVideoExt(lowerCopy(path.substr(dot + 1)));
-}
 std::vector<std::string> collectWallpapers(const std::string& dir) {
     std::vector<std::string> out;
     if (DIR* d = opendir(dir.c_str())) {
@@ -109,7 +103,7 @@ std::vector<std::string> collectWallpapers(const std::string& dir) {
             const size_t dot = name.rfind('.');
             if (dot == std::string::npos || name[0] == '.') continue;
             const std::string ext = lowerCopy(name.substr(dot + 1));
-            if (ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "webp" || isVideoExt(ext)) out.push_back(dir + "/" + name);
+            if (ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "webp") out.push_back(dir + "/" + name);
         }
         closedir(d);
     }
@@ -589,8 +583,7 @@ void rebuildSelectorList(App& app) {
     if (key.rfind("online:", 0) == 0) { onlineRebuildFiles(sel); sel.focusIdx = 0; sel.hoverTile = -1; return; }
     const std::set<std::string> have(sel.allFiles.begin(), sel.allFiles.end());
     std::vector<std::string> base;
-    if (key == "all") { for (const auto& p : sel.allFiles) if (!sel.videoOnly.count(p)) base.push_back(p); }
-    else if (key == "videos") { for (const auto& p : sel.allFiles) if (isVideoPath(p) && p.rfind(expandHome(app.cfg.videoDir) + "/", 0) == 0) base.push_back(p); }
+    if (key == "all") { for (const auto& p : sel.allFiles) base.push_back(p); }
     else if (key == "fav") { for (const auto& p : sel.favs) if (have.count(p)) base.push_back(p); }
     else if (key == "recent") { for (const auto& p : sel.recents) if (have.count(p)) base.push_back(p); }
     else if (key.rfind("dir:", 0) == 0) { const std::string d = key.substr(4); for (const auto& p : sel.allFiles) if (p.rfind(d + "/", 0) == 0) base.push_back(p); }  // (a folder shows what is in the folders under it too)
@@ -1392,15 +1385,6 @@ void openSelector(App& app, const std::string& connector = {}) {
     sel.cats.push_back({"All", "all"});
     sel.cats.push_back({"Favorites", "fav"});
     sel.cats.push_back({"Recent", "recent"});
-    sel.videoOnly.clear();
-    const std::string videoRoot = expandHome(app.cfg.videoDir);
-    {
-        std::vector<std::string> videos;
-        for (const std::string& f : collectWallpapersDeep(videoRoot)) if (isVideoPath(f)) videos.push_back(f);
-        if (!videos.empty()) sel.cats.push_back({"Videos", "videos"});
-        for (const std::string& f : videos)
-            if (std::find(sel.allFiles.begin(), sel.allFiles.end(), f) == sel.allFiles.end()) { sel.allFiles.push_back(f); sel.videoOnly.insert(f); }
-    }
     for (const std::string& dir : wallpaperFolders(root)) {
         for (const auto& f : collectWallpapersDeep(dir)) sel.allFiles.push_back(f);
         if (app.cfg.selectorFolders == "sidebar") sel.cats.push_back({baseName(dir, false), "dir:" + dir});
@@ -1518,39 +1502,21 @@ void applyWallpaperDestination(App& app, const std::string& wallpaper, const Wal
     Selector& sel = app.sel;
     sel.onlineError.clear();
     sel.onlineNote.clear();
-    if (isVideoPath(wallpaper)) {
-        sel.onlineError = "Choose All monitors to play a video.";
-    } else if (wallpaper.find_first_of("\r\n") != std::string::npos ||
+    if (wallpaper.find_first_of("\r\n") != std::string::npos ||
                !gdk_pixbuf_get_file_info(wallpaper.c_str(), nullptr, nullptr)) {
         sel.onlineError = "This wallpaper could not be read.";
     } else if (!setMonitorWallpaper(app, destination.connector, wallpaper)) {
         sel.onlineError = "Could not save the monitor wallpaper.";
     } else {
         rememberWallpaper(app, wallpaper);
-        if (access((stateDir() + "/video-wallpaper.txt").c_str(), F_OK) == 0)
-            sel.onlineNote = "Saved for this monitor. It appears when the shared video stops.";
     }
 }
 
 void applyTheme(App& app, const std::string& wallpaper, bool clearOverrides) {
     if (wallpaper.empty()) return;
-    // The still picture of the playing video (dark/light switch and the like re-apply app.wallpaper): the palette changes, the video stays.
-    if (wallpaper.find("/rei/video-stills/") != std::string::npos) {
-        changeWallpaper(app, wallpaper);
-        runPalette(app, wallpaper, true, clearOverrides);
-        return;
-    }
     rememberWallpaper(app, wallpaper);
-    // A video: the shell paints and builds the palette from its first frame, mpvpaper plays the video over it. A picture stops any video.
-    std::string picture = wallpaper;
-    if (isVideoPath(wallpaper)) {
-        const std::string still = videoStill(wallpaper);
-        if (!still.empty()) picture = still;
-    }
-    changeWallpaper(app, picture);
-    runPalette(app, picture, true, clearOverrides);
-    app.videoPaused = false;  // (a new player is running)
-    videoWallpaper(isVideoPath(wallpaper) && picture != wallpaper ? "start" : "stop", wallpaper);
+    changeWallpaper(app, wallpaper);
+    runPalette(app, wallpaper, true, clearOverrides);
 }
 
 void toggleFavourite(App& app, const std::string& path) {
@@ -1642,7 +1608,7 @@ void selectCategory(App& app, int idx) {
 void chooseSelectorWallpaper(App& app, const std::string& path) {
     auto& sel = app.sel;
     WallpaperDestination destination;
-    if (app.cfg.perMonitorWallpapers && !isVideoPath(path)) destination.connector = sel.wallpaperTarget;
+    if (app.cfg.perMonitorWallpapers) destination.connector = sel.wallpaperTarget;
     sel.wallpaperMenuOpen = false;
     if (const auto* online = onlineItemFor(sel, path)) onlineDownload(app, *online, true, std::move(destination));
     else if (!isOnlineTile(path)) applyWallpaperDestination(app, path, destination);
@@ -1740,7 +1706,7 @@ void selectorClick(App& app) {
     } else if (sel.hoverBtn == 0) {
         std::vector<std::string> pool;
         for (const auto& p : sel.allFiles)
-            if (p != selectorWallpaper(app) && (sel.wallpaperTarget.empty() || !isVideoPath(p))) pool.push_back(p);
+            if (p != selectorWallpaper(app)) pool.push_back(p);
         if (!pool.empty()) chooseSelectorWallpaper(app, pool[std::rand() % pool.size()]);
     } else if (sel.hoverBtn == 5) {
         retractSelector(app);
@@ -1751,8 +1717,14 @@ void selectorClick(App& app) {
         return;
     } else if (sel.hoverBtn == 1) {
         toggleFavourite(app, selectorWallpaper(app));
-    } else if (sel.hoverBtn == 2 && !selectorWallpaper(app).empty()) {
-        runDetached({"xdg-open", dirName(selectorWallpaper(app)).c_str()});
+    } else if (sel.hoverBtn == 2) {
+        const std::string files = filesProgram();
+        if (!files.empty()) {
+            closeSelector(app);  // a layer-shell wallpaper is always above a normal window: get out of the chooser's way
+            const std::string cmd = "p=$(" + shellQuote(files) + " --pick --dir --title='Wallpaper folder' -- " + shellQuote(expandHome(app.cfg.wallpaperDir)) +
+                                    ") && [ -n \"$p\" ] && rei set wallpaperDir \"$p\"; rei selector open";
+            runDetached({"bash", "-c", cmd.c_str()});
+        }
     }
     drawSelector(app);
 }

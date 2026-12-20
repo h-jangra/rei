@@ -84,7 +84,7 @@ fd
 shared-mime-info
 desktop-file-utils
 
-# --- image / video processing (thumbnails, previews, video wallpaper)
+# --- image / video processing (thumbnails, previews)
 ImageMagick
 ffmpeg6
 

@@ -1,7 +1,7 @@
 #pragma once
 // The one small JSON reader/writer every binary shares for config.json-shaped text:
 // flat "key": value lookup with proper string escapes, plus the escaper for writing.
-// (Full documents still use the recursive readers in parts/03b_collage_model.inc and
+// (Full documents still use the recursive readers in
 // software/model.h; this is only for flat fields, and it is the escape-aware one that
 // all the old naive copies — gui/draw.h, fileutil.h, settings.cpp, tools.cpp — now use.)
 #include <cstdint>

@@ -14,35 +14,28 @@ constexpr double kNotchPad = 5;
 constexpr double kGroupPad = 2, kGroupMidRadius = uimetric::kSmall;  // (a cell is the box of the widget plus kGroupPad on each side)
 constexpr double kIslandPad = 5;
 constexpr int kButtonMargin = 8;
-constexpr const char* kCollageDefaultTree = R"({"t":"leaf","id":1,"img":""})";
-
 struct App;
 struct Bar;
 
-struct CwpParams {
-    bool on = false;
-    std::string shape;
-    int size = 400;
-    double r = 0, g = 0, b = 0;
-    double p = 0;
-    cairo_surface_t* full = nullptr;
-};
+// One argument for a POSIX shell, in single quotes.
+inline std::string shellQuote(const std::string& v) {
+    std::string out = "'";
+    for (const char c : v) out += c == '\'' ? "'\\''" : std::string(1, c);
+    return out + "'";
+}
 
-struct CollageInsets {
-    double left = 0, right = 0, top = 0, bottom = 0;
-    bool operator==(const CollageInsets&) const = default;
-};
-struct CollageSpec {
+// A full-screen generated wallpaper: a solid background with a repeating pattern on it.
+struct PatternParams {
     bool on = false;
-    int gap = 30, margin = 30, radius = 30, primary = 1, blur = 50;
-    std::string tree;
-    CollageInsets insets;
-    bool operator==(const CollageSpec&) const = default;
+    std::string style = "dots";
+    double spacing = 28, size = 4, opacity = 0.18;
+    double br = 0, bg = 0, bb = 0;  // background
+    double pr = 0, pg = 0, pb = 0;  // pattern
+    bool operator==(const PatternParams&) const = default;
 };
 
 struct WpJob {
-    CwpParams cwp;
-    CollageSpec fromCollage, toCollage;
+    PatternParams pattern;
     std::string fromPath, toPath;
     int w = 0, h = 0;
     double scale = 1;  // the wallpaper surface's scale: the pictures are rendered at w x h times it (src/hidpi.h)
@@ -125,7 +118,6 @@ struct Bar {
     std::string styleApplied;
     uint32_t extra = 0;
     std::vector<std::pair<double, double>> regionSegs;
-    cairo_surface_t* cwpFull = nullptr;
     mutable std::vector<std::pair<double, double>> segs;
     int contentY = 0;
     std::string connector;
@@ -270,6 +262,16 @@ inline bool validBorderRole(const std::string& r) {
         if (r == n) return true;
     return false;
 }
+inline bool validPatternBackground(const std::string& r) {
+    for (const char* n : {"surface", "surface_container_low", "surface_container", "surface_container_high", "surface_container_highest", "primary_container", "secondary_container", "tertiary_container"})
+        if (r == n) return true;
+    return false;
+}
+inline bool validPatternColor(const std::string& r) {
+    for (const char* n : {"primary", "secondary", "tertiary", "on_surface", "on_surface_variant", "outline", "on_primary_container"})
+        if (r == n) return true;
+    return false;
+}
 inline bool validGroupStyle(const std::string& s) {
     for (const char* n : {"free", "transparent", "pills", "separated"})
         if (s == n) return true;
@@ -295,24 +297,17 @@ struct Config {
     int frame = 4;
     int networkSpeed = 0;
     int networkAlways = 0;
-    int centeredWallpaper = 0;
-    std::string centeredWallpaperShape = "Cookie7Sided";
-    int centeredWallpaperSize = 400;
-    std::string centeredWallpaperColor = "primary_container";
-    int collage = 0;
-    int collageGap = 30;
-    int collageMargin = 30;
-    int collageRadius = 30;
-    int collageBlur = 50;
-    int collagePrimary = 1;
-    std::string collageTree = kCollageDefaultTree;
+    int patternWallpaper = 0;
+    std::string patternStyle = "dots";
+    std::string patternBackground = "surface_container_low";
+    std::string patternColor = "primary";
+    int patternOpacity = 18;
+    int patternSpacing = 28;
+    int patternSize = 4;
     int lockOnStart = 0;
     int unlockKeyring = 1;
     int lockPlayer = 1;  // the lock screen shows what is playing, with its controls
     std::string lockScreens;
-    int lockVideo = 0;             // the lock screen plays the video wallpaper (rei-lock decodes it with ffmpeg)
-    int videoPauseFullscreen = 1;  // the video wallpaper stops under a fullscreen window
-    int videoPauseBattery = 1;     // ...and while the laptop runs on battery
     std::string frameColor = "black";
     int barFollowsFrame = 0;
     int fakeRounding = 0;
@@ -364,7 +359,6 @@ struct Config {
     int privacyAlways = 0, privacyMic = 1, privacyCam = 1, privacyScreen = 1;  // privacy indicators: show them even when idle; which of the three to watch
     std::string overviewPlacement = "retile";
     std::string overviewPosition = "top";  // the overview strip: top, bottom, left or right
-    std::string switcherStyle = "grid";   // Alt + Tab: "grid" of cards, or a "row" across the middle
     int overviewLauncher = 0;            // the overview also opens the launcher (and closes with it)
     int overviewBackground = 1;
     int overviewLive = 1;                // the overview shows live windows (0: a box with the app icon)
@@ -393,7 +387,6 @@ struct Config {
     std::string colorScheme = "scheme-neutral";
     std::string colorMode = "dark";
     std::string wallpaperDir = "~/Pictures/Wallpapers";
-    std::string videoDir = "~/Pictures/Videos";  // where the selector looks for video wallpapers (mpvpaper)
     std::string wallpaperTransition = "fade";
     std::string selectorFolders = "sidebar";  // where the wallpaper selector shows the folders: sidebar, or tiles of the grid (first / last)
     int wallpaperTransitionMs = 700;
@@ -417,6 +410,7 @@ struct Config {
     int workspaceApps = 0;
     int volumeMax = 100;
     int volumeStep = 2;
+    int safeEarphoneVolume = 20;  // cap for wired earphones and Bluetooth outputs, 0: off
     int batteryLow = 20;
     int batteryCritical = 5;
     int batteryNotify = 1;
@@ -474,7 +468,7 @@ struct Config {
     int screenshotCopy = 1;
     int screenshotWindows = 0;
     int recordFps = 0;
-    int recordEditorCompatible = 0;
+    int recordEditorCompatible = 1;
     int recordDesktop = 0;
     int recordAudio = 0;
     int cookieSides = 14, cookieTime = 1;
@@ -834,7 +828,6 @@ struct Selector {
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     std::vector<std::string> allFiles;
-    std::set<std::string> videoOnly;  // videos of the video folder: the "Videos" category shows them, "All" does not (unless they also live in the wallpaper folder)
     std::vector<std::string> files;
     std::map<std::string, int> folderCount;  // pictures under each folder tile
     double navScroll = 0;  // how far the folders of the sidebar are scrolled
@@ -1731,8 +1724,6 @@ struct App {
     bool batPresent = false;
     int batPct = 0;
     bool batCharging = false, batPlugged = false;
-    bool videoPaused = false;   // mpvpaper has been stopped (SIGSTOP) by videoPauseSync
-    bool videoCovered = false;  // every screen has a fullscreen window (asked on the compositor events)
     std::string batFake;
     std::chrono::steady_clock::time_point statusLast{};
     Config cfg;
@@ -1755,16 +1746,7 @@ struct App {
     int musicFd = -1;
     pid_t musicPid = 0;
     std::string watchedPlayer;
-    int cwpDrawn = -1;
-    struct {
-        bool active = false;
-        double from = 0, to = 0, p = 0;
-        int ms = 650;
-        std::chrono::steady_clock::time_point start;
-    } cwpA;
     uint64_t wpSerial = 0;
-    CollageSpec collageShown;
-    std::map<std::string, CollageSpec> monitorCollages;
     sd_bus* bus = nullptr;
     std::vector<Notif> notifs;
     uint32_t nextNotifId = 1;
@@ -1989,7 +1971,6 @@ void deskVizFrame(App& app, std::chrono::steady_clock::time_point now);
 void deskVizIdle(App& app);
 bool deskVizWanted(const App& app);
 void deskVizReopen(App& app);
-void videoPauseSync(App& app, bool askCovered);
 bool timeZoneSync(App& app);  // the computer's time zone changed: the clocks follow it at once
 void deskVizCheckCovered(App& app);
 void deskRedrawAll(App& app);
@@ -2009,6 +1990,7 @@ void deskOpen(App& app, DeskWidget& d);
 void deskClose(App& app, DeskWidget& d);
 void openDesktopMenu(App& app, Bar* bar);
 void drawSelector(App& app);
+void capSafeAudioVolume(const App& app);
 std::string runtimeDir();
 int unixAddr(sockaddr_un& a, const std::string& path);
 

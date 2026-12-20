@@ -875,7 +875,7 @@ struct TkPerf : TkPerfSample {
     }
     bool scroll(double x, double y, double dy) {
         if (!listArea.contains(x, y)) return false;
-        listScroll.by(dy * 3);
+        listScroll.by(wheel::pixels(dy, 48));
         return true;
     }
     void move(int d) { if (!list.empty()) sel = std::clamp(sel + d, 0, static_cast<int>(list.size()) - 1); }

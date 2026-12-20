@@ -25,7 +25,6 @@ rei help                     the built-in summary
 | `set <key> <value>` | Change any key of `config.json` and apply it live |
 | `applytheme [image]` | Regenerate the palette from the wallpaper (no path: the one in use) |
 | `wallpaper <image>` | Change the wallpaper |
-| `collage [args]` | The wallpaper collage |
 | `shapes` | List the Material 3 shapes accepted by the `*Shape` settings |
 | `accentpick` | Pick an accent color from the screen |
 | `update [--check\|-y\|--rollback]` | Update the shell (see [Update](install.md#update)) |
@@ -63,7 +62,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 | `calculator [expression]` | The calculator: a new window, floating in the middle, starting on that expression if given |
 | `viewer [file.pdf]` | The PDF viewer: a new window, with that document open if given |
 | `videos [video]` | The video player: a new window, playing that video if given |
-| `software` | The software store: a new window |
+| `software [--update]` | The software store: a new window; `--update` opens only the System Update popup and runs it |
 | `tasks` | Task Manager window |
 | `osd volume \| osd brightness` | Show the on-screen display |
 

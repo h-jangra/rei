@@ -1,4 +1,3 @@
-# end4PC Makefile
 # Fresh Void Linux install:  make        (runs ./install.sh)
 # Dev targets:               make build / test / install / uninstall / setup
 

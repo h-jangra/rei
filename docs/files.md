@@ -29,6 +29,8 @@ When you press Ctrl+O in Geany, save a download in Firefox or attach a file in a
 
 **It is on when Files is your default file manager.** Choose it in *Settings > System > Default Apps > File manager* (or run `xdg-mime default rei-files.desktop inode/directory`, then open that page once). Choosing another file manager there turns it off again.
 
+**Defaults set from Files** (Open With → Set as default) are listed in *Settings > System > File Defaults*, where they can be changed or reset. That reset only touches those new associations, never the browser, mail, file manager and other defaults above.
+
 **By hand, with a script:** `scripts/files-chooser.sh on`, `off` or `status`. It needs the shell built (`ninja -C build`), no root, and touches only your home folder:
 
 | What | Where |

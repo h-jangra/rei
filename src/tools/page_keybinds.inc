@@ -845,11 +845,11 @@ struct KeybindsPage final : ToolPage {
         if (capturing) return captureScroll(dy);
         if (picker.open) {
             if (!picker.area.contains(x, y)) return false;
-            picker.scroll.by(dy * 3);
+            picker.scroll.by(wheel::pixels(dy, 42));
             return true;
         }
-        if (dlg) { if (dlgInner.contains(x, y)) { dlgScroll.by(dy * 3); return true; } return false; }
-        if (listArea.contains(x, y)) { listScroll.by(dy * 3); return true; }
+        if (dlg) { if (dlgInner.contains(x, y)) { dlgScroll.by(wheel::pixels(dy, 42)); return true; } return false; }
+        if (listArea.contains(x, y)) { listScroll.by(wheel::pixels(dy, 42)); return true; }
         return false;
     }
 

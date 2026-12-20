@@ -1,6 +1,7 @@
 // Player: the music player of the shell. A window of its own (a separate program, like the Tools window) that plays your music with the
 // engine of src/player/engine.cpp, shows the cover and the queue, and looks like the rest of the shell.
 //   rei-player [files or folders...]     without arguments it opens ~/Music paused
+#include "../wheel.h"
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>

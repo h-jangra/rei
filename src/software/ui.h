@@ -21,6 +21,7 @@ void rebuildIndex() {
 bool sourceOn(Source s) {
     return s == Source::Flatpak ? g.useFlatpak && g.haveFlatpak : s == Source::Pacman ? g.usePacman && g.havePacman : s == Source::Xbps ? g.useXbps && g.haveXbps : g.useAur && !g.aurHelper.empty();
 }
+bool anySourceOn() { return sourceOn(Source::Pacman) || sourceOn(Source::Xbps) || sourceOn(Source::Flatpak) || sourceOn(Source::Aur); }
 const char* sourceName(Source s) { return s == Source::Flatpak ? "Flatpak" : s == Source::Pacman ? "Pacman" : s == Source::Xbps ? "XBPS" : "AUR"; }
 std::pair<const char*, const char*> sourceColors(Source s) {
     return s == Source::Flatpak ? std::pair{"tertiary_container", "on_tertiary_container"} : s == Source::Pacman ? std::pair{"secondary_container", "on_secondary_container"}
@@ -356,6 +357,22 @@ bool loadingDiscover() {
         || (discoverSourceSelected(Source::Xbps) && g.loadingXbpsCatalog)
         || (discoverSourceSelected(Source::Aur) && g.loadingAurCatalog);
 }
+// The installed lists still being read (the AUR count as read as soon as its local list is in, before its update check).
+bool loadingInstalled() {
+    return (sourceOn(Source::Flatpak) && g.loadingFlatpak && !g.loadedFlatpak)
+        || (sourceOn(Source::Pacman) && g.loadingPacman && !g.loadedPacman)
+        || (sourceOn(Source::Xbps) && g.loadingXbps && !g.loadedXbps)
+        || (sourceOn(Source::Aur) && g.loadingAur && !g.loadedAur);
+}
+// The biggest first; the packages whose size the tool did not tell go after the ones it did.
+bool bySize(const Pkg& a, const Pkg& b, bool useDownload) {
+    const double sa = sw::sizeBytes(useDownload ? (!a.downloadSize.empty() ? a.downloadSize : a.installedSize) : (!a.installedSize.empty() ? a.installedSize : a.downloadSize));
+    const double sb = sw::sizeBytes(useDownload ? (!b.downloadSize.empty() ? b.downloadSize : b.installedSize) : (!b.installedSize.empty() ? b.installedSize : b.downloadSize));
+    if ((sa < 0) != (sb < 0)) return sa >= 0;
+    if (sa != sb) return sa > sb;
+    return sw::lower(a.name) < sw::lower(b.name);
+}
+bool byName(const Pkg& a, const Pkg& b) { return sw::lower(a.name) < sw::lower(b.name); }
 // What the search finds, best first, from the sources that are on.
 std::vector<Pkg> searchItems() {
     std::vector<std::pair<int, Pkg>> scored;
@@ -386,16 +403,8 @@ std::vector<Pkg> installedItems() {
     take(g.pacmanInstalled, 2);
     take(g.aurInstalled, 3);
     take(g.xbpsInstalled, 4);
-    if (g.sortMode == 1) {
-        std::sort(out.begin(), out.end(), [](const Pkg& a, const Pkg& b) {
-            const double sa = sw::sizeBytes(!a.installedSize.empty() ? a.installedSize : a.downloadSize);
-            const double sb = sw::sizeBytes(!b.installedSize.empty() ? b.installedSize : b.downloadSize);
-            if (sa != sb) return sa > sb;
-            return sw::lower(a.name) < sw::lower(b.name);
-        });
-    } else {
-        std::sort(out.begin(), out.end(), [](const Pkg& a, const Pkg& b) { return sw::lower(a.name) < sw::lower(b.name); });
-    }
+    if (g.sortMode == 1) std::sort(out.begin(), out.end(), [](const Pkg& a, const Pkg& b) { return bySize(a, b, false); });
+    else std::sort(out.begin(), out.end(), byName);
     return out;
 }
 std::vector<Pkg> updateItems() {
@@ -408,16 +417,8 @@ std::vector<Pkg> updateItems() {
     take(g.updPacman, 2);
     take(g.updAur, 3);
     take(g.updXbps, 4);
-    if (g.sortMode == 1) {
-        std::sort(out.begin(), out.end(), [](const Pkg& a, const Pkg& b) {
-            const double sa = sw::sizeBytes(!a.downloadSize.empty() ? a.downloadSize : a.installedSize);
-            const double sb = sw::sizeBytes(!b.downloadSize.empty() ? b.downloadSize : b.installedSize);
-            if (sa != sb) return sa > sb;
-            return sw::lower(a.name) < sw::lower(b.name);
-        });
-    } else {
-        std::sort(out.begin(), out.end(), [](const Pkg& a, const Pkg& b) { return sw::lower(a.name) < sw::lower(b.name); });
-    }
+    if (g.sortMode == 1) std::sort(out.begin(), out.end(), [](const Pkg& a, const Pkg& b) { return bySize(a, b, true); });
+    else std::sort(out.begin(), out.end(), byName);
     return out;
 }
 int updateCount() {
@@ -544,17 +545,19 @@ double drawHero(cairo_t* cr, const Rect& area, double top) {
 }
 
 // ---- the chips -------------------------------------------------------------------------------------------------------------------------
-double chip(cairo_t* cr, double x, double y, const std::string& label, bool on, int id, int arg, const std::string& badgeText = "") {
-    const double w = textWidth(label, 14, true) + 32 + (badgeText.empty() ? 0 : textWidth(badgeText, 12, true) + 14);
+double chip(cairo_t* cr, double x, double y, const std::string& label, bool on, int id, int arg, const std::string& badgeText = "", const char* ic = nullptr) {
+    const double iw = ic ? 26 : 0;
+    const double w = textWidth(label, 14, true) + 32 + iw + (badgeText.empty() ? 0 : textWidth(badgeText, 12, true) + 14);
     const Rect r{x, y, w, 36};
     const bool hov = hot(r, id, arg);
     if (on) { src(cr, color("secondary_container")); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
     else { src(cr, color("outline_variant")); cairo_set_line_width(cr, 1); rrect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, uimetric::kControl); cairo_stroke(cr); }
     if (hov) { src(cr, color("on_surface"), 0.08); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
     const Color fg = color(on ? "on_secondary_container" : "on_surface_variant");
-    text(cr, label, r.x + 16, r.y + 8, 14, true, fg);
+    if (ic) icon(cr, ic, r.x + 14, r.y + 7, 22, fg);
+    text(cr, label, r.x + 16 + iw, r.y + 8, 14, true, fg);
     if (!badgeText.empty()) {
-        const double bx = r.x + 16 + textWidth(label, 14, true) + 8, bw = textWidth(badgeText, 12, true) + 10;
+        const double bx = r.x + 16 + iw + textWidth(label, 14, true) + 8, bw = textWidth(badgeText, 12, true) + 10;
         src(cr, color("primary"));
         rrect(cr, bx, r.y + 8, bw, 20, uimetric::kSmall);
         cairo_fill(cr);
@@ -579,16 +582,19 @@ void drawTabs(cairo_t* cr, int W) {
         if (sourceOn(Source::Aur)) f.push_back({"AUR", 3});
         if (sourceOn(Source::Xbps)) f.push_back({"XBPS", 4});
         double total = 0;
-        if (f.size() > 2) for (auto& kv : f) total += textWidth(kv.first, 14, true) + 32 + 8;
+        if (f.size() > 2) { total = 30; for (auto& kv : f) total += textWidth(kv.first, 14, true) + 32 + 8; }
         double sortW = 0;
         if (g.tab == Tab::Installed) {
             const std::string sl = g.sortMode == 1 ? ("Size") : ("Name");
-            sortW = textWidth(sl, 14, true) + 32 + 18;
+            sortW = textWidth(sl, 14, true) + 32 + 26 + 18;
             const double sx = W - kPad - (f.size() > 2 ? total : 0) - sortW;
-            chip(cr, sx, kTabsY, sl, true, SortBtn, g.sortMode == 1 ? 0 : 1);
+            chip(cr, sx, kTabsY, sl, true, SortBtn, g.sortMode == 1 ? 0 : 1, "",
+                 g.sortMode == 1 ? "sort-vertical" : "sort-by-alphabet");
         }
         if (f.size() > 2) {
-            double fx = W - kPad - total + 8;
+            double fx = W - kPad - total;
+            icon(cr, "filter", fx, kTabsY + 7, 22, color("on_surface_variant"));
+            fx += 30;
             for (auto& kv : f) fx += chip(cr, fx, kTabsY, kv.first, g.filter == kv.second, FilterBtn, kv.second);
         }
     }
@@ -686,6 +692,12 @@ double drawSettings(cairo_t* cr, const Rect& area, double top) {
 
 // ---- dialogs ---------------------------------------------------------------------------------------------------------------------------
 Rect dialogBox(cairo_t* cr, int W, int H, double w, double h) {
+    if (g.popup) {  // the window is the dialog: no scrim, no margin
+        src(cr, color("surface_container_high"));
+        cairo_rectangle(cr, 0, 0, W, H);
+        cairo_fill(cr);
+        return {0, 0, double(W), double(H)};
+    }
     cairo_set_source_rgba(cr, 0, 0, 0, 0.36);
     cairo_rectangle(cr, 0, 0, W, H);
     cairo_fill(cr);
@@ -1076,11 +1088,18 @@ void drawContent(cairo_t* cr, int W, int H) {
             if (native) updateButton("Update system", UpdateAll, 0, !g.jobRunning);
             if (sourceOn(Source::Aur)) updateButton("Update with AUR", UpdateWithAur, native ? 1 : 0, !g.jobRunning);
             updateButton("Check again", Refresh, 1, !g.jobRunning);
+            if (sourceOn(Source::Xbps)) updateButton("Sync", SyncBtn, 1, !g.jobRunning);
             y += 56;
         }
         if (items.empty()) {
             const bool searching = g.tab == Tab::Discover && (g.searchingPacman || g.searchingAur || g.searchingXbps || g.queryPending);
+            const bool loading = g.tab == Tab::Installed && loadingInstalled();
             if (searching) { spinner(cr, area.x + area.w / 2, y + 60, 12, color("primary")); total = y - base + 120; }
+            else if (loading) {
+                spinner(cr, area.x + 12, y + 58, 10, color("primary"));
+                text(cr, ("Loading installed apps…"), area.x + 32, y + 47, 15, false, color("on_surface_variant"), 1, area.w - 32);
+                total = y - base + 120;
+            }
             else if (g.tab != Tab::Updates) empty(g.tab == Tab::Discover ? ("Nothing found") : ("Nothing installed from these sources"));
             else total = y - base;
         } else total = y - base + drawGrid(cr, area, y, items);
@@ -1143,11 +1162,31 @@ void drawTabPage(cairo_t* cr, int width, int height) {
     else drawContent(cr, width, height);
 }
 
+// --update: the window is only the update (and, once it runs, the transaction dialog over it).
+void drawUpdatePopup(cairo_t* cr, int W, int H) {
+    const Rect r = dialogBox(cr, W, H, kPopupW, kPopupH);
+    text(cr, ("System Update"), r.x + 28, r.y + 22, 24, true, color("on_surface"));
+    discButton(cr, {r.x + r.w - 68, r.y + 20, 40, 40}, BtnClose, "close-circle");
+    const bool source = anySourceOn();
+    if (source) {
+        spinner(cr, r.x + 40, r.y + 105, 11, color("primary"));
+        text(cr, ("Starting the system update…"), r.x + 64, r.y + 93, 15, false, color("on_surface_variant"), 1, r.w - 100);
+    } else {
+        text(cr, ("No package source is enabled. Turn one on in Software Settings."), r.x + 28, r.y + 88, 15, false, color("on_surface_variant"), 1, r.w - 56, 0, true, 2);
+    }
+    pillButton(cr, {r.x + 28, r.y + r.h - 68, pillWidth(("Close")), 36}, BtnClose, 0, ("Close"), 1);
+}
+
 void drawWindow(cairo_t* cr, int W, int H) {
     g.hits.clear();
     cairo_rectangle(cr, 0, 0, W, H);
     src(cr, color("background"));
     cairo_fill(cr);
+    if (g.popup) {
+        if (g.transactionOpen) drawTransaction(cr, W, H);
+        else drawUpdatePopup(cr, W, H);
+        return;
+    }
     // the header: the mark and the name at the left, the search in the middle, help and close at the right
     const double y = kPad, h = kHead;
     shapePath(cr, "Cookie12Sided", kPad, y, h);

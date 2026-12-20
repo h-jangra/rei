@@ -261,7 +261,6 @@ void handleClient(App& app, int listenFd) {
         applyTheme(app, path.empty() ? app.wallpaper : path);
         reply = "ok";
     }
-    else if (cmd == "videosync") { videoPauseSync(app, true); reply = "ok"; }
     else if (cmd == "tzsync") { timeZoneSync(app); reply = "ok"; }
     else if (cmd.rfind("wallpaper ", 0) == 0) {
         changeWallpaper(app, cmd.substr(10));
@@ -520,7 +519,9 @@ void handleClient(App& app, int listenFd) {
         reply = "ok";
     }
     else if (cmd == "software" || cmd.rfind("software ", 0) == 0) {
-        openSoftware();
+        const std::string a = cmd.size() > 9 ? cmd.substr(9) : "";
+        if (a == "--update" || a == "update") runSystemUpdate(app);
+        else openSoftware();
         reply = "ok";
     }
     else if (cmd == "videos" || cmd.rfind("videos ", 0) == 0) {
@@ -606,7 +607,6 @@ void handleClient(App& app, int listenFd) {
         else reply = "usage: record region|screen|window";
     }
     else if (cmd == "config") reply = "workspaces=" + std::to_string(app.cfg.workspaces) + " frame=" + std::to_string(app.cfg.frame) + " doNotDisturb=" + std::to_string(app.cfg.doNotDisturb) + " notificationTimeout=" + std::to_string(app.cfg.notificationTimeout) + " networkAlways=" + std::to_string(app.cfg.networkAlways) + " barOpacity=" + std::to_string(app.cfg.barOpacity) + " left=" + joinQuoted(app.cfg.layoutLeft) + " center=" + joinQuoted(app.cfg.layoutCenter) + " right=" + joinQuoted(app.cfg.layoutRight) + " barPosition=" + app.cfg.barPosition + " barAutoHide=" + std::to_string(app.cfg.barAutoHide) + " barHidden=" + std::to_string(app.cfg.barHidden) + " barStyle=" + app.cfg.barStyle + " workspaceStyle=" + app.cfg.workspaceStyle + " colorScheme=" + app.cfg.colorScheme + " wallpaperTransition=" + app.cfg.wallpaperTransition + " wallpaperTransitionMs=" + std::to_string(app.cfg.wallpaperTransitionMs) + " colorMode=" + app.cfg.colorMode + " selectorShape=" + app.cfg.selectorShape + " notificationShape=" + app.cfg.notificationShape + " preferredPlayer=" + app.cfg.preferredPlayer + " iconStyle=" + app.cfg.iconStyle + " uiBackground=" + app.cfg.uiBackground;
-    else if (cmd == "collage" || cmd.rfind("collage ", 0) == 0) reply = collageCommand(app, cmd.size() > 8 ? cmd.substr(8) : "");
     else if (cmd == "bar" || cmd.rfind("bar ", 0) == 0) {
         // bar [toggle|on|off]: hide and show the bar; the auto mode (barAutoHide) still decides when it is shown on its own
         const std::string a = cmd.size() > 4 ? cmd.substr(4) : "toggle";
@@ -624,7 +624,7 @@ void handleClient(App& app, int listenFd) {
         const size_t sp = cmd.find(' ', 4);
         const std::string key = sp == std::string::npos ? "" : cmd.substr(4, sp - 4), val = sp == std::string::npos ? "" : cmd.substr(sp + 1);
         const std::string err = sp == std::string::npos ? "usage: set <key> <value>"
-                              : (key == "selectorShape" || key == "notificationShape" || key == "centeredWallpaperShape") && !materialShapes().count(val) ? "unknown shape (try: shapes)"
+                              : (key == "selectorShape" || key == "notificationShape") && !materialShapes().count(val) ? "unknown shape (try: shapes)"
                                                                                        : setConfig(app, key, val);
         if (err.empty()) applyConfig(app);
         if (err.empty() && key == "workspaces") {
@@ -675,16 +675,6 @@ void handleClient(App& app, int listenFd) {
     close(c);
 }
 
-// ---- the video wallpaper stops when nobody sees it (scripts/video_wallpaper.sh, mpvpaper) -------------------------------------------------------
-// A stopped mpvpaper (SIGSTOP) keeps its last picture on the screen and costs nothing. Stops: every screen has a fullscreen window (MangoWC),
-// the computer runs on battery, the lock screen is up. askCovered: ask the compositor again (after the events that can change it).
-bool videoWallpaperOn() { return access((stateDir() + "/video-wallpaper.txt").c_str(), F_OK) == 0; }
-bool lockScreenUp() {
-    const char* rt = std::getenv("XDG_RUNTIME_DIR");
-    std::ifstream f(std::string(rt ? rt : "/tmp") + "/rei-locked");
-    int pid = 0;
-    return (f >> pid) && pid > 0 && kill(pid, 0) == 0;
-}
 // The time zone of the computer is what /etc/localtime points to (timedatectl swaps it). localtime_r keeps the zone it first read, so after a change
 // tzset() has to be called: then the bar, the clocks of the desktop and the calendar show the new time without restarting the shell.
 bool timeZoneSync(App& app) {
@@ -704,19 +694,6 @@ bool timeZoneSync(App& app) {
     updateClock(app);
     drawAll(app);
     return true;
-}
-
-void videoPauseSync(App& app, bool askCovered) {
-    if (!videoWallpaperOn()) { app.videoPaused = false; return; }
-    // covered: every screen has a fullscreen window (MangoWC's clients report it directly)
-    if (askCovered && app.cfg.videoPauseFullscreen && wmKind() == Wm::Mango)
-        app.videoCovered = wmAllMonitorsCoveredByFullscreen();
-    const bool onBattery = app.cfg.videoPauseBattery && app.batPresent && !app.batCharging;
-    const bool covered = app.cfg.videoPauseFullscreen && app.videoCovered;
-    const bool want = onBattery || covered || lockScreenUp();
-    if (want == app.videoPaused) return;
-    app.videoPaused = want;
-    videoWallpaper(want ? "pause" : "resume");
 }
 
 // MangoWC: a pipe from one of its watch streams (`mmsg watch all-monitors`, `all-clients`). One JSON line per change.
@@ -832,7 +809,6 @@ bool readWmEvents(App& app, int fd, std::string& pending) {
         if (ev.workspace > 0 && !app.activeWorkspaces.count(app.workspace) && ev.workspace != app.workspace) { app.workspace = ev.workspace; changed = true; }
     } else if (ev.workspace > 0 && ev.workspace != app.workspace) { app.workspace = ev.workspace; changed = true; }
     if (ev.covered && app.dv.surface) deskVizCheckCovered(app);
-    if (ev.covered) videoPauseSync(app, true);
     if (ev.reread && ev.workspace <= 0) {  // (MangoWC's watch line already named the active tag: nothing to ask)
         const int id = wmActiveWorkspace();
         if (id > 0 && id != app.workspace) { app.workspace = id; changed = true; }

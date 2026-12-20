@@ -1,7 +1,8 @@
 # rei shell on MangoWC, in MangoWC's TOML config format.
 # A new install gets this file as ~/.config/mango/config.toml. The shell and its session
 # services start from the exec_once lines below; @RUNTIME@ is replaced with the installed
-# runtime folder (~/.local/share/rei/runtime) by the installer.
+# runtime folder (~/.local/share/rei/runtime) by the installer. Settings > Mango keeps its
+# own changes in rei.toml, sourced at the end of [global] so they win over this file.
 # Volume and brightness keys call wpctl and brightnessctl.
 
 [global]
@@ -39,6 +40,9 @@ animation_curve_tag = [0.16, 1.0, 0.3, 1.0]
 animation_curve_close = [0.7, 0.0, 0.84, 0.0]
 shadows = 1
 layer_shadows = 1
+# Rei's own Mango settings (Settings > Mango). Optional, so a fresh install without it still starts;
+# it is read last, so its values win over the ones above.
+source_optional = "~/.config/mango/rei.toml"
 
 exec_once = [
   "dbus-update-activation-environment WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE",

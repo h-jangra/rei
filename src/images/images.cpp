@@ -2,6 +2,7 @@
 // pictures of its folder, zooms and turns, and draws over it (pen, marker, arrows, shapes, text, pixelate) before saving a copy. No toolkit.
 //   rei-images [file]     without arguments it asks for a picture
 #include <cairo.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <glib.h>
@@ -10,6 +11,7 @@
 #include <pango/pangocairo.h>
 #include <poll.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -20,6 +22,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -52,12 +55,13 @@ namespace fs = std::filesystem;
 #include "../gui/natural.h"
 #include "../gui/proc.h"
 #include "render.h"
+#include "../tools/converter_queue.inc"
 
 constexpr int kDefaultW = 1100, kDefaultH = 760, kMinW = 640, kMinH = 440;
 constexpr double kPad = 16, kHead = 44;
 constexpr double kMaxPixels = 100e6;  // a picture bigger than this is not opened (4 bytes per pixel in memory)
 
-enum Id { None, BtnOpen, BtnPrev, BtnNext, BtnEdit, BtnRotate, BtnCopy, BtnTrash, BtnSave, BtnClose, Canvas, NavLeft, NavRight, ZoomChip, ToolBtn, ColorBtn, WidthBtn, BtnUndo, BtnRedo,
+enum Id { None, BtnEdit, BtnConvert, BtnRotate, BtnCopy, BtnTrash, BtnSave, BtnClose, Canvas, NavLeft, NavRight, ZoomChip, ToolBtn, ColorBtn, WidthBtn, BtnUndo, BtnRedo,
           BtnFlip, BtnCrop, BtnCropApply, BtnCropCancel, AnimBtn, DlgSave, DlgDiscard, DlgCancel, Scrim };
 struct Hit { Rect r; int id, arg; };
 enum class After { Nothing, Quit, Load };
@@ -180,6 +184,7 @@ struct App {
 int g_wakeFd = -1;
 
 #include "ui.h"
+#include "convert.h"
 #include "window.h"
 }  // namespace
 

@@ -646,20 +646,24 @@ const std::vector<std::string>& emojiLines() {
 std::vector<std::pair<std::string, std::string>> mangoKeybinds() {
     std::vector<std::pair<std::string, std::string>> out;
     if (wmKind() != Wm::Mango) return out;
+    std::set<std::string> seen;
     const char* xdg = std::getenv("XDG_CONFIG_HOME");
-    std::ifstream in(std::string(xdg && *xdg ? xdg : homeDir() + "/.config") + "/mango/config.toml");
-    bool inBinds = false;
-    for (std::string line; std::getline(in, line);) {
-        const std::string t = trimmed(line);
-        if (t.empty() || t[0] == '#') continue;
-        if (t[0] == '[') { inBinds = t.rfind("[bind", 0) == 0; continue; }
-        if (!inBinds || t[0] != '"') continue;
-        const size_t q = t.find('"', 1);
-        if (q == std::string::npos || t.find("=", q + 1) == std::string::npos) continue;
-        std::string key = t.substr(1, q - 1), cmd = trimmed(t.substr(t.find('=', q) + 1));
-        if (cmd.size() >= 2 && cmd.front() == '"' && cmd.back() == '"') cmd = cmd.substr(1, cmd.size() - 2);
-        for (size_t i = 0; (i = key.find('+', i)) != std::string::npos; i += 3) key.replace(i, 1, " + ");
-        if (!key.empty() && !cmd.empty()) out.emplace_back(cmd, key);
+    const std::string dir = std::string(xdg && *xdg ? xdg : homeDir() + "/.config") + "/mango/";
+    for (const char* name : {"rei.toml", "config.toml"}) {
+        std::ifstream in(dir + name);
+        bool inBinds = false;
+        for (std::string line; std::getline(in, line);) {
+            const std::string t = trimmed(line);
+            if (t.empty() || t[0] == '#') continue;
+            if (t[0] == '[') { inBinds = t.rfind("[bind", 0) == 0; continue; }
+            if (!inBinds || t[0] != '"') continue;
+            const size_t q = t.find('"', 1);
+            if (q == std::string::npos || t.find("=", q + 1) == std::string::npos) continue;
+            std::string key = t.substr(1, q - 1), cmd = trimmed(t.substr(t.find('=', q) + 1));
+            if (cmd.size() >= 2 && cmd.front() == '"' && cmd.back() == '"') cmd = cmd.substr(1, cmd.size() - 2);
+            for (size_t i = 0; (i = key.find('+', i)) != std::string::npos; i += 3) key.replace(i, 1, " + ");
+            if (!key.empty() && !cmd.empty() && seen.insert(key).second) out.emplace_back(cmd, key);
+        }
     }
     return out;
 }

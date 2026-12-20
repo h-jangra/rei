@@ -1,10 +1,23 @@
-// Tests of the small pieces of Videos (src/video/util.h).
+// Tests of the small pieces of Videos (src/video/util.h) and shared segment/ffmpeg helpers (src/tools/video_ops.inc).
 #include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <sstream>
 
 #include "../../src/video/util.h"
+#include "../../src/tools/video_ops.inc"
 
 static int failures = 0;
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
+
+static bool hasArg(const std::vector<std::string>& a, const std::string& want) {
+    return std::find(a.begin(), a.end(), want) != a.end();
+}
+static std::string joinArgs(const std::vector<std::string>& a) {
+    std::string out;
+    for (const auto& s : a) { if (!out.empty()) out += ' '; out += s; }
+    return out;
+}
 
 int main() {
     CHECK(vid::formatTime(0) == "0:00");
@@ -22,6 +35,109 @@ int main() {
     CHECK(vid::barFraction(-10, 0, 100) == 0);
     CHECK(vid::barFraction(500, 0, 100) == 1);
     CHECK(vid::barFraction(5, 0, 0) == 0);
+
+    // Segment editing operations
+    std::vector<vid::Segment> segs = {{0.0, 10.0}};
+    CHECK(vid::isFullSingle(segs, 10.0));
+    CHECK(std::fabs(vid::totalDuration(segs) - 10.0) < 1e-6);
+
+    // Reject splits too close to edge
+    CHECK(vid::splitSegmentAt(segs, 0.05) == -1);
+    CHECK(vid::splitSegmentAt(segs, 9.95) == -1);
+    CHECK(segs.size() == 1);
+
+    // Valid split -> 2 segments
+    CHECK(vid::splitSegmentAt(segs, 4.0) == 1);
+    CHECK(segs.size() == 2);
+    CHECK(segs[0].start == 0.0 && segs[0].end == 4.0);
+    CHECK(segs[1].start == 4.0 && segs[1].end == 10.0);
+    CHECK(!vid::isFullSingle(segs, 10.0));
+
+    // Split second segment -> 3 segments, then rearrange and remove
+    CHECK(vid::splitSegmentAt(segs, 7.0, 1) == 2);
+    CHECK(segs.size() == 3);
+    CHECK(vid::moveSegment(segs, 2, 0));
+    CHECK(segs[0].start == 7.0 && segs[0].end == 10.0);
+    CHECK(segs[1].start == 0.0 && segs[1].end == 4.0);
+    CHECK(segs[2].start == 4.0 && segs[2].end == 7.0);
+    CHECK(!vid::moveSegment(segs, -1, 0));
+    CHECK(!vid::moveSegment(segs, 0, 3));
+
+    CHECK(vid::removeSegment(segs, 1));
+    CHECK(segs.size() == 2);
+    CHECK(std::fabs(vid::totalDuration(segs) - 6.0) < 1e-6);
+
+    // Resize respects minimum length and video bounds
+    CHECK(vid::resizeSegment(segs, 0, true, 9.99, 10.0));
+    CHECK(std::fabs(segs[0].start - 9.9) < 1e-6);
+    CHECK(vid::resizeSegment(segs, 0, false, 15.0, 10.0));
+    CHECK(std::fabs(segs[0].end - 10.0) < 1e-6);
+
+    // Cannot remove the last remaining segment
+    CHECK(vid::removeSegment(segs, 0));
+    CHECK(!vid::removeSegment(segs, 0));
+    CHECK(segs.size() == 1);
+
+    // Output-time <-> source-time mapping across deleted middle clip and reordered clips
+    const std::vector<vid::Segment> gapless = {{0.0, 2.0}, {3.5, 6.0}};
+    CHECK(std::fabs(vid::outputPosFor(gapless, 0, 1.25) - 1.25) < 1e-6);
+    CHECK(std::fabs(vid::outputPosFor(gapless, 1, 3.5) - 2.0) < 1e-6);
+    CHECK(std::fabs(vid::outputPosFor(gapless, 1, 5.0) - 3.5) < 1e-6);
+    int si = -1; double sp = 0;
+    CHECK(vid::sourcePosFor(gapless, 1.5, si, sp) && si == 0 && std::fabs(sp - 1.5) < 1e-6);
+    CHECK(vid::sourcePosFor(gapless, 2.5, si, sp) && si == 1 && std::fabs(sp - 4.0) < 1e-6);
+    CHECK(vid::sourcePosFor(gapless, 99.0, si, sp) && si == 1 && std::fabs(sp - 6.0) < 1e-6);
+    const std::vector<vid::Segment> reordered = {{6.0, 8.0}, {1.0, 3.0}};
+    CHECK(vid::sourcePosFor(reordered, 0.5, si, sp) && si == 0 && std::fabs(sp - 6.5) < 1e-6);
+    CHECK(vid::sourcePosFor(reordered, 2.5, si, sp) && si == 1 && std::fabs(sp - 1.5) < 1e-6);
+    CHECK(std::fabs(vid::outputPosFor(reordered, 1, 2.0) - 3.0) < 1e-6);
+
+    // FFmpeg command generation
+    vid::Info info;
+    info.dur = 10.0; info.w = 1280; info.h = 720; info.video = true; info.audio = true; info.vcodec = "h264"; info.acodec = "aac";
+    int selTrimCopy[2] = {1, 0};
+    CHECK(vid::ffmpegSegmentsArgs(vid::kTrim, selTrimCopy, info, "in.mp4", "out.mp4", {}).empty());
+    const auto fullCopy = vid::ffmpegSegmentsArgs(vid::kTrim, selTrimCopy, info, "in.mp4", "out.mp4", {{0.0, 10.0}});
+    CHECK(hasArg(fullCopy, "copy") && !hasArg(fullCopy, "-filter_complex"));
+
+    const std::vector<vid::Segment> two = {{6.0, 8.0}, {1.0, 3.0}};
+    CHECK(vid::exportNeedsReencode(vid::kTrim, selTrimCopy, two));
+    const auto multiTrim = joinArgs(vid::ffmpegSegmentsArgs(vid::kTrim, selTrimCopy, info, "in.mp4", "out.mp4", two));
+    CHECK(multiTrim.find("-filter_complex") != std::string::npos);
+    CHECK(multiTrim.find("[0:v:0]trim=start=") != std::string::npos);
+    CHECK(multiTrim.find("[0:a:0]atrim=start=") != std::string::npos);
+    CHECK(multiTrim.find("aresample=async=1:first_pts=0") != std::string::npos);
+    CHECK(multiTrim.find("concat=n=2:v=1:a=1[vout][aout]") != std::string::npos);
+    CHECK(multiTrim.find("libx264") != std::string::npos);
+
+    int selTrimExact[2] = {0, 0};
+    const auto singleExact = joinArgs(vid::ffmpegSegmentsArgs(vid::kTrim, selTrimExact, info, "in.mp4", "out.mp4", {{1.0, 4.0}}));
+    CHECK(singleExact.find("aresample=async=1:first_pts=0") != std::string::npos);
+
+    int selGif[2] = {1, 0};
+    const auto multiGif = joinArgs(vid::ffmpegSegmentsArgs(vid::kGif, selGif, info, "in.mp4", "out.gif", two));
+    CHECK(multiGif.find("concat=n=2:v=1:a=0[vout]") != std::string::npos);
+    CHECK(multiGif.find("palettegen") != std::string::npos);
+    CHECK(multiGif.find("-map [gout]") != std::string::npos);
+
+    int selComp[2] = {1, 2};  // medium, 720p
+    const auto multiComp = joinArgs(vid::ffmpegSegmentsArgs(vid::kCompress, selComp, info, "in.mp4", "out.mp4", two));
+    CHECK(multiComp.find("[vscaled]") != std::string::npos);
+    CHECK(multiComp.find("-vf") == std::string::npos);  // never mix -vf with -filter_complex
+
+    int selAud[2] = {0, 0};  // opus
+    const auto multiAud = joinArgs(vid::ffmpegSegmentsArgs(vid::kAudio, selAud, info, "in.mp4", "out.opus", two));
+    CHECK(multiAud.find("concat=n=2:v=0:a=1[aout]") != std::string::npos);
+    CHECK(multiAud.find("-vn") != std::string::npos);
+
+    vid::Info noAud = info; noAud.audio = false;
+    CHECK(vid::ffmpegSegmentsArgs(vid::kAudio, selAud, noAud, "in.mp4", "out.opus", two).empty());
+
+    int selMute[2] = {0, 0};
+    const auto multiMute = joinArgs(vid::ffmpegSegmentsArgs(vid::kMute, selMute, info, "in.mp4", "out.mp4", two));
+    CHECK(multiMute.find("concat=n=2:v=1:a=0[vout]") != std::string::npos);
+    CHECK(multiMute.find("-an") != std::string::npos);
+
     if (failures == 0) std::puts("video util: all ok");
     return failures ? 1 : 0;
 }

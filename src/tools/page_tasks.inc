@@ -827,7 +827,7 @@ struct TasksPage : ToolPage, TkProcessSample {
     bool scroll(double x, double y, double dy) override {
         if (askSig) return false;
         if (!table.contains(x, y)) return false;
-        scrollY.by(dy * 3);
+        scrollY.by(wheel::pixels(dy, 48));
         return true;
     }
     bool imeContext(ImeContext& context) override {

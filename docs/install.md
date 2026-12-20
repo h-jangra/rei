@@ -11,7 +11,7 @@
 The installer picks `pacman`, `dnf` or `xbps-install` by what it finds. On Fedora, MangoWC (`mangowm`) comes from the `kaleedtc/mangowm` COPR (asked about first) and Nerd fonts are downloaded from their project.
 
 ```bash
-git clone https://github.com/ayanami-rei/rei.git
+git clone https://github.com/h-jangra/rei.git
 cd rei
 ./install.sh
 ```
@@ -23,7 +23,7 @@ It installs the packages, sets up MangoWC with its config and dotfiles, and buil
 The checkout can live anywhere: the shell's runtime files are copied out of it.
 
 ```bash
-git clone https://github.com/ayanami-rei/rei.git
+git clone https://github.com/h-jangra/rei.git
 cd rei
 ```
 
@@ -68,10 +68,10 @@ sudo pacman -S --needed \
   imagemagick ffmpeg yt-dlp xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk \
   cliphist wl-clip-persist \
   tesseract tesseract-data-eng tesseract-data-rus translate-shell \
-  zsh starship fastfetch btop foot rofi mpv mpvpaper xdg-terminal-exec
+  zsh starship fastfetch btop foot rofi mpv xdg-terminal-exec
 ```
 
-`mpvpaper` is in the AUR. On Void the package names differ slightly (`bluez`, `NetworkManager`, `power-profiles-daemon`, `xdg-desktop-portal-wlr`, `xdg-desktop-portal-gtk`).
+On Void the package names differ slightly (`bluez`, `NetworkManager`, `power-profiles-daemon`, `xdg-desktop-portal-wlr`, `xdg-desktop-portal-gtk`).
 
 </details>
 
@@ -148,4 +148,4 @@ Optional services (a notification if an update is available, and the game replay
 
 - Stop any other bar, notification daemon or wallpaper tool first (waybar, mako, swaync, swww, Quickshell...). REI owns the notification service, the tray and the wallpaper. Do not run another polkit agent at the same time.
 - Multi-monitor works (a bar per screen). Per-monitor wallpaper/widget layout is configured in settings.
-- Stuck after a bad config: the Mango config is a file you can edit from a TTY (`Ctrl+Alt+F2`) or by restoring a backup. REI keeps a settings backup at `~/.local/state/rei/mango-baseline` before it edits Mango key/rule sections.
+- Stuck after a bad config: the Mango config is a file you can edit from a TTY (`Ctrl+Alt+F2`) or by restoring a backup. REI keeps Mango-managed settings in `~/.config/mango/rei.toml` (sourced by `config.toml`), so the main config can be restored on its own.

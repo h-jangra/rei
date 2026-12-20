@@ -1997,8 +1997,7 @@ void drawSide(Bar& bar) {
             const App::Periph* dev = k == 3 && !app.batPresent ? lowPeripheral(app) : nullptr;
             const bool low = k == 3 && (dev || (!app.batCharging && app.batPct <= app.cfg.batteryLow));
             const std::string icon = k == 3 ? batteryIconName(app) : icons[k];
-            Color ink = app.color(k == 3 ? (low ? "error" : app.batCharging ? "primary" : "on_surface")
-                                         : k == 0 ? "error" : k == 1 ? "outline" : "on_surface_variant");
+            Color ink = k == 3 ? batteryInk(app, low) : app.color(k == 0 ? "error" : k == 1 ? "outline" : "on_surface_variant");
             cairo_push_group(cr);
             const double dy = (1 - p) * 14;
             const std::string batStyle = k == 3 ? paintStyle(app, "battery") : "plain";
@@ -2006,7 +2005,7 @@ void drawSide(Bar& bar) {
                 roundedRect(cr, r.x, r.y + dy, r.w, r.h, r.h / 2);
                 setSource(cr, app.color("secondary_container"));
                 cairo_fill(cr);
-                if (!low && !app.batCharging) ink = app.color("on_secondary_container");
+                if (!low && !app.batCharging && !app.batPlugged) ink = app.color("on_secondary_container");
             } else if (k == 3 && batStyle == "badge" && low) {
                 roundedRect(cr, r.x, r.y + dy, r.w, r.h, uimetric::kControl);
                 setSource(cr, app.color(hot ? "error_container" : "error"));
@@ -2014,13 +2013,41 @@ void drawSide(Bar& bar) {
                 ink = app.color(hot ? "on_error_container" : "on_error");
             } else if (k == 3 && genericFrame(batStyle)) {
                 const Color framed = styleFrame(cr, app, batStyle, r.x, r.y + dy, r.w, r.h, hot, true);
-                if (!low && !app.batCharging) ink = framed;
+                if (!low && !app.batCharging && !app.batPlugged) ink = framed;
             } else if (hot) {
                 roundedRect(cr, r.x, r.y + dy, r.w, r.h, uimetric::kControl);
                 setSource(cr, app.color("surface_container_high"));
                 cairo_fill(cr);
             }
-            if (k == 3 && app.cfg.batteryPercent) {
+            if (k == 3 && (batStyle == "ring" || batStyle == "bar")) {  // no icon: the ring or the bar is the whole widget
+                const int level = std::clamp(dev ? dev->pct : app.batPct, 0, 100);
+                const double frac = level / 100.0;
+                if (batStyle == "ring") {
+                    const double cx = r.x + r.w / 2.0, cy = r.y + dy + r.h / 2.0, rad = std::min(r.w, r.h) / 2.0 - 4;
+                    cairo_save(cr);
+                    cairo_set_line_width(cr, 2.5);
+                    cairo_new_path(cr);
+                    cairo_arc(cr, cx, cy, rad, 0, 2 * M_PI);
+                    setSource(cr, app.color("secondary_container"));
+                    cairo_stroke(cr);
+                    if (frac > 0) {
+                        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+                        cairo_new_path(cr);
+                        cairo_arc(cr, cx, cy, rad, -M_PI / 2, -M_PI / 2 + 2 * M_PI * frac);
+                        setSource(cr, ink);
+                        cairo_stroke(cr);
+                    }
+                    cairo_restore(cr);
+                } else {
+                    const double bx = r.x + r.w / 2.0 - 4, by = r.y + dy + 5, bh = r.h - 10;
+                    roundedRect(cr, bx, by, 8, bh, 4);
+                    setSource(cr, app.color("secondary_container"));
+                    cairo_fill(cr);
+                    roundedRect(cr, bx, by + bh * (1 - frac), 8, std::max(4.0, bh * frac), 4);
+                    setSource(cr, ink);
+                    cairo_fill(cr);
+                }
+            } else if (k == 3 && app.cfg.batteryPercent) {
                 const int level = std::clamp(dev ? dev->pct : app.batPct, 0, 100);
                 const double iconY = r.y + dy + 8;
                 drawIcon(cr, icon, r.x + (r.w - 22) / 2.0, iconY, 22, ink, false);
@@ -2944,7 +2971,7 @@ void draw(Bar& bar) {
         const std::string bs = paintStyle(app, "battery");
         const double bw = batteryW(app), frac = std::clamp(pct / 100.0, 0.0, 1.0);
         const bool bh = app.hoverBar == &bar && hitTest(bar, app.pointerX, app.pointerY) == kHitStatus + 3;
-        Color ink = app.color(low ? "error" : app.batCharging ? "primary" : "on_surface");
+        Color ink = batteryInk(app, low);
         if (bs == "badge" && low) {
             roundedRect(cr, bx, by, bw, bhgt, bhgt / 2);
             setSource(cr, app.color(bh ? "error_container" : "error"));
@@ -2952,10 +2979,10 @@ void draw(Bar& bar) {
             ink = app.color(bh ? "on_error_container" : "on_error");
         } else if (bs != "plain" && bs != "m3") {
             const Color framed = styleFrame(cr, app, bs, bx, by, bw, bhgt, bh);
-            if (genericFrame(bs) && !low) ink = framed;
+            if (genericFrame(bs) && !low && !app.batCharging && !app.batPlugged) ink = framed;
         }
         if (bs == "m3") {
-            drawBatteryM3(cr, app, bx, bar.height, pct, app.batCharging, app.color(low && !app.batCharging ? "error" : "on_primary_container"));
+            drawBatteryM3(cr, app, bx, bar.height, pct, app.batCharging, low ? app.color("error") : (app.batCharging || app.batPlugged) ? batteryInk(app, false) : app.color("on_primary_container"));
         } else if (bs == "ring") {
             const double cx = bx + bw / 2.0, cy = by + bhgt / 2.0, rad = 11.0;
             cairo_save(cr);
@@ -2972,11 +2999,8 @@ void draw(Bar& bar) {
                 cairo_stroke(cr);
             }
             cairo_restore(cr);
-            drawIcon(cr, icon, cx - 7, cy - 7, 14, ink);
         } else if (bs == "bar") {
-            const double barL = iconInkInset(icon, 18, false), barInk = 18 - barL - iconInkInset(icon, 18, true);
-            const double capX = bx + 4 + barInk + 6, capH = 12, capW = bx + bw - 4 - capX, capY = by + (bhgt - capH) / 2.0;
-            drawIcon(cr, icon, bx + 4 - barL, by + (bhgt - 18) / 2.0, 18, ink);
+            const double capX = bx + 4, capH = 12, capW = bw - 8, capY = by + (bhgt - capH) / 2.0;
             roundedRect(cr, capX, capY, capW, capH, capH / 2);
             setSource(cr, app.color("secondary_container"));
             cairo_fill(cr);

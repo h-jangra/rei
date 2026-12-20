@@ -222,6 +222,24 @@ static void materialShapes() {
     CHECK(parse("R 1 ff0000 4 1 0 0 0 5 5   Heart\n")[0].mshape == "Heart");
 }
 
+static void images() {
+    const std::string bytes = std::string("\x89PNG\r\n\x1a\n\0\x01\x02", 11);
+    CHECK(base64Encode("") == "" && base64Decode("") == "");
+    CHECK(base64Encode("a") == "YQ==" && base64Encode("ab") == "YWI=" && base64Encode("abc") == "YWJj");
+    CHECK(base64Decode(base64Encode(bytes)) == bytes);
+    CHECK(base64Decode("not base64!").empty());
+    Item im;
+    im.kind = Item::Image;
+    im.id = 4;
+    im.image = std::make_shared<const std::string>(bytes);
+    im.pts = {{10, 20}, {110, 70}};
+    CHECK(hit(im, {60, 45}, 0) && !hit(im, {200, 45}, 0));           // a picture is taken anywhere in its box
+    CHECK(bounds(im).w >= 100 && bounds(im).h >= 50);
+    const Items out = parse(serialize({im, stroke({{0, 0}})}));
+    CHECK(out.size() == 2 && out[0].kind == Item::Image && out[0].image && *out[0].image == bytes && out[0].pts[1].x == 110);
+    CHECK(parse("I 1 000000 0 0 0 5 5 %%%\n").empty());               // bytes that are not base64 are dropped
+}
+
 static void resizing() {
     const Box s{100, 100, 200, 100};
     const Box tr = resizeBox(s, 2, {400, 50}, false);                    // top-right handle: bottom-left corner stays
@@ -278,6 +296,7 @@ int main() {
     utf8();
     fonts();
     materialShapes();
+    images();
     resizing();
     std::printf("%d checks, %d failed\n", g_run, g_fail);
     return g_fail ? 1 : 0;

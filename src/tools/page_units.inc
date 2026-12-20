@@ -503,7 +503,7 @@ struct UnitsPage final : ToolPage {
         return false;
     }
     bool scroll(double x, double y, double dy) override {
-        const double step = dy * 3;
+        const double step = wheel::pixels(dy, 48);
         if (popup && popArea.contains(x, y)) elasticWheel(popEl, popScroll, popMax, step);
         else if (gridCard.contains(x, y)) elasticWheel(gridEl, gridScroll, gridMax, step);
         else return false;

@@ -12,7 +12,7 @@
 
 namespace lockgrid {
 
-constexpr int kTileCount = 11;
+constexpr int kTileCount = 9;
 constexpr int kIconCount = 4;
 
 // Honeycomb axial-half coordinates: (q, hy) where x = cx + q * (1.5 * S), y = cy + hy * (0.5 * sqrt(3) * S).
@@ -21,7 +21,7 @@ struct HexCoord {
     int hy = 0;
 };
 
-// 11-tile symmetrical honeycomb cross (1 + 2 + 5 + 2 + 1), spiraling center -> inner ring -> outer tips.
+// 9-tile symmetrical honeycomb (center, inner ring, left/right tips), spiraling center -> inner ring -> tips.
 inline constexpr std::array<HexCoord, kTileCount> kTileOrder = {{
     {0, 0},    // 0: center
     {-1, -1},  // 1: inner top-left
@@ -30,10 +30,8 @@ inline constexpr std::array<HexCoord, kTileCount> kTileOrder = {{
     {-1, 1},   // 4: inner bottom-left
     {0, -2},   // 5: inner top
     {0, 2},    // 6: inner bottom
-    {0, -4},   // 7: outer top
-    {2, 0},    // 8: outer right
-    {0, 4},    // 9: outer bottom
-    {-2, 0},   // 10: outer left
+    {2, 0},    // 7: outer right
+    {-2, 0},   // 8: outer left
 }};
 
 enum class IconKind : int {
@@ -53,6 +51,10 @@ struct ThemePalette {
     Color tileBorder{0x6c / 255.0, 0x70 / 255.0, 0x86 / 255.0};
     Color idleDot{0xcb / 255.0, 0xa6 / 255.0, 0xf7 / 255.0};
 
+    // The full-screen honeycomb around the password tiles: barely there, so only the input reads as lit.
+    Color bgHexLine{0x6c / 255.0, 0x70 / 255.0, 0x86 / 255.0};
+    double bgHexAlpha = 0.10;
+
     Color activeFill{0xf5 / 255.0, 0xc2 / 255.0, 0xe7 / 255.0};
     Color activeDot{0x11 / 255.0, 0x11 / 255.0, 0x1b / 255.0};
 
@@ -68,6 +70,7 @@ struct ThemePalette {
     Color textPrimary{0xcd / 255.0, 0xd6 / 255.0, 0xf4 / 255.0};
     Color badgeFill{0x52 / 255.0, 0x47 / 255.0, 0x6a / 255.0};
     Color badgeText{0xcd / 255.0, 0xd6 / 255.0, 0xf4 / 255.0};
+    Color badgeBorder{0xcb / 255.0, 0xa6 / 255.0, 0xf7 / 255.0};
 
     Color btnFill{0x2b / 255.0, 0x2e / 255.0, 0x45 / 255.0};
     Color btnHover{0x45 / 255.0, 0x47 / 255.0, 0x5a / 255.0};
@@ -98,13 +101,12 @@ struct Layout {
     double dy = 82.21;
     double hexCorner = 9.0;
     double cx = 960.0, cy = 540.0;
-    double gridX0 = 773.6, gridY0 = 337.5;
-    double gridW = 372.8, gridH = 405.0;
+    double gridX0 = 773.6, gridY0 = 419.7;
+    double gridW = 372.8, gridH = 240.6;
     double dateTimeH = 34.0;
     Rect sleepBtn;
     Rect powerBtn;
-    double badgeH = 40.0;
-    double badgeCorner = 14.0;
+    Point hostHex;
     double leftSpanStart = 74.0;
     double leftSpanEnd = 745.6;
     double rightSpanStart = 1174.4;
@@ -129,26 +131,44 @@ inline Layout computeLayout(int W, int H) {
     l.dy = std::sqrt(3.0) * l.hexStep;
     l.hexCorner = std::round(9.0 * l.scale);
     l.gridW = 4.0 * l.dx + l.hexW;
-    l.gridH = 4.0 * l.dy + l.hexH;
+    l.gridH = 2.0 * l.dy + l.hexH;
     l.cx = std::round(W * 0.5);
     l.cy = std::round(H * 0.5);
     l.gridX0 = l.cx - l.gridW * 0.5;
     l.gridY0 = l.cy - l.gridH * 0.5;
     l.dateTimeH = std::round(34.0 * l.scale);
 
-    l.badgeH = std::round(40.0 * l.scale);
-    l.badgeCorner = std::round(14.0 * l.scale);
-    const double sideTabW = std::round(1.5 * l.hexR);
-    const double sideTabH = std::round(l.hexH);
-    l.sleepBtn = {0.0, std::round(l.cy - sideTabH * 0.5), sideTabW, sideTabH};
-    l.powerBtn = {W - sideTabW, std::round(l.cy - sideTabH * 0.5), sideTabW, sideTabH};
+    // Hostname, sleep and shutdown: three hexagons of the grid's size, tucked near the screen edges.
+    const double edgePad = std::round(14.0 * l.scale);
+    l.hostHex = {l.cx, edgePad + l.hexH * 0.5};
+    l.sleepBtn = {edgePad, std::round(l.cy - l.hexH * 0.5), l.hexW, l.hexH};
+    l.powerBtn = {W - edgePad - l.hexW, std::round(l.cy - l.hexH * 0.5), l.hexW, l.hexH};
 
     const double pad = std::round(28.0 * l.scale);
-    l.leftSpanStart = l.sleepBtn.w + pad;
+    l.leftSpanStart = l.sleepBtn.x + l.sleepBtn.w + pad;
     l.leftSpanEnd = std::max(l.leftSpanStart, l.gridX0 - pad);
     l.rightSpanStart = l.gridX0 + l.gridW + pad;
     l.rightSpanEnd = std::max(l.rightSpanStart, l.powerBtn.x - pad);
     return l;
+}
+
+// Every hexagon of the screen-wide honeycomb except the password tiles, on the same lattice
+// (even q + hy) and pitch as the input, so the pattern is even and the input stays the only lit part.
+inline std::vector<HexCoord> backdropHexes(const Layout& l) {
+    std::vector<HexCoord> out;
+    const double halfDy = l.dy * 0.5;
+    const int q0 = static_cast<int>(std::ceil((-l.hexR - l.cx) / l.dx));
+    const int q1 = static_cast<int>(std::floor((l.W + l.hexR - l.cx) / l.dx));
+    const int h0 = static_cast<int>(std::ceil((-l.hexR - l.cy) / halfDy));
+    const int h1 = static_cast<int>(std::floor((l.H + l.hexR - l.cy) / halfDy));
+    for (int q = q0; q <= q1; q++)
+        for (int hy = h0; hy <= h1; hy++) {
+            if (((q + hy) % 2) != 0) continue;
+            bool input = false;
+            for (const HexCoord& t : kTileOrder) input = input || (t.q == q && t.hy == hy);
+            if (!input) out.push_back({q, hy});
+        }
+    return out;
 }
 
 inline Color lerpColor(const Color& a, const Color& b, double t) {
@@ -183,6 +203,7 @@ struct State {
     using Clock = std::chrono::steady_clock;
     using TimePoint = Clock::time_point;
 
+    static constexpr double kActiveInSec = 0.08;
     static constexpr double kActiveHoldSec = 0.22;
     static constexpr double kActiveFadeSec = 0.08;
     static constexpr double kPinkFlashSec = 0.16;
@@ -486,7 +507,14 @@ struct State {
         }
 
         const double ot = sec(lastTypeAt);
-        if (ot < kActiveHoldSec) {
+        if (ot < kActiveInSec) {  // a typed character eases in instead of popping
+            const double k = easeOutQuad(ot / kActiveInSec);
+            top.fill = lerpColor(pal.tileIdleFill, pal.activeFill, k);
+            top.fillAlpha = 0.40 + 0.60 * k;
+            top.showDot = true;
+            top.dotColor = lerpColor(pal.idleDot, pal.activeDot, k);
+            top.dotAlpha = k;
+        } else if (ot < kActiveHoldSec) {
             top.fill = pal.activeFill;
             top.fillAlpha = 1.0;
             top.showDot = true;

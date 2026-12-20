@@ -55,6 +55,7 @@
 #undef namespace
 #include "hidpi.h"
 #include "monitor_wallpapers.h"
+#include "pattern.h"
 #include "lockgrid.h"
 
 namespace {
@@ -569,18 +570,36 @@ struct App {
     std::chrono::steady_clock::time_point animStart;
     double animSpeed = 1.0, shapeStart = 0;
     int refreshHz = 0;  // fastest panel's rate (wl_output modes): the lock animation ticks aim at it, not at a flat 30 ms
-    std::string shapeName = "Cookie7Sided", baseRole;  // baseRole: the color outside the shape when the wallpaper is centered
+    std::string shapeName = "Cookie7Sided";
     lockgrid::State grid;
     bool pendingUnlock = false;
     bool dirty = false;
 } g;
 
 std::map<std::pair<std::string, std::string>, cairo_surface_t*> g_bgCache;
+bool g_patternOn = false;
+std::string g_patternStyle = "dots", g_patternBackground = "surface_container_low", g_patternColor = "primary";
+int g_patternOpacity = 18, g_patternSpacing = 28, g_patternSize = 4;
 
 // The still picture of the wallpaper at the size of a screen.
 cairo_surface_t* stillBackground(int w, int h, const std::string& connector = {}) {
-    const auto& path = monitor_wallpapers::resolve(g.monitorWallpapers, connector, g.sharedWallpaper);
     const std::string size = std::to_string(w) + "x" + std::to_string(h);
+    if (g_patternOn) {
+        const std::string sig = "pattern:" + g_patternStyle + g_patternBackground + g_patternColor + std::to_string(g_patternOpacity) +
+                                ":" + std::to_string(g_patternSpacing) + ":" + std::to_string(g_patternSize);
+        const auto key = std::pair{sig, size};
+        if (auto it = g_bgCache.find(key); it != g_bgCache.end()) return it->second;
+        cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+        cairo_t* cr = mkcr(surf);
+        const Color bg = themeColor(g_patternBackground, {0.1, 0.1, 0.12}), fg = themeColor(g_patternColor, {0.8, 0.8, 0.9});
+        cairo_set_source_rgb(cr, bg.r, bg.g, bg.b);
+        cairo_paint(cr);
+        pattern::paint(cr, 0, 0, w, h, g_patternStyle, g_patternSpacing, g_patternSize, fg.r, fg.g, fg.b, g_patternOpacity / 100.0);
+        cairo_destroy(cr);
+        g_bgCache[key] = surf;
+        return surf;
+    }
+    const auto& path = monitor_wallpapers::resolve(g.monitorWallpapers, connector, g.sharedWallpaper);
     const auto key = std::pair{path, size};
     if (auto it = g_bgCache.find(key); it != g_bgCache.end()) return it->second;
     std::string cacheKey = size;
@@ -624,23 +643,24 @@ lockgrid::ThemePalette buildLockPalette() {
     const Color onPrimCont = themeColor("on_primary_container", {0xcd / 255.0, 0xd6 / 255.0, 0xf4 / 255.0});
     const Color secondary = themeColor("secondary", {0x89 / 255.0, 0xb4 / 255.0, 0xfa / 255.0});
     const Color onSecondary = themeColor("on_secondary", {0x11 / 255.0, 0x11 / 255.0, 0x1b / 255.0});
-    const Color secCont = themeColor("secondary_container", {0x3e / 255.0, 0x4b / 255.0, 0x6b / 255.0});
     const Color tertiary = themeColor("tertiary", {0xf5 / 255.0, 0xc2 / 255.0, 0xe7 / 255.0});
     const Color onTertiary = themeColor("on_tertiary", {0x11 / 255.0, 0x11 / 255.0, 0x1b / 255.0});
-    const Color tertCont = themeColor("tertiary_container", {0x5e / 255.0, 0x4f / 255.0, 0x66 / 255.0});
     const Color err = themeColor("error", {0xf3 / 255.0, 0x8b / 255.0, 0xa8 / 255.0});
     const Color onErr = themeColor("on_error", {0x11 / 255.0, 0x11 / 255.0, 0x1b / 255.0});
     const Color outline = themeColor("outline", {0x6c / 255.0, 0x70 / 255.0, 0x86 / 255.0});
     const Color onSurf = themeColor("on_surface", {0xcd / 255.0, 0xd6 / 255.0, 0xf4 / 255.0});
 
+    // Two tones of the theme's own background: darkest at the top, a hint of surface at the bottom.
     p.bgTop = surfLowest;
-    p.bgMid = lockgrid::lerpColor(surfCont, secCont, 0.25);
-    p.bgAccent = lockgrid::lerpColor(surfHigh, tertCont, 0.38);
-    p.bgBottom = lockgrid::lerpColor(surfDim, primCont, 0.25);
+    p.bgBottom = lockgrid::lerpColor(surfDim, surfCont, 0.40);
+    p.bgMid = lockgrid::lerpColor(p.bgTop, p.bgBottom, 0.5);
+    p.bgAccent = lockgrid::lerpColor(surfLow, surfCont, 0.5);
 
     p.tileIdleFill = surfLow;
     p.tileBorder = outline;
     p.idleDot = primary;
+    p.bgHexLine = lockgrid::lerpColor(outline, p.bgTop, 0.25);
+    p.bgHexAlpha = 0.12;
 
     p.activeFill = tertiary;
     p.activeDot = onTertiary;
@@ -657,65 +677,13 @@ lockgrid::ThemePalette buildLockPalette() {
     p.textPrimary = onSurf;
     p.badgeFill = primCont;
     p.badgeText = onPrimCont;
+    p.badgeBorder = primary;
 
     p.btnFill = lockgrid::lerpColor(p.bgMid, p.bgAccent, (0.50 - 0.36) / (0.72 - 0.36));
     p.btnHover = surfBright;
     p.btnCircle = primCont;
     p.btnIcon = onPrimCont;
     return p;
-}
-
-void rhex(cairo_t* cr, double cx, double cy, double R, double cornerR) {
-    std::array<double, 6> vx{}, vy{};
-    for (int i = 0; i < 6; i++) {
-        const double a = i * M_PI / 3.0;
-        vx[i] = cx + R * std::cos(a);
-        vy[i] = cy + R * std::sin(a);
-    }
-    const double d = std::min(cornerR, R * 0.45);
-    cairo_new_sub_path(cr);
-    for (int i = 0; i < 6; i++) {
-        const int prev = (i + 5) % 6;
-        const int next = (i + 1) % 6;
-        const double dx1 = vx[prev] - vx[i], dy1 = vy[prev] - vy[i];
-        const double dx2 = vx[next] - vx[i], dy2 = vy[next] - vy[i];
-        const double len1 = std::hypot(dx1, dy1), len2 = std::hypot(dx2, dy2);
-        const double p1x = vx[i] + dx1 / len1 * d, p1y = vy[i] + dy1 / len1 * d;
-        const double p2x = vx[i] + dx2 / len2 * d, p2y = vy[i] + dy2 / len2 * d;
-        if (i == 0) cairo_move_to(cr, p1x, p1y);
-        else cairo_line_to(cr, p1x, p1y);
-        cairo_curve_to(cr, vx[i], vy[i], vx[i], vy[i], p2x, p2y);
-    }
-    cairo_close_path(cr);
-}
-
-enum class EdgeTab { Top, Left, Right };
-
-// Partial rounded hexagon flush with a screen edge (matches the attached card reference and grid hexes).
-void rhexTab(cairo_t* cr, EdgeTab side, double cx, double cy, double R, double cornerR) {
-    const double hh = std::sqrt(3.0) * 0.5 * R;
-    std::array<lockgrid::Point, 5> v{};
-    if (side == EdgeTab::Top) {
-        v = {{{cx - hh, 0.0}, {cx - hh, R}, {cx, 1.5 * R}, {cx + hh, R}, {cx + hh, 0.0}}};
-    } else if (side == EdgeTab::Left) {
-        v = {{{0.0, cy - hh}, {R, cy - hh}, {1.5 * R, cy}, {R, cy + hh}, {0.0, cy + hh}}};
-    } else {
-        v = {{{cx, cy - hh}, {cx - R, cy - hh}, {cx - 1.5 * R, cy}, {cx - R, cy + hh}, {cx, cy + hh}}};
-    }
-    const double d = std::min(cornerR, R * 0.45);
-    cairo_new_sub_path(cr);
-    cairo_move_to(cr, v[0].x, v[0].y);
-    for (int i = 1; i <= 3; i++) {
-        const double dx1 = v[i - 1].x - v[i].x, dy1 = v[i - 1].y - v[i].y;
-        const double dx2 = v[i + 1].x - v[i].x, dy2 = v[i + 1].y - v[i].y;
-        const double len1 = std::hypot(dx1, dy1), len2 = std::hypot(dx2, dy2);
-        const double p1x = v[i].x + dx1 / len1 * d, p1y = v[i].y + dy1 / len1 * d;
-        const double p2x = v[i].x + dx2 / len2 * d, p2y = v[i].y + dy2 / len2 * d;
-        cairo_line_to(cr, p1x, p1y);
-        cairo_curve_to(cr, v[i].x, v[i].y, v[i].x, v[i].y, p2x, p2y);
-    }
-    cairo_line_to(cr, v[4].x, v[4].y);
-    cairo_close_path(cr);
 }
 
 // Filled-color SVG icon from assets/icons/filled-color/<name>.svg, tinted like the rest of the icon system.
@@ -842,7 +810,8 @@ cairo_surface_t* lockBackdropSurface(int W, int H, double sc, const lockgrid::Th
     const int pw = hidpi::bufferExtent(W, sc), ph = hidpi::bufferExtent(H, sc);
     auto c8 = [](double v) { return static_cast<int>(std::round(std::clamp(v, 0.0, 1.0) * 255.0)); };
     const std::string key = std::to_string(W) + "x" + std::to_string(H) + "@" + std::to_string(pw) + "#" +
-                            std::to_string(c8(pal.bgTop.r)) + "," + std::to_string(c8(pal.bgAccent.r)) + "," + std::to_string(c8(pal.bgBottom.b));
+                            std::to_string(c8(pal.bgTop.r)) + "," + std::to_string(c8(pal.bgBottom.b)) + "," +
+                            std::to_string(c8(pal.bgHexLine.g)) + "," + std::to_string(c8(pal.bgHexAlpha));
     if (auto it = g_bgGradCache.find(key); it != g_bgGradCache.end()) return it->second;
 
     cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
@@ -850,15 +819,24 @@ cairo_surface_t* lockBackdropSurface(int W, int H, double sc, const lockgrid::Th
     cairo_surface_set_device_scale(s, sc, sc);
     cairo_t* cr = mkcr(s);
 
-    // Smooth vertical gradient built strictly from the active theme's Material You colors.
+    // Smooth two-tone vertical gradient built strictly from the active theme's background colors.
     cairo_pattern_t* grad = cairo_pattern_create_linear(0.0, 0.0, 0.0, double(H));
-    cairo_pattern_add_color_stop_rgb(grad, 0.00, pal.bgTop.r, pal.bgTop.g, pal.bgTop.b);
-    cairo_pattern_add_color_stop_rgb(grad, 0.36, pal.bgMid.r, pal.bgMid.g, pal.bgMid.b);
-    cairo_pattern_add_color_stop_rgb(grad, 0.72, pal.bgAccent.r, pal.bgAccent.g, pal.bgAccent.b);
-    cairo_pattern_add_color_stop_rgb(grad, 1.00, pal.bgBottom.r, pal.bgBottom.g, pal.bgBottom.b);
+    cairo_pattern_add_color_stop_rgb(grad, 0.0, pal.bgTop.r, pal.bgTop.g, pal.bgTop.b);
+    cairo_pattern_add_color_stop_rgb(grad, 1.0, pal.bgBottom.r, pal.bgBottom.g, pal.bgBottom.b);
     cairo_set_source(cr, grad);
     cairo_paint(cr);
     cairo_pattern_destroy(grad);
+
+    // Honeycomb over the whole screen on the input's own lattice; the password tiles are left out,
+    // so they are the only hexagons that read as lit.
+    const lockgrid::Layout l = lockgrid::computeLayout(W, H);
+    src(cr, pal.bgHexLine, pal.bgHexAlpha);
+    cairo_set_line_width(cr, std::max(1.0, l.scale));
+    for (const lockgrid::HexCoord& h : lockgrid::backdropHexes(l)) {
+        const lockgrid::Point c = l.tileCenter(h);
+        pattern::roundedHex(cr, c.x, c.y, l.hexR, l.hexCorner);
+        cairo_stroke(cr);
+    }
 
     cairo_destroy(cr);
     g_bgGradCache[key] = s;
@@ -906,35 +884,36 @@ void paintFrame(cairo_t* cr, int W, int H, const std::string& connector = {}) {
     const lockgrid::GridVisual vis = g.grid.evaluate(pal, nowTp);
     const double bw = std::max(1.0, 1.25 * l.scale);
 
-    // 1. Top-center hostname badge: part of a rounded hexagon (same shape as the grid).
+    // 1. Hostname, sleep and shutdown: three hexagons of the grid's size, near the screen edges.
     {
-        const std::string uname = !g_profile.user.empty() ? g_profile.user : (!g_profile.name.empty() ? g_profile.name : "user");
-        const double fontPx = 16.5 * l.scale;
-        const TextSize ts = text(cr, uname, 0, 0, fontPx, true, pal.badgeText, 1.0, false);
-        const double badgeW = std::max(84.0 * l.scale, ts.w + 36.0 * l.scale);
-        const double hR = badgeW / std::sqrt(3.0);
-        src(cr, pal.badgeFill, 0.96);
-        rhexTab(cr, EdgeTab::Top, l.cx, 0.0, hR, l.hexCorner);
-        cairo_fill(cr);
-        text(cr, uname, l.cx - ts.w * 0.5, (hR - ts.h) * 0.52, fontPx, true, pal.badgeText, 1.0, true);
-    }
-
-    // 2. Left-edge sleep and right-edge shutdown: part of a rounded hexagon (same shape as the grid).
-    {
-        auto edgeBadge = [&](const lockgrid::Rect& rect, bool hovered, bool isRightEdge) {
-            const Color fill = hovered ? lockgrid::lerpColor(pal.badgeFill, pal.textPrimary, 0.14) : pal.badgeFill;
-            const double hR = l.hexR;
-            src(cr, fill, 0.96);
-            rhexTab(cr, isRightEdge ? EdgeTab::Right : EdgeTab::Left, isRightEdge ? double(l.W) : 0.0, l.cy, hR, l.hexCorner);
+        auto controlHex = [&](const lockgrid::Point& c, bool hovered) {
+            src(cr, hovered ? lockgrid::lerpColor(pal.badgeFill, pal.textPrimary, 0.14) : pal.badgeFill, 0.96);
+            pattern::roundedHex(cr, c.x, c.y, l.hexR, l.hexCorner);
             cairo_fill(cr);
-
-            const double ix = isRightEdge ? l.W - 0.62 * hR : 0.62 * hR;
-            const double iy = rect.y + rect.h * 0.5;
-            if (isRightEdge) drawPowerGlyph(cr, ix, iy, l.scale, pal.badgeText);
-            else drawSleepGlyph(cr, ix, iy, l.scale, pal.badgeText);
+            pattern::roundedHex(cr, c.x, c.y, std::max(4.0, l.hexR - bw * 0.5), std::max(1.0, l.hexCorner - bw * 0.25));
+            src(cr, pal.badgeBorder, hovered ? 0.95 : 0.65);
+            cairo_set_line_width(cr, bw);
+            cairo_stroke(cr);
         };
-        edgeBadge(l.sleepBtn, g_btnHover == kBtnSleep, false);
-        edgeBadge(l.powerBtn, g_btnHover == kBtnPower, true);
+
+        const std::string uname = !g_profile.user.empty() ? g_profile.user : (!g_profile.name.empty() ? g_profile.name : "user");
+        controlHex(l.hostHex, false);
+        double fontPx = 16.0 * l.scale;
+        const double maxW = l.hexW - 20.0 * l.scale;
+        TextSize ts = text(cr, uname, 0, 0, fontPx, true, pal.badgeText, 1.0, false);
+        if (ts.w > maxW) {
+            fontPx *= maxW / ts.w;
+            ts = text(cr, uname, 0, 0, fontPx, true, pal.badgeText, 1.0, false);
+        }
+        text(cr, uname, l.hostHex.x - ts.w * 0.5, l.hostHex.y - ts.h * 0.5, fontPx, true, pal.badgeText, 1.0, true);
+
+        const lockgrid::Point sleepC{l.sleepBtn.x + l.sleepBtn.w * 0.5, l.cy};
+        controlHex(sleepC, g_btnHover == kBtnSleep);
+        drawSleepGlyph(cr, sleepC.x, sleepC.y, l.scale, pal.badgeText);
+
+        const lockgrid::Point powerC{l.powerBtn.x + l.powerBtn.w * 0.5, l.cy};
+        controlHex(powerC, g_btnHover == kBtnPower);
+        drawPowerGlyph(cr, powerC.x, powerC.y, l.scale, pal.badgeText);
     }
 
     // 3. Date (left) and Time (right) sized proportionally beside the grid.
@@ -952,7 +931,7 @@ void paintFrame(cairo_t* cr, int W, int H, const std::string& connector = {}) {
         drawSizedDisplayText(cr, timeBuf, l.rightSpanStart, l.rightSpanEnd, l.cy, l.dateTimeH, pal.textPrimary, 0.95);
     }
 
-    // 4. Symmetrical 11-tile honeycomb hexagonal interactive grid.
+    // 3. Symmetrical 9-tile honeycomb hexagonal interactive grid.
     {
         for (int i = 0; i < lockgrid::kTileCount; i++) {
             const lockgrid::HexCoord hc = lockgrid::kTileOrder[i];
@@ -960,12 +939,12 @@ void paintFrame(cairo_t* cr, int W, int H, const std::string& connector = {}) {
             const lockgrid::TileVisual& tv = vis.tiles[i];
 
             if (tv.fillAlpha > 0.005) {
-                rhex(cr, c.x, c.y, l.hexR, l.hexCorner);
+                pattern::roundedHex(cr, c.x, c.y, l.hexR, l.hexCorner);
                 src(cr, tv.fill, tv.fillAlpha);
                 cairo_fill(cr);
             }
 
-            rhex(cr, c.x, c.y, std::max(4.0, l.hexR - bw * 0.5), std::max(1.0, l.hexCorner - bw * 0.25));
+            pattern::roundedHex(cr, c.x, c.y, std::max(4.0, l.hexR - bw * 0.5), std::max(1.0, l.hexCorner - bw * 0.25));
             src(cr, vis.borderColor, vis.borderAlpha);
             cairo_set_line_width(cr, bw);
             cairo_stroke(cr);
@@ -1205,39 +1184,10 @@ void createLockSurface(Output& o) {
     ext_session_lock_surface_v1_add_listener(o.lockSurface, &kLockSurfaceListener, &o);
 }
 
-// The shell stops the video wallpaper while this runs: a marker with our pid, and a nudge to the shell (it looks at the marker).
-std::string lockMarker() {
-    const char* rt = std::getenv("XDG_RUNTIME_DIR");
-    return std::string(rt ? rt : "/tmp") + "/rei-locked";
-}
-void tellShell() {
-    char exe[PATH_MAX];
-    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-    if (n <= 0) return;
-    exe[n] = 0;
-    std::string shell = exe;
-    shell = shell.substr(0, shell.rfind('/')) + "/rei";
-    if (access(shell.c_str(), X_OK) != 0) return;
-    const pid_t first = fork();
-    if (first == 0) {  // (twice: nobody has to wait for the shell's answer)
-        if (fork() == 0) {
-            const int nul = open("/dev/null", O_RDWR);
-            if (nul >= 0) {
-                dup2(nul, STDOUT_FILENO);
-                dup2(nul, STDERR_FILENO);
-            }
-            execl(shell.c_str(), shell.c_str(), "videosync", nullptr);
-        }
-        _exit(0);
-    }
-    if (first > 0) waitpid(first, nullptr, 0);
-}
 void onLocked(void*, ext_session_lock_v1*) {
     g.locked = true;
     g.lockedAt = std::chrono::steady_clock::now();
     mark("the compositor says the session is locked");
-    if (FILE* m = std::fopen(lockMarker().c_str(), "w")) { std::fprintf(m, "%d\n", static_cast<int>(getpid())); std::fclose(m); }
-    tellShell();
 }
 void onFinished(void*, ext_session_lock_v1*) { g.finished = true; }
 const ext_session_lock_v1_listener kLockListener = {onLocked, onFinished};
@@ -1597,8 +1547,6 @@ void releaseSessionLock() {
         o->surface = nullptr;
         o->configured = false;
     }
-    unlink(lockMarker().c_str());
-    tellShell();
 }
 
 void unlockAndExit() {
@@ -1667,13 +1615,13 @@ void readAnimConfig() {
     double speed = 100;
     if (jsonValue(cfg, "animSpeed", v) && !v.empty()) speed = std::clamp(std::atof(v.c_str()), 50.0, 200.0);
     g.animSpeed = speed / 100.0;
-    if (jsonValue(cfg, "centeredWallpaperShape", v) && !v.empty()) g.shapeName = v;
-    if (jsonValue(cfg, "centeredWallpaper", v) && v == "1") {  // the shape starts as the one the desktop shows, and outside it is the desktop's color
-        g.baseRole = "primary_container";
-        if (jsonValue(cfg, "centeredWallpaperColor", v) && !v.empty()) g.baseRole = v;
-        g.shapeStart = 400;
-        if (jsonValue(cfg, "centeredWallpaperSize", v) && !v.empty()) g.shapeStart = std::clamp(std::atof(v.c_str()), 400.0, 800.0);
-    }
+    g_patternOn = jsonValue(cfg, "patternWallpaper", v) && v == "1";
+    if (jsonValue(cfg, "patternStyle", v) && !v.empty()) g_patternStyle = v;
+    if (jsonValue(cfg, "patternBackground", v) && !v.empty()) g_patternBackground = v;
+    if (jsonValue(cfg, "patternColor", v) && !v.empty()) g_patternColor = v;
+    if (jsonValue(cfg, "patternOpacity", v) && !v.empty()) g_patternOpacity = std::atoi(v.c_str());
+    if (jsonValue(cfg, "patternSpacing", v) && !v.empty()) g_patternSpacing = std::atoi(v.c_str());
+    if (jsonValue(cfg, "patternSize", v) && !v.empty()) g_patternSize = std::atoi(v.c_str());
 }
 
 // `rei-lock --dump-frames DIR`: writes pictures of every animation at some points of it (no lock is taken), to look at them.
@@ -1683,11 +1631,10 @@ void dumpFrames(const std::string& dir) {
     cairo_t* cc = mkcr(cache);
     paintFrame(cc, W, H);
     cairo_destroy(cc);
-    struct Case { const char* name; LockAnim mode; bool centered; };
-    for (const Case& c : {Case{"split-h", LockAnim::SplitH, false}, Case{"split-v", LockAnim::SplitV, false}, Case{"shape", LockAnim::Shape, false}, Case{"shape-centered", LockAnim::Shape, true}, Case{"zoom", LockAnim::Zoom, false}}) {
+    struct Case { const char* name; LockAnim mode; };
+    for (const Case& c : {Case{"split-h", LockAnim::SplitH}, Case{"split-v", LockAnim::SplitV}, Case{"shape", LockAnim::Shape}, Case{"zoom", LockAnim::Zoom}}) {
         g.animMode = c.mode;
-        g.baseRole = c.centered ? "primary_container" : "";
-        g.shapeStart = c.centered ? 400 : 0;
+        g.shapeStart = 0;
         for (const bool exiting : {false, true}) {
             g.animPhase = exiting ? App::AnimExiting : App::AnimEntering;
             for (int i = 0; i <= 6; i++) {
@@ -1724,10 +1671,12 @@ void dumpLock(const std::string& dir) {
         for (auto& t : g.grid.settledAt) t -= std::chrono::milliseconds(300);
     };
     g.grid.onType();
+    g.grid.lastTypeAt -= std::chrono::milliseconds(100);
     snap("02_char1_active");
 
     g.grid.onType();
     oldSettled();
+    g.grid.lastTypeAt -= std::chrono::milliseconds(100);
     snap("03_char2_settled_active");
 
     g.grid.lastTypeAt -= std::chrono::milliseconds(400);
@@ -1736,6 +1685,7 @@ void dumpLock(const std::string& dir) {
     g.grid.onType();
     g.grid.onType();
     g.grid.onType();
+    g.grid.lastTypeAt -= std::chrono::milliseconds(100);
     oldSettled();
     snap("05_char5_full");
 
@@ -1897,6 +1847,5 @@ int main(int argc, char** argv) {
     }
     if (g.finished && g.lock) std::fprintf(stderr, "rei-lock: the compositor ended the lock\n");
     std::fflush(nullptr);
-    unlink(lockMarker().c_str());
     _exit(g.done ? 0 : 1);
 }

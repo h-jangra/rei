@@ -549,8 +549,8 @@ struct NotesPage final : ToolPage {
         return changed;
     }
     bool scroll(double, double, double dy) override {
-        if (view == View::Edit) { elasticWheel(edEl, edScroll, editMax(), dy * 3); return true; }
-        elasticWheel(listEl, scrollTarget, maxScroll(), dy * 3);
+        if (view == View::Edit) { elasticWheel(edEl, edScroll, editMax(), wheel::pixels(dy, 24)); return true; }
+        elasticWheel(listEl, scrollTarget, maxScroll(), wheel::pixels(dy, 44));
         return true;
     }
     Cursor cursor(double x, double y) const override {

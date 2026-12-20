@@ -11,9 +11,8 @@ accent="${2:-#ffffff}"
 folder="${3:--}"   # a folder, or - for Pictures/Screenshots
 copy="${4:-1}"     # 1: copy the picture to the clipboard too
 
-if [ "$folder" = "-" ]; then
-    dir="$(xdg-user-dir PICTURES 2>/dev/null || true)"
-    dir="${dir:-$HOME/Pictures}/Screenshots"
+if [ "$folder" = "-" ] || [ -z "$folder" ]; then
+    dir="$HOME/Pictures/Screenshots"
 else
     dir="${folder/#\~/$HOME}"
 fi
@@ -30,8 +29,24 @@ case "$mode" in
     monitor="$(mmsg get all-monitors | jq -r '.monitors[] | select(.active) | .name')"
     grim -o "$monitor" "$file" ;;
   window)
-    geometry="$(mmsg get focusing-client | jq -r 'select(.id != null) | "\(.x),\(.y) \(.width)x\(.height)"')"
-    [ -n "$geometry" ] || { echo "no active window" >&2; exit 1; }
+    # mmsg reports the outer window box, which includes MangoWC's border on every side. Cut it off, or the
+    # screenshot has a strip of the desktop around the window (Firefox shows it clearly).
+    read -r wx wy ww wh < <(mmsg get focusing-client | jq -r 'select(.id != null) | "\(.x) \(.y) \(.width) \(.height)"')
+    [ -n "${ww:-}" ] || { echo "no active window" >&2; exit 1; }
+    bw=0
+    cfgdir="${XDG_CONFIG_HOME:-$HOME/.config}/mango"
+    for f in "$cfgdir/config.conf" "$cfgdir/config.toml" "$cfgdir/rei.toml"; do  # the order MangoWC reads them (rei last: it wins)
+        [ -f "$f" ] || continue
+        section=""
+        while IFS= read -r line; do
+            [[ $line =~ ^[[:space:]]*\[([^]]+)\] ]] && section="${BASH_REMATCH[1]}"
+            [[ $f == *.toml && $section != global ]] && continue  # only the [global] table of a TOML config
+            [[ $line =~ ^[[:space:]]*border_px[[:space:]]*=[[:space:]]*([0-9]+) ]] && bw="${BASH_REMATCH[1]}"
+        done < "$f"
+    done
+    ww=$((ww - 2 * bw)); wh=$((wh - 2 * bw))
+    [ "$ww" -gt 0 ] && [ "$wh" -gt 0 ] || { ww=$((ww + 2 * bw)); wh=$((wh + 2 * bw)); bw=0; }
+    geometry="$((wx + bw)),$((wy + bw)) ${ww}x${wh}"
     grim -g "$geometry" "$file" ;;
   *)
     echo "usage: $0 region|screen|window|edit [#rrggbb]" >&2; exit 2 ;;

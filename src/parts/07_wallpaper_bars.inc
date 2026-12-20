@@ -2,25 +2,20 @@
 
 int g_wpWakeFd = -1;
 int g_wpWakeWrite = -1;
-cairo_surface_t* collageRenderSurface(const std::string& wallpaper, int w, int h, double scale, double r, double g, double b, const CollageSpec& spec);
 void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h);
-void pruneCollageCache(const App& app, const std::string& oldPath, const CollageSpec& oldCollage);
-void collageSync(App& app);
 
 // w x h logical; the picture has w x h times `scale` pixels and that device scale, so it paints at w x h (src/hidpi.h).
-cairo_surface_t* renderWallpaperSurface(const std::string& path, int w, int h, double scale, double r, double g, double b, const CwpParams& cwp, const CollageSpec& collage) {
-    if (collage.on) return collageRenderSurface(path, w, h, scale, r, g, b, collage);
+cairo_surface_t* renderWallpaperSurface(const std::string& path, int w, int h, double scale, double r, double g, double b, const PatternParams& pat) {
     cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(w, scale), hidpi::bufferExtent(h, scale));
     cairo_surface_set_device_scale(surf, scale, scale);
     cairo_t* cr = mkcr(surf);
-    if (cwp.on) {
-        cwpPaint(cr, w, h, path, cwp);
-        cairo_destroy(cr);
-        return surf;
+    if (pat.on) {
+        patternPaint(cr, w, h, pat);
+    } else {
+        cairo_set_source_rgb(cr, r, g, b);
+        cairo_paint(cr);
+        paintWallpaperCover(cr, path, w, h);
     }
-    cairo_set_source_rgb(cr, r, g, b);
-    cairo_paint(cr);
-    paintWallpaperCover(cr, path, w, h);
     cairo_destroy(cr);
     return surf;
 }
@@ -136,9 +131,6 @@ void cancelWallpaperAnim(Bar& bar) {
 }
 
 void collectWallpaperJobs(App& app) {
-    if (g_collageDecoded.exchange(false))
-        for (auto& b : app.bars)
-            if (!b->animTo && !b->wpJob && collageForOutput(app, b->connector).on) drawWallpaper(*b, app);
     std::map<std::tuple<std::string, std::string, int, int, double>, std::pair<cairo_surface_t*, cairo_surface_t*>> sharedSurfaces;
     for (auto& b : app.bars) {
         Bar& bar = *b;
@@ -168,7 +160,7 @@ void collectWallpaperJobs(App& app) {
         bar.animMs = job->ms;
 #ifdef REI_HAVE_WALLPAPER_EGL
         // (ripple, dissolve and glitch only exist on the GPU, so they use it even with the rendering optimizations off)
-        if ((app.cfg.renderOptimizations || wallpaper::EglRenderer::gpuOnly(bar.animKind)) && !app.cwpA.active && std::cmp_equal(bar.wpW, job->w) &&
+        if ((app.cfg.renderOptimizations || wallpaper::EglRenderer::gpuOnly(bar.animKind)) && std::cmp_equal(bar.wpW, job->w) &&
             std::cmp_equal(bar.wpH, job->h) && bar.wpScale.factor() == job->scale) {
             if (!app.wallpaperEgl) app.wallpaperEgl = std::make_unique<wallpaper::EglRenderer>(app.display);
             const Color accent = app.color("primary");
@@ -230,12 +222,10 @@ struct WpDecodeGate {
     }
 } g_wpDecodeGate;
 
-void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, const std::string& toPath,
-                              const CollageSpec& oldCollage, const CollageSpec& nowCollage, const std::string& kind) {
+void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, const std::string& toPath, const std::string& kind) {
     if (!bar.wpSurface || bar.wpW == 0 || bar.wpH == 0) return;
     cancelWallpaperAnim(bar);
-    if (fromPath != toPath && bar.cwpFull) { cairo_surface_destroy(bar.cwpFull); bar.cwpFull = nullptr; }
-    if (kind == "none" || fromPath.empty() || (fromPath == toPath && oldCollage == nowCollage) || g_wpWakeWrite < 0) {
+    if (patternParams(app).on || kind == "none" || fromPath.empty() || fromPath == toPath || g_wpWakeWrite < 0) {
         drawWallpaper(bar, app);
         return;
     }
@@ -243,12 +233,10 @@ void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, c
     auto job = std::make_shared<WpJob>();
     job->fromPath = fromPath;
     job->toPath = toPath;
-    job->fromCollage = withBarInsets(oldCollage, bar, app);
-    job->toCollage = withBarInsets(nowCollage, bar, app);
     job->w = bar.wpW;
     job->h = bar.wpH;
     job->scale = bar.wpScale.factor();
-    job->cwp = cwpParams(app);
+    job->pattern = patternParams(app);
     job->bgR = bg.r; job->bgG = bg.g; job->bgB = bg.b;
     job->serial = app.wpSerial;
     job->kind = kind;
@@ -258,8 +246,7 @@ void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, c
         std::thread([job, which] {
             const bool isOld = which == 0;
             g_wpDecodeGate.acquire();
-            cairo_surface_t* surf = renderWallpaperSurface(isOld ? job->fromPath : job->toPath, job->w, job->h, job->scale, job->bgR, job->bgG, job->bgB,
-                                                           job->cwp, isOld ? job->fromCollage : job->toCollage);
+            cairo_surface_t* surf = renderWallpaperSurface(isOld ? job->fromPath : job->toPath, job->w, job->h, job->scale, job->bgR, job->bgG, job->bgB, job->pattern);
             g_wpDecodeGate.release();
             (isOld ? job->from : job->to) = surf;
             job->pending--;
@@ -267,18 +254,13 @@ void transitionWallpaperOnBar(App& app, Bar& bar, const std::string& fromPath, c
         }).detach();
 }
 
-void transitionWallpaper(App& app, const std::string& oldPath, CollageSpec oldCollage, const std::string& kind) {
-    const CollageSpec nowCollage = collageNow(app);
-    pruneCollageCache(app, oldPath, oldCollage);
-    app.collageShown = nowCollage;
+void transitionWallpaper(App& app, const std::string& oldPath, const std::string& kind) {
     ++app.wpSerial;
     for (auto& bar : app.bars) {
         const auto& from = app.cfg.perMonitorWallpapers
             ? monitor_wallpapers::resolve(app.monitorWallpapers, bar->connector, oldPath) : oldPath;
-        const auto& before = collageForOutput(app, bar->connector, oldCollage, app.cfg.perMonitorWallpapers);
-        const auto& after = collageForOutput(app, bar->connector, nowCollage, app.cfg.perMonitorWallpapers);
-        if (from != wallpaperForOutput(app, bar->connector) || before != after)
-            transitionWallpaperOnBar(app, *bar, from, wallpaperForOutput(app, bar->connector), before, after, kind);
+        if (from != wallpaperForOutput(app, bar->connector))
+            transitionWallpaperOnBar(app, *bar, from, wallpaperForOutput(app, bar->connector), kind);
     }
 }
 
@@ -297,10 +279,9 @@ bool setMonitorWallpaper(App& app, const std::string& connector, const std::stri
     app.monitorWallpapers = std::move(next);
     const auto& current = wallpaperForOutput(app, connector);
     if (previous != current) {
-        const CollageSpec collage = collageForOutput(app, connector);
         for (auto& bar : app.bars)
             if (bar->connector == connector)
-                transitionWallpaperOnBar(app, *bar, previous, current, collage, collage, wallpaperTransitionKind(app));
+                transitionWallpaperOnBar(app, *bar, previous, current, wallpaperTransitionKind(app));
     }
     syncWallpaperPalette(app);
     return true;
@@ -308,9 +289,8 @@ bool setMonitorWallpaper(App& app, const std::string& connector, const std::stri
 
 void changeWallpaper(App& app, const std::string& path) {
     const std::string old = app.wallpaper;
-    const CollageSpec oldCollage = app.collageShown;
     app.wallpaper = path;
-    transitionWallpaper(app, old, oldCollage, wallpaperTransitionKind(app));
+    transitionWallpaper(app, old, wallpaperTransitionKind(app));
 }
 
 void onConfigure(void* userData, zwlr_layer_surface_v1* layerSurface, uint32_t serial, uint32_t width, uint32_t height) {
@@ -520,17 +500,21 @@ void redrawFrames(App& app) {
 // A whole number out of MangoWC's own config (a top-level `key = N`): the bar's hug radius and gaps follow the window's.
 int mangoOptionInt(const char* key, int fallback) {
     const char* xdg = std::getenv("XDG_CONFIG_HOME");
-    const std::string path = std::string(xdg && *xdg ? xdg : homeDir() + "/.config") + "/mango/config.toml";
-    std::ifstream in(path);
-    for (std::string line; std::getline(in, line);) {
-        const size_t e = line.find('=');
-        if (e == std::string::npos) continue;
-        std::string k = line.substr(0, e);
-        k.erase(std::remove_if(k.begin(), k.end(), [](char c) { return std::isspace(static_cast<unsigned char>(c)) || c == '"'; }), k.end());
-        if (k != key) continue;
-        return std::atoi(line.c_str() + e + 1);
+    const std::string dir = std::string(xdg && *xdg ? xdg : homeDir() + "/.config") + "/mango/";
+    int value = fallback;
+    for (const char* name : {"rei.toml", "config.toml"}) {  // rei.toml is sourced last: it wins
+        std::ifstream in(dir + name);
+        for (std::string line; std::getline(in, line);) {
+            const size_t e = line.find('=');
+            if (e == std::string::npos) continue;
+            std::string k = line.substr(0, e);
+            k.erase(std::remove_if(k.begin(), k.end(), [](char c) { return std::isspace(static_cast<unsigned char>(c)) || c == '"'; }), k.end());
+            if (k != key) continue;
+            value = std::atoi(line.c_str() + e + 1);
+            break;
+        }
     }
-    return fallback;
+    return value;
 }
 
 bool nameInList(const std::string& list, const std::string& name) {
@@ -740,42 +724,6 @@ void applyFrame(Bar& bar) {
     }
 }
 
-double cwpEase(double t) {  // easing curve cubic-bezier(0.38, 1.21, 0.22, 1.0): overshoots slightly before settling
-    const double x1 = 0.38, y1 = 1.21, x2 = 0.22, y2 = 1.0;
-    double lo = 0, hi = 1, s = t;
-    for (int i = 0; i < 24; i++) {
-        s = (lo + hi) / 2;
-        const double x = 3 * (1 - s) * (1 - s) * s * x1 + 3 * (1 - s) * s * s * x2 + s * s * s;
-        (x < t ? lo : hi) = s;
-    }
-    return 3 * (1 - s) * (1 - s) * s * y1 + 3 * (1 - s) * s * s * y2 + s * s * s;
-}
-void cwpFree(App& app) {
-    for (auto& b : app.bars) if (b->cwpFull) { cairo_surface_destroy(b->cwpFull); b->cwpFull = nullptr; }
-}
-void cwpStart(App& app, bool entering) {
-    const Color bg = app.color("surface");
-    cwpFree(app);
-    for (auto& b : app.bars)
-        if (b->wpSurface && b->wpW > 0 && b->wpH > 0) b->cwpFull = renderWallpaperSurface(wallpaperForOutput(app, b->connector), b->wpW, b->wpH, b->wpScale.factor(), bg.r, bg.g, bg.b, CwpParams{}, CollageSpec{});
-    app.cwpA.active = true;
-    app.cwpA.from = app.cwpA.p = entering ? 1 : 0;
-    app.cwpA.to = entering ? 0 : 1;
-    app.cwpA.ms = entering ? 650 : 800;
-    app.cwpA.start = std::chrono::steady_clock::now();
-}
-bool cwpStep(App& app, std::chrono::steady_clock::time_point now) {
-    if (!app.cwpA.active) return false;
-    const double t = std::clamp(std::chrono::duration<double, std::milli>(now - app.cwpA.start).count() / app.cwpA.ms, 0.0, 1.0);
-    app.cwpA.p = app.cwpA.from + (app.cwpA.to - app.cwpA.from) * cwpEase(t);
-    if (t >= 1.0) {
-        app.cwpA.active = false;
-        cwpFree(app);
-    }
-    redrawWallpapers(app);
-    return app.cwpA.active;
-}
-
 void placeNotifSurface(App& app);
 void applyConfig(App& app) {
     if (app.renderingOptimized != static_cast<bool>(app.cfg.renderOptimizations)) {
@@ -791,7 +739,6 @@ void applyConfig(App& app) {
         }
 #endif
     }
-    videoPauseSync(app, true);  // (the pause settings may have changed)
     applyCorners(app);
     {
         static std::string lastFont = "\x01";
@@ -817,20 +764,15 @@ void applyConfig(App& app) {
     }
     refreshWsApps(app);
     if (wmKind() == Wm::Mango) app.wsCount = std::clamp(app.cfg.workspaces, 1, 20);
-    collageSync(app);
     syncWallpaperPalette(app);
     static bool perMonitorWallpapers = app.cfg.perMonitorWallpapers;
     if (perMonitorWallpapers != static_cast<bool>(app.cfg.perMonitorWallpapers)) {
         perMonitorWallpapers = app.cfg.perMonitorWallpapers;
-        const CollageSpec collage = collageNow(app);
         for (auto& bar : app.bars) {
             const auto& assigned = monitor_wallpapers::resolve(app.monitorWallpapers, bar->connector, app.wallpaper);
             const auto& from = perMonitorWallpapers ? app.wallpaper : assigned;
-            const auto& before = collageForOutput(app, bar->connector, collage, !perMonitorWallpapers);
-            const auto& after = collageForOutput(app, bar->connector, collage, perMonitorWallpapers);
-            if (from != wallpaperForOutput(app, bar->connector) || before != after)
-                transitionWallpaperOnBar(app, *bar, from, wallpaperForOutput(app, bar->connector),
-                                         before, after, wallpaperTransitionKind(app));
+            if (from != wallpaperForOutput(app, bar->connector))
+                transitionWallpaperOnBar(app, *bar, from, wallpaperForOutput(app, bar->connector), wallpaperTransitionKind(app));
         }
         if (app.sel.open()) drawSelector(app);
     }
@@ -869,19 +811,31 @@ void applyConfig(App& app) {
         if (quickIsShown(app, kQaPerf)) app.perfProfile = readPerfProfile();
     }
     {
-        static std::string lastCwp;
-        if (!app.cwpA.active && app.cwpDrawn >= 0 && app.cwpDrawn != app.cfg.centeredWallpaper) cwpStart(app, app.cfg.centeredWallpaper != 0);
-        const std::string now = std::to_string(app.cfg.centeredWallpaper) + app.cfg.centeredWallpaperShape + std::to_string(app.cfg.centeredWallpaperSize) + app.cfg.centeredWallpaperColor;
-        if (now != lastCwp) {
-            lastCwp = now;
-            redrawWallpapers(app);
+        static std::string lastPattern;
+        const std::string now = std::to_string(app.cfg.patternWallpaper) + app.cfg.patternStyle + app.cfg.patternBackground + app.cfg.patternColor +
+                                std::to_string(app.cfg.patternOpacity) + std::to_string(app.cfg.patternSpacing) + std::to_string(app.cfg.patternSize);
+        if (now != lastPattern) {
+            if (!lastPattern.empty()) redrawWallpapers(app);
+            lastPattern = now;
         }
+    }
+    {
+        static int lastSafeVolume = -1;
+        if (lastSafeVolume >= 0 && lastSafeVolume != app.cfg.safeEarphoneVolume) capSafeAudioVolume(app);
+        lastSafeVolume = app.cfg.safeEarphoneVolume;
     }
     {
         static std::string lastFrameColor;
         if (app.cfg.frameColor != lastFrameColor) { lastFrameColor = app.cfg.frameColor; redrawFrames(app); }
         static std::string lastBarClock;
-        if (widgetStyle(app, "clock") != lastBarClock) { lastBarClock = widgetStyle(app, "clock"); app.clockTime.clear(); updateClock(app); }
+        static std::string lastClockCfg;
+        const std::string clockCfg = std::to_string(app.cfg.clock24) + std::to_string(app.cfg.clockDate);
+        if (widgetStyle(app, "clock") != lastBarClock || clockCfg != lastClockCfg) {
+            lastBarClock = widgetStyle(app, "clock");
+            lastClockCfg = clockCfg;
+            app.clockTime.clear();
+            updateClock(app);
+        }
     }
     static std::string lastAvatar;
     if (app.cfg.avatarPicture != lastAvatar) {
@@ -912,7 +866,6 @@ void applyConfig(App& app) {
         const std::string roundKey = std::to_string(app.cfg.fakeRounding) + ":" + std::to_string(app.cfg.fakeRoundingSize) + ":" + std::to_string(app.cfg.frame);
         if (bar->roundApplied != roundKey || bar->frameApplied != app.cfg.frame || bar->positionApplied != app.cfg.barPosition || bar->styleApplied != app.cfg.barStyle + (app.cfg.barShadow && app.cfg.barBackground ? "+shadow" : "") || bar->screensApplied != app.cfg.barScreens) {
             applyFrame(*bar);
-            if (collageForOutput(app, bar->connector).on) drawWallpaper(*bar, app);
             bar->frameApplied = app.cfg.frame;
             bar->positionApplied = app.cfg.barPosition;
             bar->styleApplied = app.cfg.barStyle + (app.cfg.barShadow && app.cfg.barBackground ? "+shadow" : "");

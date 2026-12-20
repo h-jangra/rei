@@ -1,6 +1,9 @@
 // What Videos draws: the video, and the controls over it. Included once by videos.cpp, inside its anonymous namespace.
 #pragma once
 
+bool edActive();
+void drawEditorWindow(cairo_t* cr, int W, int H, cairo_surface_t* video);
+
 bool hot(const Rect& r, int id) {
     g.hits.push_back({r, id});
     return g.hoverId == id;
@@ -85,6 +88,10 @@ void drawControls(cairo_t* cr, int W, int H, bool overVideo) {
     flatButton(cr, {rx, y, 44, 44}, BtnClose, "close-circle", ink);
     rx -= 50;
     flatButton(cr, {rx, y, 44, 44}, BtnOpen, "folder-open", ink);
+    if (g.loaded) {
+        rx -= 50;
+        flatButton(cr, {rx, y, 44, 44}, BtnEdit, "video-frame-cut", ink);
+    }
     rx -= 8;
     if (g.loaded && rx - x > 80) text(cr, titleOfFile(), x, y + (44 - 20) / 2, 16, true, ink, 1, rx - x, 1);
 
@@ -119,19 +126,11 @@ void drawControls(cairo_t* cr, int W, int H, bool overVideo) {
     g.volumeBar = {kPad + 50, rowY, 96, 44};
     hot(g.volumeBar, Volume);
     drawBar(cr, {g.volumeBar.x, g.volumeBar.y + 10, g.volumeBar.w, 24}, g.muted ? 0 : g.volume / 130.0, ink, g.hoverId == Volume || g.draggingVolume);
-    // right: fullscreen, audio, subtitles, speed
+    // right: fullscreen, screenshot, subtitles, speed
     rx = W - kPad - 44;
     flatButton(cr, {rx, rowY, 44, 44}, BtnFull, g.fullscreen ? "quit-full-screen" : "full-screen", ink);
     rx -= 48;
-    flatButton(cr, {rx, rowY, 44, 44}, BtnAudio, "headphones-round", ink);
-    if (g.audioOff) {  // no audio track: the headphones are crossed out, like something muted
-        src(cr, ink);
-        cairo_set_line_width(cr, 2.4);
-        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
-        cairo_move_to(cr, rx + 11, rowY + 11);
-        cairo_line_to(cr, rx + 33, rowY + 33);
-        cairo_stroke(cr);
-    }
+    flatButton(cr, {rx, rowY, 44, 44}, BtnShot, "camera", ink, g.loaded && g.hasVideo);
     rx -= 48;
     flatButton(cr, {rx, rowY, 44, 44}, BtnSubs, "subtitles", ink);
     rx -= 48;
@@ -157,6 +156,14 @@ void drawControls(cairo_t* cr, int W, int H, bool overVideo) {
 
 void drawWindow(cairo_t* cr, int W, int H, cairo_surface_t* video) {
     g.hits.clear();
+    if (edActive()) {
+        cairo_rectangle(cr, 0, 0, W, H);
+        src(cr, color("background"));
+        cairo_fill(cr);
+        drawEditorWindow(cr, W, H, video);
+        drawToast(cr, W, H);
+        return;
+    }
     cairo_rectangle(cr, 0, 0, W, H);
     src(cr, g.loaded && g.hasVideo ? Color{0, 0, 0} : color("background"));
     cairo_fill(cr);

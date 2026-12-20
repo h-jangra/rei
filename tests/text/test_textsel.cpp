@@ -267,6 +267,22 @@ void testUtf8() {
     expectTrue("insert of multi-byte text", caret == 4 && text == "a\xE2\x82\xAC" "b");
 }
 
+void testHistory() {
+    std::string text = "hello world";
+    size_t caret = text.size(), anchor = text.size();
+    textsel::History history;
+    textsel::Field f(text, caret, anchor);
+    history.save(text, caret, anchor);
+    f.backspace(true);
+    expect("ctrl+backspace before undo", show(Doc{text, caret, anchor}), "hello |");
+    expectTrue("undo reports a change", history.undo(text, caret, anchor));
+    expect("ctrl+z puts the word back", show(Doc{text, caret, anchor}), "hello world|");
+    expectTrue("nothing left to undo", !history.undo(text, caret, anchor));
+    history.save("same", 1, 1);
+    history.save("same", 1, 1);
+    expectTrue("the same state is saved once", history.past.size() == 1);
+}
+
 void testSet() {
     std::string text = "old value";
     size_t caret = 3, anchor = 0;
@@ -311,6 +327,7 @@ int main() {
     testClipboard();
     testClicks();
     testUtf8();
+    testHistory();
     testSet();
     testInvariants();
     std::printf("%d checks, %d failures\n", checks, failures);

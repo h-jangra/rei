@@ -57,7 +57,7 @@ Ctrl+Alt+F3, log in on the text console, then
   The keyboard layout/switch and
   numlock come from the published look (`kbLayout`, `kbSwitch`), extracted at sync time
   from `~/.config/mango/config.toml`.
-- No weather, player, video wallpaper, fingerprint or per-monitor wallpapers (the lock
+- No weather, player, fingerprint or per-monitor wallpapers (the lock
   screen keeps those; greetd's PAM stack handles the session side). English strings.
 - Rollback from yami-greet: `--uninit` restores the exact greetd config that was there
   (`config.toml.rei-orig`) and re-enables the login manager it replaced.

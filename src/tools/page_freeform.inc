@@ -1,5 +1,5 @@
 // Tools page: Freeform. Included by src/tools.cpp (inside its anonymous namespace), after the text box helpers and the notes store (clipboardPaste).
-// A board where strokes, texts, shapes and concept-map nodes are placed anywhere, with arrows that follow the nodes they join. The board is
+// A board where strokes, texts, shapes, pictures and concept-map nodes are placed anywhere, with arrows that follow the nodes they join. The board is
 // kept in ~/.local/share/rei/tools/freeform.txt; Copy and Save make a picture of what is on it. The model is src/freeform.h.
 
 #include "freeform_draw.inc"
@@ -295,6 +295,40 @@ struct FreeformPage final : ToolPage {
         for (int n = 2; access(file.c_str(), F_OK) == 0 && n < 1000; n++) file = dir + "/freeform-" + stamp + "-" + std::to_string(n) + ".png";
         flash(ffdraw::renderPng(items, boardColor(), file) ? "Saved in Pictures/Freeform" : "Could not save the picture");
     }
+    // Ctrl+V on the board: a picture from the clipboard becomes an image item, text becomes a text item ready to edit.
+    void pasteClipboard() {
+        commitEdit();
+        std::string png;
+        if (notes_ui::clipboardPasteImage(png)) {
+            double iw = 0, ih = 0;
+            if (!ffdraw::imageSize(png, iw, ih)) { flash("Could not paste the picture"); return; }
+            if (!hasRoom()) return;
+            const double maxW = std::max(64.0, canvas.w * 0.7), maxH = std::max(64.0, canvas.h * 0.7);
+            const double scale = std::min({1.0, maxW / iw, maxH / ih});
+            const double w = iw * scale, h = ih * scale, x = (canvas.w - w) / 2, y = (canvas.h - h) / 2;
+            const ff::Items before = items;
+            ff::Item image;
+            image.kind = ff::Item::Image;
+            image.image = std::make_shared<const std::string>(png);
+            image.size = 0;
+            const ff::Pt spot = ff::freeSpot(items, w, h, {x, y});
+            image.pts = {spot, {spot.x + w, spot.y + h}};
+            hist.record(before);
+            selId = add(image);
+            persist();
+            flash("Pasted the picture");
+            return;
+        }
+        std::string t;
+        if (!notes_ui::clipboardPaste(t) || t.empty()) { flash("Nothing to paste"); return; }
+        if (!hasRoom()) return;
+        const ff::Items before = items;
+        ff::Item tx = newText({0, 0}, false);
+        tx.text = t;
+        ffdraw::fit(tx);
+        tx.pts[0] = ff::freeSpot(items, tx.textW, tx.textH, {(canvas.w - tx.textW) / 2, (canvas.h - tx.textH) / 2});
+        beginEdit(add(tx), true, before, 0);
+    }
 
     // ---- the pointer ----------------------------------------------------------------------------------------------------------------
     ff::Pt toBoard(double x, double y) const { return {x - canvas.x, y - canvas.y}; }
@@ -588,12 +622,12 @@ struct FreeformPage final : ToolPage {
     bool scroll(double x, double y, double delta) override {
         if (shapesOpen && shapePop.contains(x, y)) {
             const double rows = std::ceil(shapeNames.size() / double(kShapeCols)), max = std::max(0.0, rows * kCell + 2 * kShapePad - shapePop.h);
-            shapeScroll = std::clamp(shapeScroll + delta * 3, 0.0, max);
+            shapeScroll = std::clamp(shapeScroll + wheel::pixels(delta, 40), 0.0, max);
             return true;
         }
         if (!fontOpen || !fontPop.contains(x, y)) return false;
         const double max = std::max(0.0, static_cast<double>(fontRows.size()) * kRowH - (fontPop.h - kSearchH - 2 * kPopPad));
-        fontScroll = std::clamp(fontScroll + delta * 3, 0.0, max);
+        fontScroll = std::clamp(fontScroll + wheel::pixels(delta, 40), 0.0, max);
         return true;
     }
     void openFonts(bool open) {
@@ -764,6 +798,7 @@ struct FreeformPage final : ToolPage {
             if (k.sym == XKB_KEY_y || k.sym == XKB_KEY_Y) { redo(); return true; }
             if (k.sym == XKB_KEY_c || k.sym == XKB_KEY_C) { copyImage(); return true; }
             if (k.sym == XKB_KEY_s || k.sym == XKB_KEY_S) { saveImage(); return true; }
+            if (k.sym == XKB_KEY_v || k.sym == XKB_KEY_V) { pasteClipboard(); return true; }
             return false;
         }
         if (k.alt) return false;

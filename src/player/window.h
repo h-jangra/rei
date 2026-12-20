@@ -242,12 +242,12 @@ void onMotion() {
     setHover();
 }
 void onWheel(double v) {
-    if (g.songMenu) { g.songMenuScroll += v * 3; g.songMenuScrolled = Clock::now(); g.dirty = true; return; }
+    if (g.songMenu) { g.songMenuScroll += wheel::pixels(v, 40); g.songMenuScrolled = Clock::now(); g.dirty = true; return; }
     const bool onList = g.px > kEdge + kLeftW + kGap && g.py > kTop;
-    if (onList && g.tab == 0) { elasticWheel(g.queueBand, g.queuePos, g.queueMax, v * 3); g.dirty = true; }
-    else if (onList && g.tab == 3) { elasticWheel(g.dlBand, g.dlPos, g.dlMax, v * 3); g.dirty = true; }
-    else if (onList && g.tab == 1 && g.openList.empty()) { elasticWheel(g.plBand, g.plPos, g.plMax, v * 3); g.dirty = true; }
-    else if (onList && (g.tab == 2 || g.tab == 1)) { elasticWheel(g.listBand, g.listPos, g.listMax, v * 3); g.dirty = true; }
+    if (onList && g.tab == 0) { elasticWheel(g.queueBand, g.queuePos, g.queueMax, wheel::pixels(v, 60)); g.dirty = true; }
+    else if (onList && g.tab == 3) { elasticWheel(g.dlBand, g.dlPos, g.dlMax, wheel::pixels(v, 60)); g.dirty = true; }
+    else if (onList && g.tab == 1 && g.openList.empty()) { elasticWheel(g.plBand, g.plPos, g.plMax, wheel::pixels(v, 56)); g.dirty = true; }
+    else if (onList && (g.tab == 2 || g.tab == 1)) { elasticWheel(g.listBand, g.listPos, g.listMax, wheel::pixels(v, 56)); g.dirty = true; }
     else if (g.hoverId == VolumeBar) { applyVolume(std::clamp(g.engine->volume() - v * 0.0015, 0.0, 1.0)); saveSaved(g.saved); }
 }
 

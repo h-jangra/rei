@@ -4,6 +4,7 @@
 #include "bubble.h"
 #include "freeform.h"
 #include "tools_tabs.h"
+#include "wheel.h"
 #include "uimetric.h"
 #include "elastic.h"
 #include "jsonmini.h"
@@ -238,6 +239,7 @@ struct App {
     int sampleEvent = -1;
 
     bool solo = false;  // `rei-tools tasks`: the window of the Task Manager alone (no tabs)
+    bool fullscreen = false;  // the compositor made the window fullscreen: no top bar, the page takes the window
     bool running = true, configured = false, dirty = true;
     int width = kWinW, height = kWinH;
 
@@ -526,10 +528,16 @@ Rect imeCaretFor(const std::string& value, size_t at, Rect field, double px) {
 
 #include "tools/translator_util.inc"
 #include "tools/translator_editor.inc"
-#include "tools/page_converter.inc"
+}
+#include <dirent.h>
+#include <signal.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <cerrno>
+namespace {
+#include "tools/converter_proc.inc"
 #include "tools/page_notes.inc"
 #include "tools/page_freeform.inc"
-#include "tools/page_video.inc"
 #include "tools/page_timers.inc"
 #include "tools/textbox.inc"
 #include "tools/page_units.inc"
@@ -615,8 +623,6 @@ int buildPages() {
     g.ownedPages.resize(Count);
     g.ownedPages[Notes] = std::make_unique<NotesPage>();
     g.ownedPages[Freeform] = std::make_unique<FreeformPage>();
-    g.ownedPages[Converter] = std::make_unique<ConverterPage>();
-    g.ownedPages[Video] = std::make_unique<VideoPage>();
     g.ownedPages[Units] = std::make_unique<UnitsPage>();
     g.ownedPages[Timers] = std::make_unique<TimersPage>(0);
     g.ownedPages[Stopwatch] = std::make_unique<TimersPage>(1);
@@ -631,7 +637,7 @@ int buildPages() {
 ToolPage& cur() { return *g.pages[g.page]; }
 int pageCount() { return static_cast<int>(g.pages.size()); }
 
-Rect contentRect() { return {kPad, kBarH, g.width - 2.0 * kPad, g.height - kBarH - kPad}; }
+Rect contentRect() { return g.fullscreen ? Rect{kPad, kPad, g.width - 2.0 * kPad, g.height - 2.0 * kPad} : Rect{kPad, kBarH, g.width - 2.0 * kPad, g.height - kBarH - kPad}; }
 Rect closeRect() { return {g.width - kPad - kCloseSize, (kBarH - kCloseSize) / 2, kCloseSize, kCloseSize}; }
 Rect gearRect() {
     Rect r = closeRect();
@@ -1038,13 +1044,16 @@ void render() {
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    rrect(cr, 0, 0, W, H, uimetric::kWindow);
+    if (g.fullscreen) cairo_rectangle(cr, 0, 0, W, H);
+    else rrect(cr, 0, 0, W, H, uimetric::kWindow);
     src(cr, g.color("background"));
     cairo_fill(cr);
-    drawTitle(cr);
-    drawTabs(cr);
-    if (!g.solo) drawTabGear(cr);
-    drawClose(cr);
+    if (!g.fullscreen) {
+        drawTitle(cr);
+        drawTabs(cr);
+        if (!g.solo) drawTabGear(cr);
+        drawClose(cr);
+    }
     const bool menuVisible = g.tabMenu || g.menuT > 0;
     if (menuVisible) {
         if (g.menuScale != g.scale.factor()) {
@@ -1184,9 +1193,10 @@ void reorderToolTab(int from, int to) {
 }
 
 void motion() {
-    const int tab = g.tabMenu ? -1 : tabAt(g.px, g.py);
-    const bool close = closeRect().contains(g.px, g.py);
-    const bool gear = !g.solo && gearRect().contains(g.px, g.py);
+    const bool bar = !g.fullscreen;
+    const int tab = bar && !g.tabMenu ? tabAt(g.px, g.py) : -1;
+    const bool close = bar && closeRect().contains(g.px, g.py);
+    const bool gear = bar && !g.solo && gearRect().contains(g.px, g.py);
     const int menuRow = g.tabMenu ? tabMenuAt(g.px, g.py) : -1;
     const Rect r = contentRect();
     const bool hot = !g.tabMenu && r.contains(g.px, g.py) && g.switchT >= 1;
@@ -1210,6 +1220,23 @@ void showTabMenu(bool open) {
     g.tabMenuError = false;
     g.dirty = true;
     motion();
+}
+
+// The top bar (title, tabs, gear, close) is there unless the window is fullscreen. F11 asks for it;
+// the compositor can do it too (its own fullscreen key), and what it answers is what g.fullscreen follows.
+void setFullscreen(bool on) {
+    if (on == g.fullscreen) return;
+    g.fullscreen = on;
+    g.hoverTab = -1;
+    g.hoverClose = g.hoverGear = false;
+    if (g.tabMenu) showTabMenu(false);
+    g.dirty = true;
+}
+void toggleFullscreen() {
+    const bool on = !g.fullscreen;
+    setFullscreen(on);
+    if (on) xdg_toplevel_set_fullscreen(g.toplevel, nullptr);
+    else xdg_toplevel_unset_fullscreen(g.toplevel);
 }
 
 void click(bool press) {
@@ -1245,7 +1272,7 @@ void click(bool press) {
 
 bool windowShortcut(const KeyEvent& k) {
     if (!k.ctrl) return false;
-    if (k.sym == XKB_KEY_w || k.sym == XKB_KEY_q) g.running = false;
+    if (k.sym == XKB_KEY_q) g.running = false;
     else if (!g.solo && k.sym == XKB_KEY_comma) showTabMenu(true);
     else if (k.sym == XKB_KEY_Tab || k.sym == XKB_KEY_ISO_Left_Tab) switchTo(g.page + (k.shift ? -1 : 1));
     else if (k.sym == XKB_KEY_Right) switchTo(g.page + 1);
@@ -1256,7 +1283,7 @@ bool windowShortcut(const KeyEvent& k) {
 }
 void plainShortcut(const KeyEvent& k) {
     if (k.ctrl || k.alt) return;
-    if (k.sym == XKB_KEY_Escape) g.running = false;
+    if (k.sym == XKB_KEY_F11) toggleFullscreen();
     else if (k.sym == XKB_KEY_Right) switchTo(g.page + 1);
     else if (k.sym == XKB_KEY_Left) switchTo(g.page - 1);
     else if (k.sym >= XKB_KEY_1 && k.sym < XKB_KEY_1 + static_cast<xkb_keysym_t>(pageCount())) switchTo(static_cast<int>(k.sym - XKB_KEY_1));
@@ -1273,7 +1300,7 @@ bool handleKey(uint32_t key) {
     k.logo = active(XKB_MOD_NAME_LOGO);
     k.code = key;
     if (g.tabMenu) {
-        if (k.ctrl && (k.sym == XKB_KEY_w || k.sym == XKB_KEY_q)) { g.running = false; return false; }  // (the window shortcuts that close it still work with the menu open)
+        if (k.ctrl && k.sym == XKB_KEY_q) { g.running = false; return false; }  // (the window shortcut still works with the menu open)
         if (k.sym == XKB_KEY_Escape && g.tabDragFrom >= 0) {
             g.tabDragFrom = -1;
             g.dirty = true;
@@ -1320,8 +1347,15 @@ void onXdgConfigure(void*, xdg_surface* s, uint32_t serial) {
     g.dirty = true;
 }
 const xdg_surface_listener kXdgSurfaceListener = {onXdgConfigure};
-void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array*) {
+void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array* states) {
     if (w > 0 && h > 0) { g.width = std::max(720, w); g.height = std::max(480, h); }
+    bool fullscreen = false;
+    if (states) {
+        const auto* state = static_cast<const uint32_t*>(states->data);
+        for (size_t i = 0; i < states->size / sizeof(uint32_t); i++)
+            if (state[i] == XDG_TOPLEVEL_STATE_FULLSCREEN) fullscreen = true;
+    }
+    setFullscreen(fullscreen);
     g.dirty = true;
 }
 void onTopClose(void*, xdg_toplevel*) { g.running = false; }

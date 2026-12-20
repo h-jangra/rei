@@ -2,6 +2,7 @@
 // in pages or spreads you can scroll through, zooms, turns, searches, follows the links and selects text to copy. poppler (poppler-glib) reads and
 // draws the pages in a thread of its own, so the window never waits for one. No toolkit.
 //   rei-viewer [file.pdf]     without arguments it asks for a document
+#include "../wheel.h"
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>

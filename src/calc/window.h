@@ -503,9 +503,9 @@ void onClick(uint32_t button) {
 
 void onWheel(double v) {
     g.scrollAt = Clock::now();
-    if (g.mode == Mode::Convert && g.fromRect.contains(g.px, g.py)) g.fromScroll = std::max(0.0, g.fromScroll + v);
-    else if (g.mode == Mode::Convert && g.toRect.contains(g.px, g.py)) g.toScroll = std::max(0.0, g.toScroll + v);
-    else if (g.sideOpen && g.sideRect.contains(g.px, g.py)) g.sideScroll = std::clamp(g.sideScroll + v, 0.0, std::max(0.0, g.sideMax));
+    if (g.mode == Mode::Convert && g.fromRect.contains(g.px, g.py)) g.fromScroll = std::max(0.0, g.fromScroll + wheel::pixels(v, 30));
+    else if (g.mode == Mode::Convert && g.toRect.contains(g.px, g.py)) g.toScroll = std::max(0.0, g.toScroll + wheel::pixels(v, 30));
+    else if (g.sideOpen && g.sideRect.contains(g.px, g.py)) g.sideScroll = std::clamp(g.sideScroll + wheel::pixels(v, 36), 0.0, std::max(0.0, g.sideMax));
     g.dirty = true;
 }
 

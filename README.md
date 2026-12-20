@@ -38,7 +38,7 @@ I wanted a shell that feels light and not cluttered. The project is still raw, b
 - A bar that you can shape: place it on any side, split it, give it a notch or several islands, and put the modules in the order you like. [Details](docs/bar.md)
 - A grid launcher with folders and search, notifications, and a control panel (volume, brightness, Wi-Fi, Bluetooth, power). [Launcher](docs/launcher.md) · [Control center](docs/control-center.md)
 - A lock screen and a login screen. [Lock & login](docs/lock-screen.md)
-- A desktop clock, live wallpapers (video and wallpaper engine), a game overlay, a clipboard, notes, a color picker and a screenshot tool. [More tools](docs/overview.md)
+- A desktop clock, wallpapers with transitions (and a generated pattern wallpaper), a game overlay, a clipboard, notes, a color picker and a screenshot tool. [More tools](docs/overview.md)
 - Settings that apply right away. You rarely need to edit a config file by hand. [Settings](docs/configuration.md)
 - Integration with MangoWC: tags/workspaces, window list, keyboard layout, rules and keybind editing through Mango config/`mmsg`. [MangoWC](mango/README.md)
 - Color from your wallpaper (matugen). [Theming](docs/theming.md)
@@ -50,7 +50,7 @@ There is a lot more: workspaces with window icons, weather, a music player (MPRI
 On Arch Linux, Fedora and Void Linux the installer does everything (it asks before it changes anything, and moves your old configs to a backup, never deletes them). It sets up MangoWC with its config and dotfiles, and builds the shell:
 
 ```bash
-git clone https://github.com/ayanami-rei/rei.git
+git clone https://github.com/h-jangra/rei.git
 cd rei
 ./install.sh
 ```

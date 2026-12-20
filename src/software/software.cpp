@@ -1,6 +1,7 @@
 // Software: the software store of the shell. A window of its own (a separate program, like Player, Files, Text, Images and Videos): apps from Flathub,
 // packages of the pacman repositories, of the Void Linux (xbps) repositories and (when you switch it on in its settings) the AUR, found in one place, with their updates. No toolkit.
 //   rei-software     the window; the sources are chosen in its own Settings tab
+#include "../wheel.h"
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -63,10 +64,12 @@ using sw::Source;
 #include "../gui/proc.h"
 
 constexpr int kDefaultW = 1100, kDefaultH = 760, kMinW = 720, kMinH = 520;
+constexpr int kPopupW = 560, kPopupH = 230;  // --update: the System Update dialog alone
+constexpr int kTxnPopupW = 860, kTxnPopupH = 640;  // ... and the transaction dialog over it
 constexpr double kPad = 16, kHead = 44, kTabsY = 76, kTabH = 36, kContentY = 126;
 
 enum Id { None, BtnSettings, BtnHelp, BtnClose, SearchBox, SearchClear, TabBtn, FilterBtn, SortBtn, CatBtn, Card, HeroCard, ToggleBtn, AurHelperBtn, DialogClose, DialogMain, DialogSecond, DialogThird, PackageWebsite, AurPageLink, AurConfirm, AurRetry,
-          AurCopy, UpdateAll, UpdateWithAur, Refresh, TransactionDetails, TransactionClose, TransactionYes, TransactionNo, TransactionSend, Scrim, Content };
+          AurCopy, UpdateAll, UpdateWithAur, Refresh, SyncBtn, TransactionDetails, TransactionClose, TransactionYes, TransactionNo, TransactionSend, Scrim, Content };
 struct Hit { Rect r; int id, arg; };
 #include "../gui/pageslide.h"
 enum class AurAction { Install, Update, Rebuild };
@@ -189,6 +192,10 @@ struct App {
     std::string transactionPartial, transactionInput;
     int transactionScroll = 0;
     int transactionFd = -1;   // accessed under jobMutex
+    pid_t transactionPid = -1;  // the package manager's process group, accessed under jobMutex
+    bool popup = false;         // --update: only the update, in a window of its own
+    bool closeWhenIdle = false;  // closing during a job: stop it, then go
+    Clock::time_point closeKillAt;
     std::string jobText;            // what the running job says
     std::string jobName;
     bool jobRunning = false;
@@ -214,7 +221,11 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i] ? argv[i] : "";
         if (a == "--updates" || a == "updates") setenv("REI_SOFTWARE_UPDATES", "1", 1);
-        if (a == "--update" || a == "--update-all" || a == "--auto-update") setenv("REI_SOFTWARE_AUTOUPDATE", "1", 1);
+        if (a == "--update" || a == "update" || a == "--update-all" || a == "--auto-update") {
+            setenv("REI_SOFTWARE_UPDATES", "1", 1);
+            setenv("REI_SOFTWARE_AUTOUPDATE", "1", 1);
+            setenv("REI_SOFTWARE_POPUP", "1", 1);  // only the System Update popup, not the whole store
+        }
         if (a == "--tab" && i + 1 < argc && std::string(argv[i + 1]) == "updates") setenv("REI_SOFTWARE_UPDATES", "1", 1);
     }
     return run();

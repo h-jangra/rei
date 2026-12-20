@@ -523,9 +523,9 @@ struct AutostartPage final : ToolPage {
     }
     bool scroll(double x, double y, double dy) override {
         if (dlg) return false;
-        if (cap) { if (capArea.contains(x, y)) { capScroll.by(dy * 3); return true; } return false; }
-        if (picker.open) { if (picker.area.contains(x, y)) { picker.scroll.by(dy * 3); return true; } return false; }
-        if (listArea.contains(x, y)) { listScroll.by(dy * 3); return true; }
+        if (cap) { if (capArea.contains(x, y)) { capScroll.by(wheel::pixels(dy, 48)); return true; } return false; }
+        if (picker.open) { if (picker.area.contains(x, y)) { picker.scroll.by(wheel::pixels(dy, 48)); return true; } return false; }
+        if (listArea.contains(x, y)) { listScroll.by(wheel::pixels(dy, 48)); return true; }
         return false;
     }
 

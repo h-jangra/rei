@@ -510,6 +510,12 @@ bool handleKey(uint32_t key) {
         else if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) saveCopy();
         return false;
     }
+    if (g_conv.active) {
+        if (ctrl && (sym == XKB_KEY_q || sym == XKB_KEY_Q || sym == XKB_KEY_w || sym == XKB_KEY_W)) { requestQuit(); return false; }
+        if (!ctrl && (sym == XKB_KEY_b || sym == XKB_KEY_B)) { toggleConvert(); return false; }
+        convKey(sym, ctrl);
+        return false;
+    }
     if (g.typing) return typingKey(key, sym, ctrl);
     if (g.cropping && !ctrl) {
         if (sym == XKB_KEY_Escape) { cancelCrop(); return false; }
@@ -550,6 +556,7 @@ bool handleKey(uint32_t key) {
         case XKB_KEY_r: case XKB_KEY_R: turn(shift ? -1 : 1); return false;
         case XKB_KEY_h: case XKB_KEY_H: mirror(); return false;
         case XKB_KEY_e: case XKB_KEY_E: setEditing(!g.editing); return false;
+        case XKB_KEY_b: case XKB_KEY_B: toggleConvert(); return false;
         case XKB_KEY_Delete: trashPicture(); return false;
         case XKB_KEY_Up: if (!g.fit) { g.panY += 60; clampPan(); } return true;
         case XKB_KEY_Down: if (!g.fit) { g.panY -= 60; clampPan(); } return true;
@@ -618,6 +625,7 @@ void finishCropDrag() {
 }
 
 void onMotion() {
+    if (g_conv.active && g_conv.dragQuality) { convSetQuality(g.px); return; }
     if (g.panning) { g.panX = g.panStartX + (g.px - g.panFromX); g.panY = g.panStartY + (g.py - g.panFromY); g.fit = false; clampPan(); g.dirty = true; return; }
     if (g.cropDragging) { updateCropDrag(g.px, g.py); return; }
     if (g.drawing) { growMark(g.px, g.py); return; }
@@ -629,7 +637,11 @@ void beginPan() {
     updateCursor();
 }
 void onRelease(uint32_t button) {
-    if (button == 0x110) { if (g.cropDragging) finishCropDrag(); else finishMark(); }
+    if (button == 0x110) {
+        if (g_conv.dragQuality) { g_conv.dragQuality = false; setHover(); return; }
+        if (g.cropDragging) finishCropDrag();
+        else finishMark();
+    }
     if (g.panning) { g.panning = false; setHover(); }
 }
 
@@ -658,11 +670,19 @@ void onClick(uint32_t button) {
         return;
     }
     if (button != 0x110) return;
+    if (g_conv.active) {
+        if (button != 0x110) return;
+        if (id == BtnConvert) toggleConvert();
+        else if (id == BtnClose) requestQuit();
+        else convClick(id, arg, g.px);
+        g.dirty = true;
+        return;
+    }
     switch (id) {
-        case BtnOpen: chooseFile(); break;
-        case BtnPrev: case NavLeft: navigate(-1); break;
-        case BtnNext: case NavRight: navigate(1); break;
+        case NavLeft: navigate(-1); break;
+        case NavRight: navigate(1); break;
         case BtnEdit: setEditing(!g.editing); break;
+        case BtnConvert: toggleConvert(); break;
         case BtnRotate: turn(1); break;
         case BtnCopy: copyPicture(); break;
         case BtnTrash: trashPicture(); break;
@@ -685,7 +705,9 @@ void onClick(uint32_t button) {
 }
 
 void onWheel(double v) {
-    if (g.dialog || !g.image) return;
+    if (g.dialog) return;
+    if (g_conv.active) { convWheel(v); return; }
+    if (!g.image) return;
     zoomAt(g.zoom * std::pow(1.1, -v / 10.0), g.px, g.py);
 }
 
@@ -857,6 +879,7 @@ void tick() {
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
     if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.dirty = true; }
+    if (convTick()) g.dirty = true;
     if (!g.toast.empty()) g.dirty = true;
     if (g.typing) {  // the caret blinks (a key press keeps it on)
         const bool on = std::chrono::duration_cast<std::chrono::milliseconds>(now - g.caretReset).count() / 530 % 2 == 0;
@@ -866,7 +889,7 @@ void tick() {
 
 // The loop wakes when the next key repeat is due (a held key repeats from the loop).
 int pollTimeout() {
-    int t = g.typing ? 120 : !g.toast.empty() ? 100 : g.loading ? 100 : 300;
+    int t = convBusy() ? 60 : g.typing ? 120 : !g.toast.empty() ? 100 : g.loading ? 100 : 300;
     if (animating()) {
         const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(g.nextFrame - Clock::now()).count();
         t = std::min<int>(t, static_cast<int>(std::max<long long>(1, left)));
@@ -879,6 +902,8 @@ int pollTimeout() {
 }
 
 void teardown() {
+    g_conv.eng.cancel();
+    convClearTmp();
     if (g.cursorDev) wp_cursor_shape_device_v1_destroy(g.cursorDev);
     if (g.frameCallback) wl_callback_destroy(g.frameCallback);
     if (g.toplevel) xdg_toplevel_destroy(g.toplevel);

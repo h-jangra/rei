@@ -1,6 +1,7 @@
 // Calculator: the calculator of the shell. A window of its own (a separate program, like Player, Files, Text, Images and Videos): basic, scientific
 // and programming modes, unit conversion, a history, variables and functions of your own. The maths is in engine.h. No toolkit.
 //   rei-calculator [expression]     with an expression it opens with it typed (and worked out)
+#include "../wheel.h"
 #include <cairo.h>
 #include <fcntl.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>

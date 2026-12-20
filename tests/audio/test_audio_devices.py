@@ -154,6 +154,23 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(ad.run_action(backend, ["profile", "sink", "alsa_card.pci-0000_01_00.1", "output:hdmi-surround"]), 1)
 
 
+class SafeVolumeTests(unittest.TestCase):
+    def test_caps_wired_earphones_and_bluetooth_only(self):
+        backend = ad.Fixture(FIXTURE)
+        self.assertEqual(ad.cap_volume(backend, 20), 0)
+        self.assertIn(["pactl", "set-sink-volume", "alsa_output.pci-0000_00_1b.0.analog-stereo", "20%"], backend.calls)
+        self.assertIn(["pactl", "set-sink-volume", "bluez_output.AA_BB_CC_DD_EE_FF.1", "20%"], backend.calls)
+        self.assertFalse([c for c in backend.calls if c[2] in ("easyeffects_sink", "alsa_output.pci-0000_01_00.1.hdmi-stereo")])
+
+    def test_never_raises_a_quiet_device_and_zero_is_off(self):
+        backend = ad.Fixture(FIXTURE)
+        ad.cap_volume(backend, 10)
+        self.assertTrue(all(c[-1] == "10%" for c in backend.calls))
+        backend = ad.Fixture(FIXTURE)
+        ad.cap_volume(backend, 0)
+        self.assertEqual(backend.calls, [])
+
+
 class AvailTests(unittest.TestCase):
     def test_availability_forms(self):
         self.assertEqual([ad.avail(v) for v in (2, 1, 0, "yes", "no", "not available", "available", "unknown", None)],

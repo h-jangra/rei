@@ -25,6 +25,7 @@ for f in \
     scripts/autostart.sh \
     scripts/brightness.sh \
     scripts/cc.sh \
+    scripts/file_defaults.py \
     scripts/mangoconf.py \
     scripts/netbt.sh \
     scripts/peripherals.sh \
@@ -39,7 +40,6 @@ for f in \
     scripts/translate.sh \
     scripts/update.sh \
     scripts/updates.sh \
-    scripts/video_wallpaper.sh \
     scripts/wallpaper_online.py \
     scripts/watchdog.sh \
     scripts/webapp.sh \

@@ -98,6 +98,8 @@
 #include "ext-image-copy-capture-v1-client-protocol.h"
 #include "hidpi.h"
 #include "cairoutil.h"
+#include "pattern.h"
+#include "wheel.h"
 #include "monitor_wallpapers.h"
 #include "notify_dbus.h"
 #include "polkit_dbus.h"
@@ -116,12 +118,10 @@ namespace {
 #include "parts/02b_blur_region.inc"
 #include "parts/13b_pop_reveal.inc"
 #include "parts/03_resources.inc"
-#include "parts/03b_collage_model.inc"
 #include "parts/04_theme_config.inc"
 #include "parts/05_icons_tray_quick.inc"
 #include "parts/06_desktop_entries.inc"
 #include "parts/07_wallpaper_bars.inc"
-#include "parts/07b_collage.inc"
 #include "parts/08_shapes_selector.inc"
 #include "parts/13c_compositor.inc"
 #include "parts/08b_capture.inc"
@@ -218,7 +218,7 @@ void printUsage() {
         "  ping                             'pong' when it runs        config                 the settings in use\n"
         "  set <key> <value>                change a setting (the keys of config.json, e.g. set barPosition bottom)\n"
         "  applytheme [image]               the wallpaper and the colors made from it; no path: the one in use\n"
-        "  wallpaper <image>                change the wallpaper       collage [args]         the wallpaper collage\n"
+        "  wallpaper <image>                change the wallpaper\n"
         "\n"
         "Panels and popups (no argument: toggle):\n"
         "  launcher [toggle|open|close|grid|clipboard|emoji|query <text>]   the launcher; grid opens the app grid; clipboard/emoji open that mode\n"
@@ -359,8 +359,6 @@ int main(int argc, char** argv) {
     loadConfig(app);
     app.renderingOptimized = app.cfg.renderOptimizations;
     applyShellFont(app.cfg.fontFamily, app.cfg.fontWeightText, app.cfg.fontWeightTitle);
-    loadMonitorCollages(app);
-    app.collageShown = collageNow(app);
     updateClock(app);
     barModulesSync(app);
     updateBattery(app);
@@ -373,7 +371,6 @@ int main(int argc, char** argv) {
         app.paletteWallpaper = source.empty() ? app.wallpaper : source;
     }
     app.monitorWallpapers = monitor_wallpapers::load(stateDir() + "/wallpapers-by-monitor.txt");
-    videoWallpaper("restore");
 
     int inoFd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     int colorsWd = -1, configWd = -1;
@@ -806,10 +803,6 @@ int main(int argc, char** argv) {
             if (ow != std::chrono::steady_clock::time_point::max()) wakeIn(ow);
         }
         if (app.brightDirty && app.brightFd < 0) wakeIn(app.brightSetAt);
-        if (app.cwpA.active) {
-            const int ms = frameStepMs(app);
-            timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
-        }
         for (const auto& b : app.bars)
             if (b->animTo) wakeIn(std::min(b->animNext, b->animStart + std::chrono::milliseconds(b->animMs)));
         for (const auto& n : app.notifs)
@@ -899,7 +892,6 @@ int main(int argc, char** argv) {
                 const auto tickNow = std::chrono::steady_clock::now();
                 bool bat = false;
                 if (tickNow - lastBattery >= std::chrono::seconds(295)) { lastBattery = tickNow; bat = updateBattery(app); }
-                videoPauseSync(app, false);
                 timeZoneSync(app);
                 const bool clk = updateClock(app);
                 ccNightApply();
@@ -909,6 +901,7 @@ int main(int argc, char** argv) {
                     lastAudioTry = tickNow;
                     audioFd = startAudioWatcher();
                     fds[6].fd = audioFd;
+                    if (audioFd >= 0) capSafeAudioVolume(app);
                 }
             }
         }
@@ -934,7 +927,6 @@ int main(int argc, char** argv) {
         {
             const auto frameNow = std::chrono::steady_clock::now();
             for (auto& b : app.bars) stepWallpaperAnim(app, *b, frameNow);
-            cwpStep(app, frameNow);
         }
         if (fds[14].revents & (POLLIN | POLLHUP)) {
             char buf[256];
@@ -1023,9 +1015,10 @@ int main(int argc, char** argv) {
                 islandLiveRecording(app, false);
                 recAudioCleanup();
                 if (ok && !app.recFile.empty()) {
-                    std::string quoted;
-                    for (const char ch : app.recFile) quoted += ch == '\'' ? "'\\''" : std::string(1, ch);
-                    runDetached({"notify-send", "-a", "rei", "-i", app.recFile.c_str(), "Recording saved", app.recFile.c_str()});
+                    static const char* kSaved =
+                        "file=\"$1\"; ans=$(timeout 900 notify-send -a rei -i \"$file\" -A play=Play -A 'open=Open Dir' -w 'Recording saved' \"$file\"); "
+                        "case \"$ans\" in play) xdg-open \"$file\" ;; open) xdg-open \"$(dirname \"$file\")\" ;; esac";
+                    runDetached({"bash", "-c", kSaved, "bash", app.recFile.c_str()});
                 }
                 app.recFile.clear();
                 drawAll(app);
@@ -1033,14 +1026,14 @@ int main(int argc, char** argv) {
         }
         if (upower.bus) {
             while (sd_bus_process(upower.bus, nullptr) > 0) {}
-            if (upower.battery) { upower.battery = false; if (updateBattery(app)) { videoPauseSync(app, false); drawAll(app); } }
+            if (upower.battery) { upower.battery = false; if (updateBattery(app)) drawAll(app); }
             if (upower.devices) {  // a mouse, a keyboard, a headset: ask again in a moment (a burst of signals is one question)
                 upower.devices = false;
                 if (app.periphSignalDue == std::chrono::steady_clock::time_point{}) app.periphSignalDue = std::chrono::steady_clock::now() + std::chrono::seconds(2);
             }
         }
         if (fds[23].revents & POLLIN) {
-            if (powerEventsPending(powerFd) && updateBattery(app)) { videoPauseSync(app, false); drawAll(app); }
+            if (powerEventsPending(powerFd) && updateBattery(app)) drawAll(app);
         }
         if (fds[9].revents & POLLIN) {
             char junk[4096];
@@ -1138,10 +1131,16 @@ int main(int argc, char** argv) {
             while ((got = read(audioFd, junk, sizeof junk)) > 0) audioEvents.append(junk, static_cast<size_t>(got));
             if (got == 0 || (got < 0 && errno != EAGAIN && errno != EINTR)) { close(audioFd); audioFd = -1; fds[6].fd = -1; }  // the watcher died (no PulseAudio/PipeWire-pulse server): at EOF poll returns at once, forever, and the loop would spin
             if (audioEventsChangeVolume(audioEvents) && readVolume(app)) { showOsd(app, OsdVolume); drawAll(app); }
-            if (app.amenu.open()) {
-                drawAudioMenu(app);
-                if (audioEventsChangeDevices(audioEvents)) startAudioDevicesJob(app);
+            if (audioEventsChangeDevices(audioEvents)) {
+                static auto lastCap = std::chrono::steady_clock::time_point{};
+                const auto capNow = std::chrono::steady_clock::now();
+                if (lastCap.time_since_epoch().count() == 0 || capNow - lastCap > std::chrono::seconds(5)) {  // a burst of events is one check
+                    lastCap = capNow;
+                    capSafeAudioVolume(app);
+                }
+                if (app.amenu.open()) startAudioDevicesJob(app);
             }
+            if (app.amenu.open()) drawAudioMenu(app);
             if (quickIsShown(app, kQaMic) && audioEventsChangeMic(audioEvents)) { const bool m = readMicMuted(); if (m != app.micMuted) { app.micMuted = m; drawAll(app); } }
         }
         if (fds[5].revents & POLLIN) {
@@ -1180,7 +1179,7 @@ int main(int argc, char** argv) {
                     }
                     app.paletteClearPending = false;
                 }
-                loadColors(app); redrawFrames(app); applyBorders(app); drawAll(app); drawSelector(app); deskRedrawAll(app);
+                loadColors(app); redrawFrames(app); applyBorders(app); redrawWallpapers(app); drawAll(app); drawSelector(app); deskRedrawAll(app);
                 if (app.dmenu.open()) drawDesktopMenu(app);
                 if (app.media.open()) drawMediaPanel(app);
                 if (app.launcher.open()) drawLauncher(app);

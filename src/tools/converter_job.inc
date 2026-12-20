@@ -8,9 +8,11 @@ constexpr int kSizeSteps[] = {0, 2048, 1080, 720};
 struct Options {
     int format = 2, quality = 85, size = 0;
     bool strip = false, nextToSource = true;
+    std::string customDir;
 };
 
 inline std::string outputDir(const std::string& input, const Options& o) {
+    if (!o.customDir.empty()) return o.customDir;
     return o.nextToSource ? dirOf(input) : homeDir() + "/Pictures/Converted";
 }
 

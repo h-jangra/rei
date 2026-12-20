@@ -353,7 +353,7 @@ struct PowerPage : ToolPage {
     }
     bool scroll(double x, double y, double dy) override {
         if (!listArea.contains(x, y)) return false;
-        listScroll.by(dy * 3);
+        listScroll.by(wheel::pixels(dy, 48));
         return true;
     }
     Cursor cursor(double x, double y) const override { return listArea.contains(x, y) ? Cursor::Pointer : Cursor::Default; }

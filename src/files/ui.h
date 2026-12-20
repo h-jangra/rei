@@ -68,21 +68,28 @@ void drawField(cairo_t* cr, const Rect& r, int id, Field& f, int which, const st
     if (searchIcon) icon(cr, "magnifer", r.x + 14, r.y + (r.h - 22) / 2, 22, color("on_surface_variant"));
     const double lead = searchIcon ? 44 : 18, tx = r.x + lead, tw = r.w - lead - (clearButton && !f.s.empty() ? 44 : 16);
     f.textX = tx;
+    // A focused field with more text than room scrolls with the caret, so a long file name is all there (no "…" at the end).
+    const double full = textWidth(f.s, 15, false);
+    const double caretW = textWidth(f.s.substr(0, std::min(f.cur, f.s.size())), 15, false);
+    const double shift = focused ? std::clamp(caretW - tw + 12, 0.0, std::max(0.0, full - tw)) : 0;
+    cairo_save(cr);
+    cairo_rectangle(cr, tx, r.y + 4, tw, r.h - 8);
+    cairo_clip(cr);
     if (focused && f.anchor <= f.s.size() && f.anchor != f.cur) {  // the selection's highlight
         const size_t lo = std::min(f.anchor, f.cur), hi = std::max(f.anchor, f.cur);
-        const double x0 = std::min(textWidth(f.s.substr(0, lo), 15, false), tw), x1 = std::min(textWidth(f.s.substr(0, hi), 15, false), tw);
+        const double x0 = textWidth(f.s.substr(0, lo), 15, false), x1 = textWidth(f.s.substr(0, hi), 15, false);
         src(cr, color("primary"), 0.35);
-        rrect(cr, tx + x0 - 1, r.y + (r.h - 22) / 2, x1 - x0 + 2, 22, 5);
+        rrect(cr, tx + x0 - shift - 1, r.y + (r.h - 22) / 2, x1 - x0 + 2, 22, 5);
         cairo_fill(cr);
     }
     if (f.s.empty()) text(cr, placeholder, tx, r.y + (r.h - 18) / 2, 15, false, color("on_surface_variant"), 0.7, tw);
-    else text(cr, f.s, tx, r.y + (r.h - 18) / 2, 15, false, color("on_surface"), 1, tw);
+    else text(cr, f.s, tx - shift, r.y + (r.h - 18) / 2, 15, false, color("on_surface"), 1, shift > 0 ? 0 : tw);
     if (focused && g.caretOn && !(f.anchor <= f.s.size() && f.anchor != f.cur)) {
-        const double cw = textWidth(f.s.substr(0, std::min(f.cur, f.s.size())), 15, false);
         src(cr, color("on_surface"));
-        cairo_rectangle(cr, tx + std::min(cw, tw), r.y + (r.h - 22) / 2, 2, 22);
+        cairo_rectangle(cr, tx + std::clamp(caretW - shift, 0.0, tw), r.y + (r.h - 22) / 2, 2, 22);
         cairo_fill(cr);
     }
+    cairo_restore(cr);
     if (clearButton && !f.s.empty()) {
         const Rect x{r.x + r.w - 36, r.y + (r.h - 28) / 2, 28, 28};
         const bool xh = hot(x, SearchClear);
@@ -256,12 +263,13 @@ void drawHeader(cairo_t* cr, int W) {
     const bool repo = !g.pick.on && isRepoRoot(pane().cwd);
     const double gitX = splitX - 6 - h;
     const double leftEdge = g.pick.on ? sortX : repo ? gitX : splitX;
-    const double searchW = g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
+    const double searchW = !g.searchOpen ? h : g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
     const double searchX = leftEdge - 12 - searchW;
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
     if (repo) discButton(cr, {gitX, y, h, h}, BtnGit, "branching-paths-up", dashboardOpen());
     if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "mirror-left", g.split);
-    drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, ("Search"), true);
+    if (g.searchOpen) drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, ("Search"), true);
+    else discButton(cr, {searchX, y, h, h}, SearchOpen, "magnifer");
     discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
     discButton(cr, {settingsX, y, h, h}, BtnSettings, "settings");
     discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);
@@ -1405,7 +1413,9 @@ void drawDialog(cairo_t* cr, int W, int H) {
     cairo_fill(cr);
     hot({0, 0, static_cast<double>(W), static_cast<double>(H)}, Scrim);
     const bool field = g.dialog != Dlg::ConfirmDelete;
-    const double w = std::min(420.0, W - 48.0), h = field ? 210 : 190, x = (W - w) / 2, y = (H - h) / 2 - 20;
+    // The name can be long (a picture's file name when saving): the dialog grows with it, up to the window.
+    const double needed = field && !g.dialogField.s.empty() ? textWidth(g.dialogField.s, 15, false) + 110 : 420.0;
+    const double w = std::min(std::max(420.0, needed), W - 48.0), h = field ? 210 : 190, x = (W - w) / 2, y = (H - h) / 2 - 20;
     src(cr, color("surface_container_high"));
     rrect(cr, x, y, w, h, uimetric::kWindow);
     cairo_fill(cr);

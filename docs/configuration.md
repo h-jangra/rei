@@ -21,11 +21,11 @@ rei "set fakeRounding 1"
 rei config
 ```
 
-Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop). The Mango page of Settings writes to `~/.config/mango/config.toml` (validated with `mango -c -d -p`, then reloaded).
+Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop). The Mango page of Settings writes its own settings to `~/.config/mango/rei.toml`, which `config.toml` sources (validated with `mango -c -d -p`, then reloaded).
 
-### Wallpaper collages
+### Pattern wallpaper
 
-In Settings → Desktop, enable **Per-monitor wallpapers**, then go to **Multiple wallpapers** and choose which monitor to edit when two or more are connected. With one connected monitor, the controls edit its existing override or the shared layout if it has none. A monitor follows **Shared layout** until you edit its settings. **Use shared layout** clears that monitor’s override. Turning off per-monitor wallpapers applies the shared layout and keeps the individual layouts for later.
+Settings → Desktop → **Pattern wallpaper** generates the wallpaper instead of showing a picture: a solid background color with one of three styles, **Solid Color** (the background alone), **Dots** (a precise grid of softly varied dots) or **Honeycomb** (the same rounded-hexagon lattice as the lock screen). Opacity, spacing and mark size are adjustable, and the preview in the page follows the controls live. The same pattern is painted on the desktop, on the lock screen, and during wallpaper transitions.
 
 ### Score (Tools)
 

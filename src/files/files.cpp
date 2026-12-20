@@ -1,4 +1,5 @@
 #include "../icontheme.h"
+#include "../wheel.h"
 // Files: the file manager of the shell. A window of its own (a separate program, like Player) that is light on purpose: one process, folders read in
 // a thread, thumbnails decoded in workers, no toolkit. It looks like the rest of the shell and does the everyday things: browse, search, copy, move,
 // rename, trash, convert images / video / audio with one click, make and extract archives.
@@ -73,12 +74,13 @@ struct Field {
     size_t cur = 0;
     size_t anchor = std::string::npos;  // the other end of the selection (npos or equal to cur: nothing selected)
     double textX = 0;                   // where the text starts on screen (set when drawn; a click uses it)
+    textsel::History history;           // what Ctrl+Z takes back (one per field)
 };
 
 constexpr int kDefaultW = 1180, kDefaultH = 720, kMinW = 760, kMinH = 480;
 constexpr double kPad = 16, kHeaderH = 56, kSideW = 248;
 
-enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, AddressBar, AddressField, AddressHint, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
+enum Id { None, PreviewClose, PreviewOpen, PreviewPrev, PreviewNext, BtnBack, BtnForward, BtnUp, BtnClose, BtnSettings, BtnSort, BtnSplit, BtnSidebar, BtnNew, AddressBar, AddressField, AddressHint, BtnGo, BtnCopyPath, Crumb, SideEmpty, ScrollThumb, ScrollTrack, PlaceRow, Item, SearchOpen, SearchField, SearchClear, MenuRow, DialogOk, DialogCancel, DialogField, Scrim, StatusCancel, PickOpen, DiskSpace, EmptyNewFile, EmptyNewFolder, BtnGit, GitBtn, GitCommit, Empty };
 struct Hit { Rect r; int id, arg, pane; };
 
 struct AddressHintQuery {
@@ -233,6 +235,7 @@ struct App {
     std::set<std::string> favorites;  // folders marked as favorites
     std::string terminal = "kitty";
     int focus = 0;
+    bool searchOpen = false;  // the search field is shown (the header has its icon when it is not)
     bool openWithSetDefault = false;  // the next application picked from Open With becomes the default for the file's type
     bool openWithCustom = false;      // the custom command row is on (its field is in a dialog)
     std::string customCommand;        // the last custom command typed

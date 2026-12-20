@@ -1,4 +1,4 @@
-// The Freeform board of the Tools window: strokes and text boxes placed anywhere, with undo/redo and a text form to keep them.
+// The Freeform board of the Tools window: strokes, texts, shapes and pictures placed anywhere, with undo/redo and a text form to keep them.
 // Pure data and geometry (no drawing, no Wayland), so tests/freeform can run it on its own.
 #pragma once
 
@@ -7,11 +7,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace ff {
-constexpr size_t kMaxItems = 4000, kMaxPoints = 20000, kMaxText = 20000, kMaxHistory = 60;
+constexpr size_t kMaxItems = 4000, kMaxPoints = 20000, kMaxText = 20000, kMaxHistory = 60, kMaxImage = 8 * 1024 * 1024;
 constexpr int kShapeFlat = 0, kShapeRounded = 1, kShapeEllipse = 2;
 constexpr double kMaxCoord = 100000, kMinSize = 1, kMaxSize = 200;
 
@@ -22,7 +23,7 @@ struct Box {
 };
 
 struct Item {
-    enum Kind { Stroke, Text, Link, Shape } kind = Stroke;
+    enum Kind { Stroke, Text, Link, Shape, Image } kind = Stroke;
     int id = 0;               // never 0 once on a board; what a link points at
     bool boxed = false;       // a text drawn as a concept node (a box around it, in `shape`)
     int shape = 1;            // of a node or a Shape: 0 a rectangle with flat corners, 1 with rounded corners, 2 an ellipse
@@ -31,9 +32,10 @@ struct Item {
     int from = 0, to = 0;     // a link: the ids of the two items it joins (an arrow runs from `from` to `to`); its text is the phrase on it
     unsigned rgb = 0xffffff;  // 0xRRGGBB
     double size = 4;          // a stroke's width, a text's height in pixels
-    std::vector<Pt> pts;      // a stroke's path; a text's top-left corner is pts[0]; a Shape's two opposite corners
+    std::vector<Pt> pts;      // a stroke's path; a text's top-left corner is pts[0]; a Shape's or an Image's two opposite corners
     std::string text;
     std::string font;         // a text's font family; empty is the shell's default
+    std::shared_ptr<const std::string> image;  // an Image: the picture itself (PNG or JPEG), kept base64 in the file (shared: undo copies stay cheap)
     double textW = 0, textH = 0;  // the outer size of a text or node, measured by the page once laid out (not stored)
 };
 using Items = std::vector<Item>;
@@ -56,7 +58,7 @@ inline Box bounds(const Item& it) {
     if (it.kind == Item::Text) return {it.pts[0].x, it.pts[0].y, it.textW, it.textH};
     double x0 = it.pts[0].x, y0 = it.pts[0].y, x1 = x0, y1 = y0;
     for (const Pt& p : it.pts) { x0 = std::min(x0, p.x); y0 = std::min(y0, p.y); x1 = std::max(x1, p.x); y1 = std::max(y1, p.y); }
-    const double r = it.size / 2;
+    const double r = it.kind == Item::Image ? 0 : it.size / 2;
     return {x0 - r, y0 - r, x1 - x0 + 2 * r, y1 - y0 + 2 * r};
 }
 
@@ -139,6 +141,10 @@ inline bool hit(const Items& items, const Item& it, Pt p, double tol) {
         Box b = bounds(it);
         b = {b.x - tol, b.y - tol, b.w + 2 * tol, b.h + 2 * tol};
         return b.contains(p);
+    }
+    if (it.kind == Item::Image) {
+        const Box b = bounds(it);
+        return Box{b.x - tol, b.y - tol, b.w + 2 * tol, b.h + 2 * tol}.contains(p);
     }
     const double reach = it.size / 2 + tol;
     if (it.pts.size() == 1) return std::hypot(p.x - it.pts[0].x, p.y - it.pts[0].y) <= reach;
@@ -224,7 +230,7 @@ inline Item resized(Item it, const Box& from, const Box& to) {
         it.pts[0] = {to.x, to.y};
         return it;
     }
-    const double r = it.size / 2;
+    const double r = it.kind == Item::Image ? 0 : it.size / 2;
     const Box a = grown(from, -r), b = grown(to, -r);
     auto mapX = [&](double x) { return a.w > 0 ? b.x + (x - a.x) * b.w / a.w : b.x + b.w / 2; };
     auto mapY = [&](double y) { return a.h > 0 ? b.y + (y - a.y) * b.h / a.h : b.y + b.h / 2; };
@@ -300,6 +306,7 @@ struct History {
 //   R id rrggbb size shape filled x0 y0 x1 y1 [name]   a rectangle, an ellipse or a Material shape
 //   T id rrggbb size boxed shape x y font<TAB>text   a text or a node (a line with no tab has no font) (\n for a line break, \\ for a backslash)
 //   L id rrggbb size from to text              a link and the phrase on it
+//   I id 000000 0 x0 y0 x1 y1 base64            an image (PNG or JPEG bytes, base64: no spaces in it)
 // Text from the file is cut to kMaxText at a character boundary and anything that is not valid UTF-8 is dropped (Pango would warn on it).
 inline std::string cleanUtf8(const std::string& in) {
     std::string out;
@@ -337,6 +344,48 @@ inline std::string cleanFont(const std::string& in) {
 inline std::string cleanName(const std::string& in) {
     std::string out;
     for (char c : in) if (std::isalnum(static_cast<unsigned char>(c)) && out.size() < 40) out += c;
+    return out;
+}
+
+// ---- images: the bytes are base64 in the line, so a board stays one text file ------------------------------------------------
+inline std::string base64Encode(const std::string& in) {
+    static constexpr char alphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve((in.size() + 2) / 3 * 4);
+    for (size_t i = 0; i < in.size(); i += 3) {
+        const unsigned a = static_cast<unsigned char>(in[i]);
+        const unsigned b = i + 1 < in.size() ? static_cast<unsigned char>(in[i + 1]) : 0;
+        const unsigned c = i + 2 < in.size() ? static_cast<unsigned char>(in[i + 2]) : 0;
+        const unsigned v = (a << 16) | (b << 8) | c;
+        out += alphabet[(v >> 18) & 63];
+        out += alphabet[(v >> 12) & 63];
+        out += i + 1 < in.size() ? alphabet[(v >> 6) & 63] : '=';
+        out += i + 2 < in.size() ? alphabet[v & 63] : '=';
+    }
+    return out;
+}
+inline std::string base64Decode(const std::string& in) {
+    auto value = [](char c) {
+        if (c >= 'A' && c <= 'Z') return c - 'A';
+        if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+        if (c >= '0' && c <= '9') return c - '0' + 52;
+        return c == '+' ? 62 : c == '/' ? 63 : -1;
+    };
+    std::string out;
+    unsigned acc = 0;
+    int bits = 0;
+    for (const char c : in) {
+        if (c == '=') break;
+        const int v = value(c);
+        if (v < 0) return {};  // not base64: keep nothing rather than half a picture
+        acc = (acc << 6) | static_cast<unsigned>(v);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out += static_cast<char>((acc >> bits) & 0xff);
+            if (out.size() > kMaxImage) return {};
+        }
+    }
     return out;
 }
 
@@ -378,6 +427,11 @@ inline std::string serialize(const Items& items) {
             std::snprintf(buf, sizeof buf, "S %d %06x %.1f %zu", it.id, it.rgb & 0xffffff, it.size, it.pts.size());
             out += buf;
             for (const Pt& p : it.pts) { std::snprintf(buf, sizeof buf, " %.1f %.1f", p.x, p.y); out += buf; }
+        } else if (it.kind == Item::Image) {
+            if (it.pts.size() < 2 || !it.image || it.image->empty()) continue;
+            std::snprintf(buf, sizeof buf, "I %d 000000 0 %.1f %.1f %.1f %.1f ", it.id, it.pts[0].x, it.pts[0].y, it.pts[1].x, it.pts[1].y);
+            out += buf;
+            out += base64Encode(*it.image);
         } else {
             std::snprintf(buf, sizeof buf, "T %d %06x %.1f %d %d %.1f %.1f ", it.id, it.rgb & 0xffffff, it.size, it.boxed ? 1 : 0, it.shape, it.pts[0].x, it.pts[0].y);
             out += buf;
@@ -400,11 +454,11 @@ inline Items parse(const std::string& data) {
         if (end == std::string::npos) end = data.size();
         const std::string line = data.substr(pos, end - pos);
         pos = end + 1;
-        if (line.size() < 3 || (line[0] != 'S' && line[0] != 'T' && line[0] != 'L' && line[0] != 'R') || line[1] != ' ') continue;
+        if (line.size() < 3 || (line[0] != 'S' && line[0] != 'T' && line[0] != 'L' && line[0] != 'R' && line[0] != 'I') || line[1] != ' ') continue;
         const char* p = line.c_str() + 2;
         char* e = nullptr;
         Item it;
-        it.kind = line[0] == 'S' ? Item::Stroke : line[0] == 'T' ? Item::Text : line[0] == 'R' ? Item::Shape : Item::Link;
+        it.kind = line[0] == 'S' ? Item::Stroke : line[0] == 'T' ? Item::Text : line[0] == 'R' ? Item::Shape : line[0] == 'I' ? Item::Image : Item::Link;
         auto num = [&](double& v) { v = std::strtod(p, &e); if (e == p || !std::isfinite(v)) return false; p = e; return true; };
         double v = 0;
         if (!num(v) || v < 1 || v > 1e9) continue;
@@ -445,6 +499,14 @@ inline Items parse(const std::string& data) {
             const size_t tab = rest.find('\t');
             if (tab != std::string::npos) it.font = cleanFont(rest.substr(0, tab));
             it.text = cleanUtf8(unescape(tab == std::string::npos ? rest : rest.substr(tab + 1)));
+        } else if (it.kind == Item::Image) {
+            Pt a, b;
+            if (!num(a.x) || !num(a.y) || !num(b.x) || !num(b.y) || !finite(a.x) || !finite(a.y) || !finite(b.x) || !finite(b.y)) continue;
+            it.pts = {a, b};
+            if (*p == ' ') p++;
+            std::string bytes = base64Decode(std::string(p));
+            if (bytes.empty()) continue;
+            it.image = std::make_shared<const std::string>(std::move(bytes));
         } else {
             double a = 0, b = 0;
             if (!num(a) || !num(b) || a < 1 || b < 1 || a > 1e9 || b > 1e9) continue;

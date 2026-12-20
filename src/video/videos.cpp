@@ -1,6 +1,6 @@
-// Videos: the video player of the shell. A window of its own (a separate program, like Player, Files, Text and Images): libmpv decodes and draws the video
-// (in software, into the same shared-memory buffers as every window of the shell), and the controls are drawn over it and go away by themselves while it
-// plays. It only plays: no editing. No toolkit.
+// Videos: the video player and lightweight timeline editor of the shell. A window of its own (a separate program, like Player, Files, Text and Images):
+// libmpv decodes and draws the video (in software, into the same shared-memory buffers as every window of the shell), and the controls or editor UI are drawn
+// over/around it. No toolkit.
 //   rei-videos [file]     without arguments it waits for a file to be opened
 #include <cairo.h>
 #include <fcntl.h>
@@ -53,11 +53,22 @@ namespace fs = std::filesystem;
 #include "../gui/natural.h"
 #include "../gui/proc.h"
 
+void measure(const std::string& s, double px, bool bold, double wrap, double& w, double& h) {
+    w = wrap > 0 ? std::min(wrap, textWidth(s, px, bold)) : textWidth(s, px, bold);
+    h = textHeight(s, px, bold, wrap);
+}
+
+#include "../tools/video_proc.inc"
+#include "../tools/video_ops.inc"
+#include "../tools/video_media.inc"
+#include "../tools/video_ui.inc"
+namespace vid { using ::vid::formatTime; using ::vid::nextSpeed; using ::vid::speedLabel; using ::vid::barFraction; }
+
 constexpr int kDefaultW = 1100, kDefaultH = 660, kMinW = 640, kMinH = 400;
 constexpr double kPad = 20;
 constexpr double kHideAfter = 2.8;  // seconds without the mouse moving before the controls go away (while it plays)
 
-enum Id { None, BtnOpen, BtnClose, BtnPlay, BtnPrev, BtnNext, BtnMute, Volume, BtnSpeed, BtnAuto, BtnSubs, BtnAudio, BtnFull, Seek, Canvas };
+enum Id { None, BtnOpen, BtnEdit, BtnClose, BtnPlay, BtnPrev, BtnNext, BtnMute, Volume, BtnSpeed, BtnAuto, BtnSubs, BtnShot, BtnFull, Seek, Canvas };
 struct Hit { Rect r; int id; };
 
 struct Buffer {
@@ -119,7 +130,7 @@ struct App {
     std::string path;
     bool loaded = false, hasVideo = false, paused = true, ended = false;
     double pos = 0, dur = 0, volume = 100, speed = 1;
-    bool muted = false, autoplay = true, audioOff = false;  // autoplay: when a video ends the next one of the folder starts
+    bool muted = false, autoplay = true;  // autoplay: when a video ends the next one of the folder starts
     std::vector<std::string> siblings;
     std::string siblingsDir;
     int index = -1;
@@ -144,6 +155,7 @@ struct App {
 int g_wakeFd = -1;
 
 #include "ui.h"
+#include "editor.h"
 #include "window.h"
 }  // namespace
 

@@ -227,6 +227,19 @@ inline std::vector<Pkg> parseXbpsInstalled(const std::string& out) {
     return v;
 }
 
+// `xbps-query -s '' -p installed_size`: one line "pkgver: size" for every installed package (the whole package
+// database in one call; the size comes from the installed package's metadata).
+inline std::map<std::string, std::string> parseXbpsInstalledSizes(const std::string& out) {
+    std::map<std::string, std::string> sizes;
+    for (const std::string& l : lines(out)) {
+        const size_t c = l.find(": ");
+        if (c == std::string::npos) continue;
+        std::string name, version;
+        if (xbpsNameVersion(trim(l.substr(0, c)), name, version)) sizes[name] = trim(l.substr(c + 2));
+    }
+    return sizes;
+}
+
 // `xbps-query -S pkg` / `xbps-query -R -S pkg`: lines "key: value" with the property names (pkgname, pkgver, short_desc,
 // homepage, license, maintainer, repository, installed_size, filename-size); run_depends is a list on the lines after it.
 inline std::vector<Pkg> parseXbpsInfo(const std::string& out, bool installed) {

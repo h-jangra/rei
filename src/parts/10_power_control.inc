@@ -810,7 +810,7 @@ void runSystemUpdate(const App& app) {
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";
     path = path.substr(0, path.rfind('/') + 1) + "rei-software";
-    runDetached({path.c_str(), "--updates", "--update"});
+    runDetached({path.c_str(), "--update"});
 }
 
 std::string focusedOutputName();  // (bar_popup_placement.inc)

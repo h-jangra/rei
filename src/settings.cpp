@@ -8,6 +8,8 @@
 #include "bubble.h"
 #include "elastic.h"
 #include "tabanim.h"
+#include "pattern.h"
+#include "wheel.h"
 #include "clipboard.h"
 #include "textsel_pango.h"
 #include <fcntl.h>
@@ -40,6 +42,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -143,10 +146,8 @@ std::string jsonString(const std::string& text, const std::string& key, const st
     size_t end = 0;
     return jsonmini::readString(text, i, out, end) ? out : fallback;
 }
-constexpr const char* kCollageDefaultTree = R"({"t":"leaf","id":1,"img":""})";
 
-enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, CollageLayout, IconStyle, PresetCards, DisplayMap, StyleCards, Rule };
-std::vector<std::pair<std::string, std::string>> cwpShapeOpts();
+enum Kind { Toggle, Choice, Slider, Text, Info, Action, Webapp, Chip, Widgets, Gallery, Accent, Swatch, Split, Scheme, WCards, ThemeCards, PatternPreview, IconStyle, PresetCards, DisplayMap, StyleCards, Rule };
 using Opts = std::vector<std::pair<std::string, std::string>>;
 
 struct Row {
@@ -223,7 +224,8 @@ std::vector<Row> mangoRows() {
         {Slider, "mango:cursorSize", "Cursor size", "Size of the mouse pointer.", {}, 8, 64, 2, "px"},
         {Text, "rule:add", "Add a rule", "Type an app_id (regex, like foot) and press Enter. The rule decides how matching windows open."},
         {Split, "rule:pick", "Pick an open app", "Or choose one of the apps that are open now.", {}},
-        {Action, "mangoReset", "Reset", "Put everything on this page back as it was before you changed anything here.", {}, 0, 100, 1, "Reset all"},
+        {Action, "mangoImport", "Import", "Merge the [global] settings of a Mango config into rei.toml.", {}, 0, 100, 1, "Import"},
+        {Action, "mangoExport", "Export", "Write a standalone config.toml with this Mango config and the rei.toml settings applied.", {}, 0, 100, 1, "Export"},
     };
 }
 
@@ -346,7 +348,7 @@ std::vector<Page> makePages() {
         {Split, "cornerBR", "Bottom right", "What a click in this corner opens.", {{"none", "Nothing"}, {"controlcenter", "Control center"}, {"media", "Player"}, {"wallpapers", "Wallpapers"}, {"launcher", "Launcher"}, {"overview", "Overview"}, {"notifications", "Notifications"}, {"power", "Power menu"}, {"lock", "Lock screen"}, {"settings", "Settings"}, {"tasks", "Task manager"}}},
         {Choice, "controlCenterShortcutPosition", "Shortcut panel position", "Where Control Center opens from a keyboard shortcut or hot corner. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Toggle, "lockOnStart", "Lock on startup", "Show the lock screen when the shell starts with the session, so the desktop is not left open after an automatic login. The startup lock uses your password so it can unlock the keyring. Restarting the shell does not lock again.", {}},
-        {Choice, "lockAnimation", "Lock animation", "How the lock screen comes in and goes out. Split: two halves slide in from the top and bottom (or from the sides) and meet in the middle. Shape: the shape of the centered wallpaper grows from the center until it fills the screen, and shrinks back when you unlock. Zoom: the lock screen settles from a bigger picture with a small rebound, fading in over the desktop.", {{"none", "None"}, {"split_h", "Split top and bottom"}, {"split_v", "Split sides"}, {"shape", "Shape"}, {"zoom", "Zoom"}}},
+        {Choice, "lockAnimation", "Lock animation", "How the lock screen comes in and goes out. Split: two halves slide in from the top and bottom (or from the sides) and meet in the middle. Shape: a shape grows from the center until it fills the screen, and shrinks back when you unlock. Zoom: the lock screen settles from a bigger picture with a small rebound, fading in over the desktop.", {{"none", "None"}, {"split_h", "Split top and bottom"}, {"split_v", "Split sides"}, {"shape", "Shape"}, {"zoom", "Zoom"}}},
         {Choice, "lockAnimationPace", "Lock animation pace", "Choose how quickly the lock screen moves.",
          {{"classic", "Classic"}, {"snappy", "Snappy"}}},
         {Toggle, "unlockKeyring", "Unlock the keyring", "When you unlock the lock screen, also unlock the password keyring (gnome-keyring) with the same password, so apps do not ask for it again.", {}},
@@ -361,8 +363,6 @@ std::vector<Page> makePages() {
         {Choice, "overviewPlacement", "Window placement", "Make room resizes tiled windows around the Overview. Over windows keeps them in place and shows the Overview in front.", {{"retile", "Make room"}, {"overlay", "Over windows"}}},
         {Choice, "overviewPosition", "Strip position", "The edge of the screen where the overview shows every workspace, live.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
         {Choice, "overviewIcon", "App icon position", "Where the app icon sits on every window of the overview.", {{"left", "Left"}, {"center", "Center"}, {"right", "Right"}}},
-        {StyleCards, "switcherStyle", "Window switcher", "How Alt + Tab shows the windows: cards in a grid, or in a row across the middle of the screen.", {{"grid", "Grid"}, {"row", "Row"}}},
-        {Slider, "sys:cursorSize", "Cursor size", "Make the mouse pointer bigger. It is the same setting as System > Cursor. Applies when you let go of the slider.", {}, 16, 64, 4, "px"},
         {Action, "oskToggle", "On-screen keyboard", "A keyboard on the screen that does not take the focus from the app you type into. Drag it by its top bar. It needs wtype.", {}, 0, 100, 1, "Show or hide"},
     }});
     p.push_back({"Services", "cloud-sun", {
@@ -433,6 +433,7 @@ std::vector<Page> makePages() {
         {Toggle, "sys:ntp", "Set the time automatically", "Keeps the clock right from the internet (NTP). It asks for your password.", {}},
         {Slider, "volumeMax", "Volume limit", "The loudest the volume can be set by shell controls and volume shortcuts. Above 100% the sound can distort and hurt your ears.", {}, 30, 150, 5, "%"},
         {Slider, "volumeStep", "Volume step", "How much the volume changes per key press or wheel notch.", {}, 1, 10, 1, "%"},
+        {Slider, "safeEarphoneVolume", "Safe earphone volume", "Caps connected wired earphones and Bluetooth audio devices at this volume. 0 turns it off.", {}, 0, 50, 1, "%"},
         {Choice, "volumeOsdPosition", "Volume OSD position", "Choose a screen edge for the volume indicator, or follow the shared OSD and Dynamic Island behavior.", {{"default", "Follow OSD settings"}, {"left", "Left"}, {"right", "Right"}, {"top", "Top"}, {"bottom", "Bottom"}}},
         {Split, "sys:sink", "Output device", "Where the sound comes out.", {}},
         {Split, "sys:source", "Input device", "The microphone that apps use by default.", {}},
@@ -447,29 +448,20 @@ std::vector<Page> makePages() {
          {{"none", "None"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"}, {"ripple", "Ripple"}, {"dissolve", "Dissolve"}, {"glitch", "Glitch"}, {"random", "Random"}}},
         {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts.", {}, 100, 1500, 50, "ms"},
         {Text, "wallpaperDir", "Wallpaper folder", "Where the wallpaper selector looks for images."},
-        {Text, "videoDir", "Video wallpaper folder", "Where the wallpaper selector looks for video wallpapers. They play with mpvpaper."},
-        {Toggle, "videoPauseFullscreen", "Pause the video under fullscreen windows", "The video wallpaper stops while a window covers the screen, so it does not use the GPU for nothing."},
-        {Toggle, "videoPauseBattery", "Pause the video on battery", "The video wallpaper stops while the computer runs on battery."},
-        {Toggle, "lockVideo", "Play the video on the lock screen", "The lock screen shows the video wallpaper playing, not only its first picture. It uses some processor while the screen is locked."},
         {Choice, "selectorFolders", "Show folders", "Where the wallpaper selector shows the folders inside the wallpaper folder: in its sidebar, or as tiles of the grid that open when clicked.",
          {{"sidebar", "In the sidebar"}, {"first", "Tiles, first"}, {"last", "Tiles, last"}}},
         {Toggle, "perMonitorWallpapers", "Per-monitor wallpapers", "Choose a different desktop image for each monitor. Turning this off keeps your assignments for later."},
         {Toggle, "wallpaperAuto", "Change automatically", "The wallpaper changes by itself to a random one of the folder, with the transition above."},
         {Toggle, "wallpaperAutoFavs", "Only favorites", "Pick only from your favorite wallpapers. With none (or none left in the folder) it picks from all of them."},
         {Slider, "wallpaperAutoMin", "Change every", "How long a wallpaper stays before the next one.", {}, 1, 180, 1, "min"},
-        {Toggle, "centeredWallpaper", "Centered wallpaper", "The wallpaper rests as a small picture inside a shape, in the middle of a solid color."},
-        {Swatch, "centeredWallpaperShape", "Shape", "The shape that holds the picture.", cwpShapeOpts()},
-        {Swatch, "centeredWallpaperColor", "Background color", "The color around the shape.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
-        {Slider, "centeredWallpaperSize", "Size", "How big the shape is.", {}, 400, 800, 20, "px"},
-        {Choice, "collageMonitor", "Edit collage for", "Choose a monitor to give it its own collage, or edit the shared layout.", {}},
-        {Toggle, "collage", "Multiple wallpapers", "Several pictures as rounded tiles, laid out as you choose, instead of one wallpaper."},
-        {CollageLayout, "collageLayout", "", "Pick a layout. The pictures you chose stay, in order."},
-        {Slider, "collageGap", "Gap", "Space between two tiles.", {}, 0, 80, 2, "px"},
-        {Slider, "collageMargin", "Margin", "Space around the whole area.", {}, 0, 120, 2, "px"},
-        {Slider, "collageRadius", "Corner radius", "How round each tile is.", {}, 0, 80, 2, "px"},
-        {Slider, "collageBlur", "Backdrop blur", "How much the picture behind the tiles is blurred. 0 keeps it sharp.", {}, 0, 100, 5, "%"},
-        {Action, "collageInherit", "Use shared layout", "Remove this monitor’s collage override.", {}, 0, 100, 1, "Use shared"},
-        {Action, "collageReset", "Reset layout", "Back to one tile with the normal wallpaper.", {}, 0, 100, 1, "Reset"},
+        {Toggle, "patternWallpaper", "Pattern wallpaper", "A generated full-screen wallpaper: a solid background with a subtle repeating pattern, instead of a picture."},
+        {PatternPreview, "patternPreview", "", ""},
+        {Choice, "patternStyle", "Pattern", "The repeating shape drawn on the background.", {{"solid", "Solid Color"}, {"dots", "Dots"}, {"hexagons", "Honeycomb"}}},
+        {Swatch, "patternBackground", "Background", "The solid color behind the pattern.", {{"surface", "Surface"}, {"surface_container_low", "Layer 1"}, {"surface_container", "Layer 2"}, {"surface_container_high", "Layer 3"}, {"surface_container_highest", "Layer 4"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}}},
+        {Swatch, "patternColor", "Pattern color", "The color of the pattern.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"on_surface", "Text"}, {"on_surface_variant", "Text variant"}, {"outline", "Outline"}, {"on_primary_container", "On primary container"}}},
+        {Slider, "patternOpacity", "Opacity", "How strongly the pattern shows. Low values stay subtle.", {}, 0, 100, 1, "%"},
+        {Slider, "patternSpacing", "Spacing", "The distance between two repeats of the pattern.", {}, 8, 96, 2, "px"},
+        {Slider, "patternSize", "Size", "The size of one mark: a dot's diameter, a line's thickness.", {}, 1, 32, 1, "px"},
         {WCards, "wcards", "Widgets", "The widgets of the desktop. Click one to show or hide it; right click the wallpaper for the same.", {{"todo", "To-Do"}, {"weather", "Weather"}, {"player", "Player"}, {"resources", "Resources"}, {"calendar", "Calendar"}, {"clock", "Clock"}, {"usercard", "User card"}, {"image", "Image"}, {"visualizer", "Visualizer"}, {"text", "Text"}}},
         {Choice, "widgetScreen", "Widgets on screen", "The screen where the desktop widgets (clock, calendar, weather...) live.", {}},
         {Toggle, "widgetsLocked", "Lock widgets", "Keeps the desktop widgets where they are: they cannot be resized or moved while this is on."},
@@ -517,10 +509,10 @@ std::vector<Page> makePages() {
         if (pg.name == "General") sections(pg, {{"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
         else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"barAutoHide", "Position & Style"}, {"barHidden", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}});
-        else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"rule:add", "Rules"}, {"mangoReset", "Reset"}});
-        else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"centeredWallpaper", "Centered wallpaper"}, {"collageMonitor", "Multiple wallpapers"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
+        else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"rule:add", "Rules"}, {"mangoImport", "Config"}});
+        else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
-        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"switcherStyle", "Window switcher"}, {"magnifier", "Accessibility"}});
+        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
@@ -541,7 +533,7 @@ std::vector<Page> makePages() {
 struct ModInfo { const char* id; const char* label; const char* icon; };
 const ModInfo kMods[] = {{"workspaces", "Workspaces", "widget-4"}, {"media", "Player", "music-note"}, {"quickactions", "Quick actions", "bolt"},
                          {"network", "Network", "wi-fi-router"}, {"volume", "Volume", "volume-loud"}, {"bluetooth", "Bluetooth", "bluetooth"}, {"drives", "Removable drives", "flash-drive"}, {"privacy", "Privacy indicators", "shield-check"}, {"clock", "Clock", "clock-circle"},
-                         {"notifications", "Notifications", "bell"}, {"settings", "Settings", "settings"}, {"avatar", "Avatar", "user-circle"}, {"battery", "Battery", "battery-full"}, {"systray", "System tray", "widget-2"}, {"resources", "Resources", "cpu"}, {"launcher", "Launcher", "magnifer"}, {"power", "Power", "power"}, {"tools", "Tools", "ruler-pen/list"}, {"updates", "Updates", "download-square"},
+                         {"notifications", "Notifications", "bell"}, {"settings", "Settings", "settings"}, {"avatar", "Avatar", "user-circle"}, {"battery", "Battery", "battery-full"}, {"systray", "System tray", "widget-2"}, {"resources", "Resources", "cpu"}, {"launcher", "Launcher", "magnifer"}, {"power", "Power", "power"}, {"tools", "Tools", "ruler-pen"}, {"updates", "Updates", "download-square"},
                          {"weather", "Weather", "cloud-sun"}, {"keyboard", "Keyboard layout", "keyboard"}, {"activewindow", "Active window", "window-frame"}, {"divider", "Divider", "menu-dots"},
                          {"visualizer", "Visualizer", "soundwave"}, {"layout", "Layout", "widget-5"}};
 const ModInfo* modInfo(const std::string& id) {
@@ -698,34 +690,11 @@ bool loadWidgetStates() {
 
 std::vector<std::string> g_screens;
 
-void loadMonitorCollageSettings() {
-    g.val["collageOverride"] = "0";
-    g.val["collageWallpaper"].clear();
-    auto& target = g.val["collageTarget"];
-    target.clear();
-    if (g.val["perMonitorWallpapers"] != "1" || g_screens.empty()) return;
-    const bool single = g_screens.size() == 1;
-    const auto& selected = g.val["collageMonitor"];
-    const auto& monitor = single ? g_screens.front() : selected;
-    if (monitor.empty()) return;
-    const std::string reply = ipc("collage monitor " + monitor);
-    std::string on, override;
-    if (!jsonValue(reply, "collage", on) || !jsonValue(reply, "override", override)) return;
-    if (single && override != "1") return;
-    target = monitor;
-    g.val["collage"] = on;
-    for (const char* key : {"collageGap", "collageMargin", "collageRadius", "collageBlur", "collagePrimary"})
-        jsonValue(reply, key, g.val[key]);
-    g.val["collageTree"] = jsonString(reply, "collageTree", kCollageDefaultTree);
-    g.val["collageWallpaper"] = jsonString(reply, "wallpaper", "");
-    g.val["collageOverride"] = override;
-}
-
 void loadConfig() {
     const std::string t = readFile(configPath());
     g.val["hotCornerActions"].clear();
     jsonValue(t, "hotCornerActions", g.val["hotCornerActions"]);
-    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"switcherStyle", "grid"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"templateFoot", "0"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"hideEmptyWorkspaces", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
+    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"templateFoot", "0"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"hideEmptyWorkspaces", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
         g.val.insert(d);
     if (const std::string zoom = ipc("magnifier get"); !zoom.empty() && std::isdigit(static_cast<unsigned char>(zoom[0]))) g.val["magnifier"] = zoom.substr(0, 3);
     g.val.insert({"mediaAlways", "0"});
@@ -743,15 +712,12 @@ void loadConfig() {
     g.val.insert({"cornerBL", "media"});
     g.val.insert({"cornerBR", "wallpapers"});
     g.val.insert({"selectorFolders", "sidebar"});
-    g.val.insert({"videoDir", "~/Pictures/Videos"});
-    g.val.insert({"videoPauseFullscreen", "1"});
-    g.val.insert({"videoPauseBattery", "1"});
-    g.val.insert({"lockVideo", "0"});
     for (const char* n : {"picker", "record", "screenshot", "wallpaper"}) g.val.insert({std::string("quick:") + n, "1"});
     for (const char* n : {"mic", "darkmode", "perfprofile", "osk"}) g.val.insert({std::string("quick:") + n, "0"});
     g.val.insert({"recordFps", "0"});
-    g.val.insert({"recordEditorCompatible", "0"});
+    g.val.insert({"recordEditorCompatible", "1"});
     g.val.insert({"recordDesktop", "0"});
+    g.val.insert({"safeEarphoneVolume", "20"});
     g.val.insert({"cookieSides", "14"});
     g.val.insert({"fakeRounding", "0"});
     g.val.insert({"unlockKeyring", "1"});
@@ -787,17 +753,6 @@ void loadConfig() {
     g.val.insert({"wallpaperAutoMin", "30"});
     g.val.insert({"wallpaperAutoFavs", "0"});
     g.val.insert({"fakeRoundingSize", "0"});
-    g.val.insert({"centeredWallpaper", "0"});
-    g.val.insert({"centeredWallpaperShape", "Cookie7Sided"});
-    g.val.insert({"centeredWallpaperSize", "400"});
-    g.val.insert({"centeredWallpaperColor", "primary_container"});
-    g.val["collage"] = "0";
-    g.val["collageGap"] = "30";
-    g.val["collageMargin"] = "30";
-    g.val["collageRadius"] = "30";
-    g.val["collageBlur"] = "50";
-    g.val["collagePrimary"] = "1";
-    g.val["collageTree"] = kCollageDefaultTree;
     g.val.insert({"cookieTime", "1"});
     g.val.insert({"barAutoHide", "0"});
     g.val.insert({"barHidden", "0"});
@@ -828,10 +783,7 @@ void loadConfig() {
     auto& specialPlacement = g.val["specialWorkspacePlacement"];
     if (specialPlacement != "before") specialPlacement = "after";
     if (g.val["mediaPopupPosition"] == "island") g.val["mediaPopupPosition"] = "center";
-    jsonValue(t, "collagePrimary", g.val["collagePrimary"]);
-    g.val["collageTree"] = jsonString(t, "collageTree", kCollageDefaultTree);
-    if (g.val["perMonitorWallpapers"] != "1") g.val["collageMonitor"].clear();
-    loadMonitorCollageSettings();
+    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"patternWallpaper", "0"}, {"patternStyle", "dots"}, {"patternBackground", "surface_container_low"}, {"patternColor", "primary"}, {"patternOpacity", "18"}, {"patternSpacing", "28"}, {"patternSize", "4"}}) g.val.insert(d);
     {
         std::string pos = "top", list;
         jsonValue(t, "barPosition", pos);
@@ -1036,15 +988,7 @@ void loadScreens() {
     const std::string screenList = "mmsg get all-monitors 2>/dev/null | jq -r '.monitors[].name' 2>/dev/null";
     for (const std::string& l : linesOf(captureCmd(screenList)))
         if (!l.empty()) g_screens.push_back(l);
-    if (Row* r = rowByKey("collageMonitor")) {
-        r->opts = {{"", "Shared layout"}};
-        for (const auto& name : g_screens) r->opts.push_back({name, name});
-        const auto& monitor = g.val["collageMonitor"];
-        if (!monitor.empty() && std::find(g_screens.begin(), g_screens.end(), monitor) == g_screens.end())
-            g.val["collageMonitor"].clear();
-        if (previous != g_screens && (g_screens.size() <= 1 || previous.size() == 1 || !g.val["collageTarget"].empty()))
-            loadConfig();
-    }
+    (void)previous;
     const size_t n = g_screens.size();
     if (Row* r = rowByKey("barScreens")) {
         r->opts.clear();
@@ -1152,6 +1096,8 @@ void mangoSend(const std::string& key, const std::string& ui) {
     g.val[key] = ui;
     spawn({"python3", scriptPath("mangoconf.py"), "--set", key.substr(6), ui});
 }
+void mangoImport();
+void mangoExport();
 bool mangoPoll() {
     const std::time_t m = mtimeOf(mangoStatusFile());
     if (m == g_mangoStatusStamp) return false;
@@ -1163,7 +1109,7 @@ bool mangoPoll() {
 bool g_sysLoaded = false;
 bool g_sysHasPower = false, g_sysHasTime = false, g_sysHasGreeter = false;
 std::string sysCmd(const std::string& script, const std::string& args) { return "python3 -I '" + scriptPath(script.c_str()) + "' " + args + " 2>/dev/null"; }
-std::string g_sysBundle;
+std::string g_sysBundle, g_fileDefaultsBundle;
 std::thread g_sysThread;
 bool g_sysStarted = false;
 std::atomic<bool> g_sysDone{false};
@@ -1172,6 +1118,7 @@ void sysPreload() {
     g_sysStarted = true;
     g_sysThread = std::thread([] {
         g_sysBundle = runCapture(sysCmd("system_session.py", "--bundle"));
+        g_fileDefaultsBundle = runCapture(sysCmd("file_defaults.py", "list"));
         g_sysDone = true;
     });
 }
@@ -1179,6 +1126,47 @@ std::string sysPretty(const std::string& key, const std::string& v) {
     if (key == "sys:power") return v == "power-saver" ? "Power saver" : v == "balanced" ? "Balanced" : v == "performance" ? "Performance" : v;
     return v;
 }
+struct FileDefaultItem { std::string mime, current; std::vector<std::pair<std::string, std::string>> apps; };
+std::vector<FileDefaultItem> g_fileDefaults;
+time_t g_fileDefaultsStamp = -1;
+
+void rebuildFileDefaultRows(const std::string& bundle) {
+    Page* systemPage = nullptr;
+    for (auto& pg : g.pages) if (pg.name == "System") systemPage = &pg;
+    if (!systemPage) return;
+    auto& rows = systemPage->rows;
+    rows.erase(std::remove_if(rows.begin(), rows.end(), [](const Row& r) {
+        return r.key == "fdReset" || r.key.rfind("fd:", 0) == 0;
+    }), rows.end());
+    g_fileDefaults.clear();
+    for (const std::string& line : linesOf(bundle)) {
+        const auto f = splitOn(line, '\t');
+        if (f.size() < 3 || f[0].empty()) continue;
+        FileDefaultItem it;
+        it.mime = f[0];
+        it.current = f[1];
+        for (size_t k = 2; k + 1 < f.size(); k += 2) it.apps.push_back({f[k], f[k + 1]});
+        if (it.apps.empty() && !it.current.empty()) it.apps.push_back({it.current, it.current});
+        g.val["fd:" + it.mime] = it.current;
+        g_fileDefaults.push_back(std::move(it));
+    }
+    for (const FileDefaultItem& it : g_fileDefaults) {
+        std::string current = it.current;
+        for (const auto& [id, name] : it.apps) if (id == it.current) current = name;
+        Row r{Split, "fd:" + it.mime, it.mime, it.current.empty() ? "No default application" : "Opened by " + current, it.apps};
+        r.section = "File Defaults";
+        r.splitW = 280;
+        rows.push_back(std::move(r));
+    }
+    if (!g_fileDefaults.empty()) {
+        Row r{Action, "fdReset", "Reset file defaults", "Forget these associations only. The browser, mail and the other defaults above stay.", {}, 0, 100, 1, "Reset"};
+        r.section = "File Defaults";
+        rows.push_back(std::move(r));
+    }
+    g.hoverHit = -1;
+    g.dirty = true;
+}
+
 void loadSystem() {
     if (g_sysLoaded) return;
     sysPreload();
@@ -1229,6 +1217,8 @@ void loadSystem() {
     g_sysHasPower = !power.empty();
     g_sysHasTime = g.val.count("sys:timezone") && !g.val["sys:timezone"].empty();
     g_sysHasGreeter = g.val.count("sys:greeter") && !g.val["sys:greeter"].empty();
+    g_fileDefaultsStamp = mtimeOf(dataHome() + "/rei/file-defaults.txt");
+    rebuildFileDefaultRows(g_fileDefaultsBundle);
     g.dirty = true;
 }
 std::string shq(const std::string& v);
@@ -1242,8 +1232,12 @@ struct PresetInfo { std::string name, desc, wall, mode, scheme, theme; };
 std::vector<PresetInfo> g_presets;
 std::string g_presetConfirm;
 std::map<std::string, cairo_surface_t*> g_presetThumbs;
-void loadPresets() {
+time_t g_presetsStamp = -1;
+void loadPresets(bool force = false) {
     namespace fs = std::filesystem;
+    const time_t stamp = mtimeOf(configDir() + "/presets");
+    if (!force && stamp == g_presetsStamp) return;
+    g_presetsStamp = stamp;
     g_presets.clear();
     std::vector<std::pair<time_t, PresetInfo>> found;
     std::error_code ec;
@@ -1300,9 +1294,16 @@ std::string presetSchemeName(std::string s) {
     return s;
 }
 std::string themesDir() { return configDir() + "/themes"; }
-void loadThemes() {
-    g_themesMode = g.val.count("colorMode") && g.val["colorMode"] == "light" ? "light" : "dark";
-    g_themesStamp = mtimeOf(themesDir());
+std::string g_accFor;
+void loadThemes(bool force = false) {
+    const std::string mode = g.val.count("colorMode") && g.val["colorMode"] == "light" ? "light" : "dark";
+    const time_t stamp = mtimeOf(themesDir());
+    if (!force && mode == g_themesMode && stamp == g_themesStamp && !g_themes.empty()) {
+        if (g.val["theme"] != g_accFor) loadThemeAccents();
+        return;
+    }
+    g_themesMode = mode;
+    g_themesStamp = stamp;
     g_themes.clear();
     for (const std::string& l : linesOf(runCapture(sysCmd("../matugen/named_scheme.py", "--list " + g_themesMode)))) {
         const auto f = splitOn(l, '\t');
@@ -1323,7 +1324,6 @@ void loadThemes() {
 }
 std::map<std::string, std::string> g_themeAcc;
 std::string g_themeDef[3];
-std::string g_accFor;
 void loadThemeAccents() {
     g_themeAcc.clear();
     for (auto& d : g_themeDef) d.clear();
@@ -1351,6 +1351,19 @@ void importTheme() {
     if (files.empty()) return;
     const std::string cmd = "p=$('" + files + "' --pick --title='Choose a theme (.json)' --filter='*.json') && [ -n \"$p\" ] && { out=$(python3 -I " + shq(script) +
                             " --import \"$p\") || notify-send -a rei 'Theme not added' \"$out\"; }";
+    spawn({"bash", "-c", cmd});
+}
+void mangoImport() {
+    const std::string files = filesProgram(), script = scriptPath("mangoconf.py");
+    if (files.empty()) return;
+    const std::string cmd = "p=$('" + files + "' --pick --title='Import Mango config' --filter='*.toml;*.conf' -- " + shq(homeDir()) + ") && [ -n \"$p\" ] && python3 " + shq(script) + " --import \"$p\"";
+    spawn({"bash", "-c", cmd});
+    g_mangoLoaded = false;
+}
+void mangoExport() {
+    const std::string files = filesProgram(), script = scriptPath("mangoconf.py");
+    if (files.empty()) return;
+    const std::string cmd = "p=$('" + files + "' --pick --save config.toml --title='Export Mango config' -- " + shq(homeDir()) + ") && [ -n \"$p\" ] && python3 " + shq(script) + " --export \"$p\"";
     spawn({"bash", "-c", cmd});
 }
 
@@ -1420,20 +1433,6 @@ void sendSet(const std::string& key, const std::string& value) {
     if (key.compare(0, 4, "sys:") == 0) { sysSend(key, value); g.dirty = true; return; }
     if (key.compare(0, 4, "mon:") == 0) { monitorSend(key, value); g.dirty = true; return; }
     if (key.compare(0, 5, "rule:") == 0) { ruleSend(key, value); g.dirty = true; return; }
-    if (key == "collageMonitor") {
-        g.val[key] = value;
-        loadConfig();
-        g.dirty = true;
-        return;
-    }
-    if (key.starts_with("collage") && !g.val["collageTarget"].empty()) {
-        if (ipc("collage monitor " + g.val["collageTarget"] + " " + key + " " + value) == "ok") {
-            g.val[key] = value;
-            g.val["collageOverride"] = "1";
-        }
-        g.dirty = true;
-        return;
-    }
     if (key == "layoutFor") { g.val[key] = value; loadConfig(); g.dirty = true; return; }
 
     if (isMangoKey(key)) { mangoSend(key, value); g.dirty = true; return; }
@@ -1445,7 +1444,9 @@ void sendSet(const std::string& key, const std::string& value) {
         const std::string fam = key == "fontFamily" ? (value == "-" ? "" : value) : (g.val["fontFamily"] == "-" ? "" : g.val["fontFamily"]);
         applyShellFont(fam, std::atoi(g.val["fontWeightText"].c_str()), std::atoi(g.val["fontWeightTitle"].c_str()));
     }
-    g.configStamp = 0;
+    // Do not reload the config we just changed: the shell writes it a moment later, and reading the old
+    // file now made toggles and buttons jump back before settling. The file's new mtime reloads it then.
+    g.configStamp = mtimeOf(configPath());
 }
 
 void rrect(cairo_t* cr, double x, double y, double w, double h, double r) {
@@ -1612,7 +1613,7 @@ Color hslToRgb(double h, double s, double l) {
     return {f(h + 1.0 / 3), f(h), f(h - 1.0 / 3)};
 }
 
-// The small fake picture of a style card: a window in the dark or light colors, or the shape of the window switcher.
+// The small fake picture of a style card: a window in the dark or light colors.
 void drawStyleMock(cairo_t* cr, const std::string& key, const std::string& value, double x, double y, double w, double h) {
     const Color prim = g.color("primary"), onS = g.color("on_surface");
     auto bar = [&](double bx, double by, double bw, double bh, const Color& c, double a) { rrect(cr, bx, by, bw, bh, bh / 2); src(cr, c, a); cairo_fill(cr); };
@@ -1643,25 +1644,6 @@ void drawStyleMock(cairo_t* cr, const std::string& key, const std::string& value
         bar(x + w * 0.38, y + h - 18, w * 0.28, 10, acc, 1);
         bar(x + w * 0.06, y + h * 0.36, w * 0.18, 5, ink, 0.5);
         bar(x + w * 0.06, y + h * 0.36 + 11, w * 0.14, 5, ink, 0.3);
-    } else {  // the window switcher: a panel of fake cards over a dimmed screen
-        rrect(cr, x, y, w, h, 10); src(cr, g.color("surface_container_lowest")); cairo_fill(cr);
-        const bool row = value == "row";
-        auto card = [&](double cx, double cy, double cw, double ch, bool on) {
-            rrect(cr, cx, cy, cw, ch, 4); src(cr, on ? mix(prim, g.color("surface_container_high"), 0.3) : g.color("surface_container_high")); cairo_fill(cr);
-            bar(cx + 3, cy + 3, cw * 0.5, 2.5, onS, 0.7);
-            rrect(cr, cx + 3, cy + 8, cw - 6, ch - 11, 2); src(cr, g.color("surface_container_highest")); cairo_fill(cr);
-        };
-        if (row) {
-            const double pw = w * 0.9, ph = h * 0.58, px = x + (w - pw) / 2, py = y + (h - ph) / 2;
-            rrect(cr, px, py, pw, ph, 6); src(cr, g.color("surface_container")); cairo_fill(cr);
-            const double cw = (pw - 8 - 3 * 4) / 4;
-            for (int k = 0; k < 4; k++) card(px + 4 + k * (cw + 4), py + 4, cw, ph - 8, k == 1);
-        } else {
-            const double pw = w * 0.5, ph = h * 0.86, px = x + (w - pw) / 2, py = y + (h - ph) / 2;
-            rrect(cr, px, py, pw, ph, 6); src(cr, g.color("surface_container")); cairo_fill(cr);
-            const double cw = (pw - 8 - 4) / 2, ch = (ph - 8 - 4) / 2;
-            for (int k = 0; k < 4; k++) card(px + 4 + (k % 2) * (cw + 4), py + 4 + (k / 2) * (ch + 4), cw, ch, k == 1);
-        }
     }
     cairo_restore(cr);
 }
@@ -1819,12 +1801,6 @@ struct Profile {
 };
 Profile g_profile;
 
-std::vector<std::pair<std::string, std::string>> cwpShapeOpts() {
-    std::vector<std::pair<std::string, std::string>> v;
-    for (const char* n : {"Circle", "Square", "Slanted", "Arch", "Arrow", "SemiCircle", "Oval", "Pill", "Triangle", "Diamond", "ClamShell", "Pentagon", "Gem", "Sunny", "VerySunny", "Cookie4Sided", "Cookie6Sided", "Cookie7Sided", "Cookie9Sided", "Cookie12Sided", "Ghostish", "Clover4Leaf", "Clover8Leaf", "Burst", "SoftBurst", "Flower", "Puffy", "PuffyDiamond", "PixelCircle", "Bun", "Heart"})
-        v.push_back({n, n});
-    return v;
-}
 std::map<std::string, std::vector<double>> loadShapes() {
     std::map<std::string, std::vector<double>> out;
     std::ifstream f(assetsDir() + "/shapes.txt");
@@ -1874,6 +1850,36 @@ cairo_surface_t* squareSurface(const std::string& path, int size) {
     cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
     cairo_t* cr = mkcr(out);
     cairo_set_source_surface(cr, img, (size - pw) / 2.0, (size - ph) / 2.0);
+    cairo_paint(cr);
+    cairo_destroy(cr);
+    cairo_surface_destroy(img);
+    g_object_unref(pb);
+    return out;
+}
+
+cairo_surface_t* coverSurface(const std::string& path, int w, int h) {
+    int iw = 0, ih = 0;
+    if (w <= 0 || h <= 0 || !gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) return nullptr;
+    const double scale = std::max(double(w) / iw, double(h) / ih);
+    GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(w, int(iw * scale + 0.5)), std::max(h, int(ih * scale + 0.5)), FALSE, nullptr);
+    if (!pb) return nullptr;
+    const int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb), nch = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
+    cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+    unsigned char* dst = cairo_image_surface_get_data(img);
+    const int drs = cairo_image_surface_get_stride(img);
+    const guchar* px = gdk_pixbuf_get_pixels(pb);
+    for (int y = 0; y < ph; y++) {
+        const guchar* sp = px + y * rs;
+        uint32_t* dp = reinterpret_cast<uint32_t*>(dst + y * drs);
+        for (int x = 0; x < pw; x++, sp += nch) {
+            const uint32_t a = nch == 4 ? sp[3] : 255;
+            dp[x] = (a << 24) | ((sp[0] * a / 255) << 16) | ((sp[1] * a / 255) << 8) | (sp[2] * a / 255);
+        }
+    }
+    cairo_surface_mark_dirty(img);
+    cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    cairo_t* cr = mkcr(out);
+    cairo_set_source_surface(cr, img, (w - pw) / 2.0, (h - ph) / 2.0);
     cairo_paint(cr);
     cairo_destroy(cr);
     cairo_surface_destroy(img);
@@ -2400,8 +2406,8 @@ void refreshSysLive() {
     g_sys.stamp = Clock::now();
 }
 
-void loadSysInfo() {
-    SysInfo& s = g_sys;
+SysInfo readSysInfo() {
+    SysInfo s;
     s.loaded = true;
     const std::string osr = readFile("/etc/os-release");
     auto field = [&](const std::string& key) {
@@ -2437,12 +2443,23 @@ void loadSysInfo() {
     std::string ver = jsonString(mv, "version", "");
     s.wm = ver.empty() ? "MangoWC" : ("MangoWC " + ver);
     s.session = std::getenv("WAYLAND_DISPLAY") ? "Wayland" : "X11";
+    return s;
+}
+std::future<SysInfo> g_sysFuture;
+void requestSysInfo() {
+    if (!g_sys.loaded && !g_sysFuture.valid()) g_sysFuture = std::async(std::launch::async, readSysInfo);
+}
+bool pollSysInfo() {
+    if (!g_sysFuture.valid() || g_sysFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    g_sys = g_sysFuture.get();
     refreshSysLive();
+    return true;
 }
 
 cairo_surface_t* distroMask(int size) {
-    static std::map<int, cairo_surface_t*> cache;
-    if (auto it = cache.find(size); it != cache.end()) return it->second;
+    static std::map<std::string, cairo_surface_t*> cache;
+    const std::string cacheKey = g_sys.distroId + "@" + std::to_string(size);
+    if (auto it = cache.find(cacheKey); it != cache.end()) return it->second;
     cairo_surface_t* mask = nullptr;
     for (const std::string& id : {g_sys.distroId, std::string("arch")}) {
         const std::string path = assetsDir() + "/distro/" + id + "-symbolic.svg";
@@ -2457,7 +2474,7 @@ cairo_surface_t* distroMask(int size) {
             break;
         }
     }
-    cache[size] = mask;
+    cache[cacheKey] = mask;
     return mask;
 }
 
@@ -2471,7 +2488,7 @@ struct AboutTile { const char* icon; const char* label; std::string value; doubl
 constexpr double kHeroH = 176, kTileGap = 12, kTilePad = 18, kTileIcon = 44;
 
 double aboutLayout(std::vector<AboutTile>& t, double& heroY) {
-    if (!g_sys.loaded) loadSysInfo();
+    requestSysInfo();
     t = {
         {"cpu", "Processor", g_sys.cpu, -1, true, {}},
         {"monitor", "Graphics", g_sys.gpu, -1, true, {}},
@@ -2678,10 +2695,8 @@ bool rowAvailable(const Row& r) {
     if (r.key == "sys:power") return g_sysHasPower;
     if (r.key == "sys:greeter") return g_sysHasGreeter;
     if (r.key == "sys:timezone" || r.key == "sys:ntp") return g_sysHasTime;
-    if (r.key == "centeredWallpaperShape" || r.key == "centeredWallpaperColor" || r.key == "centeredWallpaperSize") return g.val["centeredWallpaper"] == "1";
-    if (r.key == "collageMonitor") return g.val["perMonitorWallpapers"] == "1" && g_screens.size() > 1;
-    if (r.key == "collageInherit") return g.val["collageOverride"] == "1";
-    if (r.key.compare(0, 7, "collage") == 0 && r.key != "collage") return g.val["collage"] == "1";
+    if (r.key == "patternPreview") return true;
+    if (r.key.compare(0, 7, "pattern") == 0 && r.key != "patternWallpaper") return g.val["patternWallpaper"] == "1";
     if (r.key == "frameColor" || r.key == "barFollowsFrame") return g.val["frame"] != "0";
     if (r.key == "fakeRoundingSize") return g.val["fakeRounding"] != "0";
     if (r.key == "notchWidth") return g.val["barStyle"] == "notch";
@@ -3041,6 +3056,7 @@ Color hexColor(const std::string& h) {
     return {((v >> 16) & 255) / 255.0, ((v >> 8) & 255) / 255.0, (v & 255) / 255.0};
 }
 
+constexpr double kPatternPreviewH = 200;
 constexpr double kThumb = 76, kThumbGap = 14;
 int galCols(double w) { return std::max(1, static_cast<int>((w + kThumbGap) / (kThumb + kThumbGap))); }
 double galHeight(double w) {
@@ -3076,7 +3092,6 @@ cairo_surface_t* galThumb(const std::string& path) {
     return cache[path] = im;
 }
 
-#include "settings_collage.inc"
 
 Layout layoutPage(int pi) {
     Layout L;
@@ -3161,11 +3176,12 @@ Layout layoutPage(int pi) {
             L.rows.push_back(rl);
             continue;
         }
-        if (r.kind == CollageLayout) {
-            const CollageDims d = collageDims(cw - 2 * kPadX, descOf(r));
+        if (r.kind == PatternPreview) {
             rl.y = y;
-            rl.textH = d.textH;
-            rl.h = d.h;
+            rl.textH = 0;
+            rl.ctrlX = kPadX;
+            rl.ctrlW = cw - 2 * kPadX;
+            rl.h = kPatternPreviewH + 32;
             y += rl.h;
             L.rows.push_back(rl);
             continue;
@@ -3330,6 +3346,22 @@ void splitOpenReset() {
     g_splitCaret = g_splitAnchor = 0;
     g_splitSel = 0;
     g_splitKb = false;
+}
+
+void drawPatternPreview(cairo_t* cr, const Rect& r) {
+    const int spacing = std::atoi(g.val["patternSpacing"].c_str()), size = std::atoi(g.val["patternSize"].c_str()), opacity = std::atoi(g.val["patternOpacity"].c_str());
+    const Color bg = g.color(g.val["patternBackground"].c_str()), fg = g.color(g.val["patternColor"].c_str());
+    cairo_save(cr);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
+    cairo_clip(cr);
+    cairo_set_source_rgb(cr, bg.r, bg.g, bg.b);
+    cairo_paint(cr);
+    pattern::paint(cr, r.x, r.y, r.w, r.h, g.val["patternStyle"], spacing, size, fg.r, fg.g, fg.b, opacity / 100.0);
+    cairo_restore(cr);
+    rrect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, uimetric::kWindow);
+    src(cr, g.color("outline"), 0.35);
+    cairo_set_line_width(cr, 1);
+    cairo_stroke(cr);
 }
 
 void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
@@ -3599,24 +3631,6 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
                 if (sel && shown.empty()) shown = r.opts[k].second;
-                if (r.key == "centeredWallpaperShape") {
-                    const double cxm = x + kSw / 2, cym = y + oy + kSw / 2;
-                    cairo_new_sub_path(cr);
-                    cairo_arc(cr, cxm, cym, kSw / 2 - 1, 0, 2 * M_PI);
-                    src(cr, sel ? primary : g.color("primary_container"), sel ? 0.25 : (hot ? 1 : 0.75));
-                    cairo_fill(cr);
-                    shapePath(cr, r.opts[k].first, x + 9, y + oy + 9, kSw - 18);
-                    src(cr, primary);
-                    cairo_fill(cr);
-                    if (sel) {
-                        cairo_new_sub_path(cr);
-                        cairo_arc(cr, cxm, cym, kSw / 2 - 1, 0, 2 * M_PI);
-                        src(cr, primary);
-                        cairo_set_line_width(cr, 2.5);
-                        cairo_stroke(cr);
-                    }
-                    continue;
-                }
                 const Color col = slot >= 0 && g_themeAcc.count(r.opts[k].first) ? hexColor(g_themeAcc[r.opts[k].first]) : r.opts[k].first == "white" ? Color{1, 1, 1} : r.opts[k].first == "black" ? Color{0, 0, 0} : g.color(r.opts[k].first.c_str());
                 const double cxm = x + kSw / 2, cym = y + oy + kSw / 2;
                 cairo_new_sub_path(cr);
@@ -3639,8 +3653,8 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             }
             continue;
         }
-        if (r.kind == CollageLayout) {
-            drawCollageRow(cr, static_cast<int>(i), r, rl, oy, live, cardW() - 2 * kPadX);
+        if (r.kind == PatternPreview) {
+            drawPatternPreview(cr, {kPadX, rl.y + oy, cardW() - 2 * kPadX, kPatternPreviewH});
             continue;
         }
         if (r.kind == Gallery) {
@@ -4833,7 +4847,7 @@ void commitText() {
     g.focusRow = -1;
     if (r.key == "webappAdd") { createWebapp(g.edit); g.edit.clear(); }
     else if (r.key == "presetSave") {
-        if (!g.edit.empty()) { runCapture(sysCmd("presets.py", "--save " + shq(g.edit))); loadPresets(); }
+        if (!g.edit.empty()) { runCapture(sysCmd("presets.py", "--save " + shq(g.edit))); loadPresets(true); }
         g.edit.clear();
     }
     else if (g.edit != old) sendSet(r.key, g.edit);
@@ -5209,7 +5223,7 @@ void click() {
                     if (sub == 1 && k < static_cast<int>(g_presets.size())) {
                         if (auto it = g_presetThumbs.find(g_presets[k].wall); it != g_presetThumbs.end()) { if (it->second) cairo_surface_destroy(it->second); g_presetThumbs.erase(it); }
                     }
-                    loadPresets();
+                    loadPresets(true);
                 }
             }
         }
@@ -5233,7 +5247,6 @@ void click() {
         g.dirty = true;
         return;
     }
-    if (h.kind == CollageLayout) { commitText(); clickCollage(h.opt); g.dirty = true; return; }
     if (h.kind == Gallery) {
         commitText();
         if (h.opt >= 0 && h.opt < static_cast<int>(g_gal.size())) sendSet("avatarPicture", g_gal[h.opt]);
@@ -5252,7 +5265,11 @@ void click() {
             if (h.opt < static_cast<int>(sr.opts.size())) {
                 const auto& value = sr.opts[h.opt].first;
                 const auto& screen = g.val["hotCornerScreen"];
-                if (!screen.empty() && std::find(hotcorners::keys.begin(), hotcorners::keys.end(), sr.key) != hotcorners::keys.end())
+                if (sr.key.rfind("fd:", 0) == 0) {
+                    spawn({"python3", scriptPath("file_defaults.py"), "set", sr.key.substr(3), value});
+                    g.val[sr.key] = value;
+                    g_fileDefaultsStamp = -1;  // the next pass rereads the list
+                } else if (!screen.empty() && std::find(hotcorners::keys.begin(), hotcorners::keys.end(), sr.key) != hotcorners::keys.end())
                     sendSet("hotCornerActions", hotcorners::withAction(g.val["hotCornerActions"], screen, sr.key, value));
                 else sendSet(sr.key, value);
             }
@@ -5294,16 +5311,11 @@ void click() {
         if (r.key == "avatarReset") sendSet("avatarPicture", "");
         if (r.key == "groupLooksReset") sendSet("groupLooks", "-");
         if (r.key == "fontWeightReset") { sendSet("fontWeightText", "450"); sendSet("fontWeightTitle", "550"); }
-        else if (r.key == "collageReset") resetCollage();
-        else if (r.key == "collageInherit") {
-            if (ipc("collage monitor " + g.val["collageTarget"] + " inherit") == "ok") loadConfig();
-        }
-        else if (r.key == "mangoReset" && g_armed != r.key) { g_armed = r.key; g.dirty = true; }
-        else if (r.key == "mangoReset") {
-            g_armed.clear();
-            std::system((mangoCmd("--restore") + " >/dev/null").c_str());
-            g_mangoLoaded = false;
-            loadMango();
+        else if (r.key == "mangoImport") mangoImport();
+        else if (r.key == "mangoExport") mangoExport();
+        else if (r.key == "fdReset") {
+            spawn({"python3", scriptPath("file_defaults.py"), "reset"});
+            g_fileDefaultsStamp = -1;
         }
         else if (r.key == "layoutEditor" && g_armed != "layoutClear") { g_armed = "layoutClear"; g.dirty = true; }
         else if (r.key == "layoutEditor") { g_armed.clear(); clearLayout(); }
@@ -5521,9 +5533,9 @@ void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t
 }
 void onPAxis(void*, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) {
     if (axis != WL_POINTER_AXIS_VERTICAL_SCROLL || g.animT < 1) return;
-    // Scroll by the amount the compositor sent, like the Tools pages do: a wheel notch is ~15, so about 45 px,
-    // and a touchpad sends many small values, so it follows the fingers (and the touchpad scroll factor).
-    const double d = wl_fixed_to_double(value) * 3;
+    // A wheel notch moves one row; a touchpad keeps its smooth motion (src/wheel.h).
+    const double unit = !g_splitOpen.empty() ? 40 : searchResultsShown() ? 48 : 52;
+    const double d = wheel::pixels(wl_fixed_to_double(value), unit);
     if (!g_splitOpen.empty() && g_splitRect.contains(g.px - (kMargin + kSideW + kGap), g.py - kMargin)) {
         g_splitScroll += d;
         g.dirty = true;
@@ -5706,7 +5718,8 @@ int main() {
         const auto before = Clock::now();
         int timeout = 1000;
         if (!g.frameCallback && (g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1))) timeout = g.refreshHz > 16 ? std::max(1, 1000 / g.refreshHz) : 16;  // (a pending frame callback is the tick: it arrives at vsync)
-        else if (g.focusRow >= 0 || g.createPid > 0 || g.updChecking || collagePickBusy()) timeout = 200;
+        else if (g.focusRow >= 0 || g.createPid > 0 || g.updChecking) timeout = 200;
+        if (g_sysFuture.valid()) timeout = std::min(timeout, 50);  // the About page fills in when its background read is done
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
         if (g.searchOpen) {  // the caret blinks: wake at its next change, and repaint only then (a flat 200 ms loop made it blink unevenly)
             const long ms = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(before - g.caretReset).count() % 1000);
@@ -5760,7 +5773,7 @@ int main() {
             g.dirty = true;
         }
         if (g.animT < 1) {
-            g.animT = std::min(1.0, std::chrono::duration<double>(now - g.animStart).count() / 0.26);
+            g.animT = std::min(1.0, std::chrono::duration<double>(now - g.animStart).count() / 0.20);
             g.dirty = true;
             if (g.animT >= 1) motion();
         }
@@ -5781,10 +5794,18 @@ int main() {
             else if (g.val["theme"] != g_accFor) loadThemeAccents();
         }
         if (g.focusRow < 0 && g.dragHit < 0 && !g.drag.on && mtimeOf(configPath()) != g.configStamp) { loadConfig(); g.dirty = true; }
+        if (g_sysLoaded) {
+            const time_t stamp = mtimeOf(dataHome() + "/rei/file-defaults.txt");
+            if (stamp != g_fileDefaultsStamp) {
+                g_fileDefaultsStamp = stamp;
+                g_fileDefaultsBundle = runCapture(sysCmd("file_defaults.py", "list"));
+                rebuildFileDefaultRows(g_fileDefaultsBundle);
+            }
+        }
         if (loadWidgetStates()) g.dirty = true;
-        if (collagePickPoll()) g.dirty = true;
         if (refreshUptime()) g.dirty = true;
         if (refreshHostname()) g.dirty = true;
+        if (pollSysInfo()) g.dirty = true;
         if (g.pages[g.page].about && g_sys.loaded && now - g_sys.stamp > std::chrono::seconds(3)) { refreshSysLive(); g.dirty = true; }
         if (mtimeOf(updatesPath()) != g.updStamp) { loadUpdates(); g.dirty = true; }
         if (g.pages[g.page].name == "Mango" && mangoPoll()) g.dirty = true;

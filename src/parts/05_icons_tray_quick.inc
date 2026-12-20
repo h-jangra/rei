@@ -929,7 +929,7 @@ void runScreenshot(const App& app, const char* mode) {
 
 const std::string& wallpaperPaletteSource(const App& app, const std::string& shared) {
     const auto& primary = app.cfg.wallpaperPrimaryMonitor;
-    if (app.cfg.perMonitorWallpapers && !primary.empty() && shared.find("/rei/video-stills/") == std::string::npos &&
+    if (app.cfg.perMonitorWallpapers && !primary.empty() &&
         std::any_of(app.outputs.begin(), app.outputs.end(), [&](const auto& output) { return output->connector == primary; }))
         return monitor_wallpapers::resolve(app.monitorWallpapers, primary, shared);
     return shared;
@@ -962,20 +962,6 @@ void syncWallpaperPalette(App& app) {
     if (app.paletteClearPending && source == app.paletteClearSource && std::chrono::steady_clock::now() < app.paletteClearAt)
         return;  // already generating the wallpaper's colors (a failed one is retried after the wait)
     runPalette(app, app.wallpaper);
-}
-
-// Video wallpapers (scripts/video_wallpaper.sh, mpvpaper). videoStill: the first frame of the video as a picture, cached; "" if it cannot be made.
-std::string videoStill(const std::string& video) {
-    std::string quoted = "'";
-    for (const char c : video) { if (c == '\'') quoted += "'\\''"; else quoted += c; }
-    quoted += "'";
-    return cmdFirstLine("'" + assetsDir() + "/../scripts/video_wallpaper.sh' still " + quoted + " 2>/dev/null");
-}
-// action: "start" (play `video`), "stop" (a picture was chosen), "restore" (play what was playing before).
-void videoWallpaper(const char* action, const std::string& video = "") {
-    const std::string script = assetsDir() + "/../scripts/video_wallpaper.sh";
-    if (video.empty()) runDetached({script.c_str(), action});
-    else runDetached({script.c_str(), action, video.c_str()});
 }
 
 // Window borders from the palette: written to MangoWC's config (scripts/mangoconf.py) and applied at once. Called when the setting

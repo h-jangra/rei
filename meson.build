@@ -135,6 +135,9 @@ test('identity', executable('identity-test', 'tests/identity/test_identity.cpp',
 # Lock screen geometry and interactive grid state machine (src/lockgrid.h)
 test('lock', executable('lock-test', 'tests/lock/test_lock.cpp', dependencies: [pangocairo], install: false))
 
+# The Pattern Wallpaper styles (src/pattern.h): solid, dots and the lock screen's honeycomb
+test('pattern', executable('pattern-test', 'tests/pattern/test_pattern.cpp', dependencies: [dependency('cairo')], install: false))
+
 # The login screen's users, sessions, host configs and greetd wire shapes (src/greetdata.h, src/greetproto.h)
 test('greetdata', executable('greetdata-test', 'tests/greet/test_greetdata.cpp', install: false, dependencies: threads))
 
@@ -155,6 +158,7 @@ test('phone', executable('phone-test', 'tests/phone/test_phone.cpp', dependencie
 python3 = find_program('python3', required: false)
 if python3.found()
   test('audio_devices', python3, args: files('tests/audio/test_audio_devices.py'), timeout: 60)
+  test('file_defaults', python3, args: files('tests/file_defaults/test_file_defaults.py'), timeout: 60)
   test('mangoconf', python3, args: files('tests/mangoconf/test_mangoconf.py'), timeout: 60)
   test('matugen', python3, args: files('tests/matugen/test_matugen.py'), timeout: 180)
 endif

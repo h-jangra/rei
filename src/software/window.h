@@ -75,6 +75,7 @@ const char* kFlatpakColumns = "--columns=application,name,description,version,or
 void loadFlatpak() {
     if (!g.haveFlatpak || !g.useFlatpak || g.loadingFlatpak) return;
     g.loadingFlatpak = true;
+    g.loadedFlatpak = false;
     std::thread([] {
         bool ok = false;
         std::map<std::string, std::string> inst;
@@ -85,6 +86,13 @@ void loadFlatpak() {
         std::vector<Pkg> catalog = sw::parseFlatpakTable(runCapture({"flatpak", "remote-ls", "--app", "--cached", kFlatpakColumns}, 60000, ok), false);
         if (catalog.empty()) catalog = sw::parseFlatpakTable(runCapture({"flatpak", "remote-ls", "--app", kFlatpakColumns}, 90000, ok), false);
         std::vector<Pkg> installed = sw::parseFlatpakTable(runCapture({"flatpak", "list", "--app", "--columns=application,name,description,version,origin,installation"}, 30000, ok), true);
+        // The size of what is installed, when this flatpak knows the column (so Size sorting has something to sort).
+        std::map<std::string, std::string> sizes;
+        for (const std::string& l : sw::lines(runCapture({"flatpak", "list", "--app", "--columns=application,size"}, 30000, ok))) {
+            const auto f = sw::splitTabs(l);
+            if (f.size() >= 2 && sw::validFlatpakId(sw::trim(f[0]))) sizes[sw::trim(f[0])] = sw::trim(f[1]);
+        }
+        for (Pkg& p : installed) if (const auto it = sizes.find(p.id); it != sizes.end()) p.installedSize = it->second;
         std::vector<Pkg> updates = sw::parseFlatpakTable(runCapture({"flatpak", "remote-ls", "--app", "--updates", kFlatpakColumns}, 90000, ok), true);
         std::map<std::string, std::string> have;
         for (const Pkg& p : installed) have[p.id] = p.version;
@@ -108,6 +116,7 @@ void loadFlatpak() {
 void loadPacman() {
     if (!g.havePacman || !g.usePacman || g.loadingPacman) return;
     g.loadingPacman = true;
+    g.loadedPacman = false;
     std::thread([] {
         bool ok = false;
         auto all = sw::parsePacmanInfo(runCapture({"env", "LC_ALL=C", "pacman", "-Qni"}, 30000, ok), true);
@@ -152,9 +161,13 @@ void loadPacman() {
 void loadXbps() {
     if (!g.haveXbps || !g.useXbps || g.loadingXbps) return;
     g.loadingXbps = true;
+    g.loadedXbps = false;
     std::thread([] {
         bool ok = false;
         auto all = sw::parseXbpsInstalled(runCapture({"env", "LC_ALL=C", "xbps-query", "-l"}, 30000, ok));
+        // The size of what is installed (the package database in one call), so Size sorting has something to sort.
+        const auto sizes = sw::parseXbpsInstalledSizes(runCapture({"env", "LC_ALL=C", "xbps-query", "-s", "", "-p", "installed_size"}, 30000, ok));
+        for (Pkg& p : all) if (const auto it = sizes.find(p.id); it != sizes.end()) p.installedSize = it->second;
         std::set<std::string> manual;
         for (const std::string& l : sw::lines(runCapture({"env", "LC_ALL=C", "xbps-query", "-m"}, 15000, ok))) {
             std::istringstream in(l);
@@ -188,6 +201,7 @@ void loadXbps() {
 void loadAur() {
     if (g.aurHelper.empty() || !g.useAur || g.loadingAur) return;
     g.loadingAur = true;
+    g.loadedAur = false;
     const std::string helper = g.aurHelper;
     const uint64_t serial = ++g.aurLoadSerial;
     std::thread([helper, serial] {
@@ -200,6 +214,7 @@ void loadAur() {
         post([installed = std::move(installed), serial]() mutable {
             if (serial != g.aurLoadSerial || !sourceOn(Source::Aur)) return;
             g.aurInstalled = std::move(installed);
+            g.loadedAur = true;  // (the list of installed ones is ready; the update check goes on)
             rebuildIndex();
             g.dirty = true;
         });
@@ -534,7 +549,7 @@ std::vector<std::string> jobArgv(const Job& j) {
     if (!sw::validPackageName(p.id)) return {};
     if (p.src == Source::Xbps) {
         if (j.kind == "install") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", p.id};
-        if (j.kind == "update") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-Su", p.id};
+        if (j.kind == "update") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-u", p.id};
         if (j.kind == "remove") return {"pkexec", "--disable-internal-agent", "/usr/bin/xbps-remove", "-R", p.id};
         return {};
     }
@@ -567,6 +582,7 @@ bool runTransactionCommand(const std::vector<std::string>& command) {
     {
         std::lock_guard<std::mutex> lock(g.jobMutex);
         g.transactionFd = fd;
+        g.transactionPid = child;  // forkpty made it a session (and process group) leader
     }
     std::string line;
     bool carriage = false;
@@ -615,6 +631,7 @@ bool runTransactionCommand(const std::vector<std::string>& command) {
     {
         std::lock_guard<std::mutex> lock(g.jobMutex);
         g.transactionFd = -1;
+        g.transactionPid = -1;
         close(fd);
     }
     int status = 0;
@@ -653,7 +670,7 @@ void startTransaction(std::string title, std::vector<std::vector<std::string>> c
             g.txn.finish(ok);
             if (!ok) g.transactionLogMode = 1;
             g.dirty = true;
-            loadAll();
+            if (!g.popup && !g.closeWhenIdle) loadAll();  // (closing or a popup: no new background reads)
         });
     }).detach();
 }
@@ -707,7 +724,7 @@ void updateAll(bool withAur = false) {
     } else if (sourceOn(Source::Pacman)) {
         commands.push_back({"pkexec", "--disable-internal-agent", "/usr/bin/pacman", "-Syu", "--color", "never"});
     } else if (sourceOn(Source::Xbps)) {
-        commands.push_back({"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-S", "-u"});
+        commands.push_back({"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-u"});  // (Sync brings the lists; an update never fetches them)
     }
     if (sourceOn(Source::Flatpak)) commands.push_back({"flatpak", "update"});
     startTransaction(("Update the system"), std::move(commands));
@@ -741,7 +758,7 @@ size_t prevChar(const std::string& s, size_t i) { if (i == 0) return 0; i--; whi
 size_t nextChar(const std::string& s, size_t i) { if (i >= s.size()) return s.size(); i++; while (i < s.size() && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80) i++; return i; }
 
 void closeTopDialog() {
-    if (g.transactionOpen) { if (!g.jobRunning) g.transactionOpen = false; }
+    if (g.transactionOpen) { if (!g.jobRunning) { if (g.popup) g.running = false; else g.transactionOpen = false; } }
     else if (g.helpOpen) g.helpOpen = false;
     else if (g.pkgbuildOpen) {
         g.pkgbuildOpen = false;
@@ -753,6 +770,15 @@ void closeTopDialog() {
 }
 bool dialogsOpen() { return g.transactionOpen || g.helpOpen || g.pkgbuildOpen || g.detailOpen; }
 
+// Closing during a job stops the package manager first (its process group), then leaves once it is gone.
+void requestClose() {
+    if (!g.jobRunning) { g.running = false; return; }
+    g.closeWhenIdle = true;
+    g.closeKillAt = Clock::now() + std::chrono::seconds(2);
+    std::lock_guard<std::mutex> lock(g.jobMutex);
+    if (g.transactionPid > 0) kill(-g.transactionPid, SIGTERM);
+}
+
 void scrollContentBy(double pixels) {
     g.slide.reset();
     g.band.max = g.contentMax;
@@ -762,8 +788,9 @@ void scrollContentBy(double pixels) {
 bool handleKey(uint32_t key) {
     if (!g.xkbState) return false;
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(g.xkbState, key + 8);
-    const bool ctrl = modActive(XKB_MOD_NAME_CTRL);
+    const bool ctrl = modActive(XKB_MOD_NAME_CTRL), super = modActive(XKB_MOD_NAME_LOGO);
     g.dirty = true;
+    if ((ctrl || super) && (sym == XKB_KEY_q || sym == XKB_KEY_Q)) { requestClose(); return false; }
     if (sym == XKB_KEY_Escape) {
         if (dialogsOpen()) closeTopDialog();
         else if (!g.query.empty()) { g.query.clear(); g.cursor = 0; queryChanged(); }
@@ -797,7 +824,7 @@ bool handleKey(uint32_t key) {
             std::string p = runCapture({"wl-paste", "--no-newline"}, 800, ok);
             p.erase(std::remove(p.begin(), p.end(), '\n'), p.end());
             if (ok && !p.empty() && p.size() < 200) { g.query.insert(g.cursor, p); g.cursor += p.size(); queryChanged(); }
-        } else if (sym == XKB_KEY_q || sym == XKB_KEY_Q || sym == XKB_KEY_w || sym == XKB_KEY_W) g.running = false;
+        } else if (sym == XKB_KEY_w || sym == XKB_KEY_W) g.running = false;
         else if (sym == XKB_KEY_r || sym == XKB_KEY_R) { loadAll(); }
         return false;
     }
@@ -850,7 +877,7 @@ void onClick(uint32_t button) {
     const int id = g.hoverId, arg = g.hoverArg;
     if (g.transactionOpen) {
         if (id == TransactionDetails) g.transactionLogMode = g.transactionLogShown ? -1 : 1;
-        else if (id == TransactionClose && !g.jobRunning) g.transactionOpen = false;
+        else if (id == TransactionClose && !g.jobRunning) { if (g.popup) g.running = false; else g.transactionOpen = false; }
         else if (id == TransactionYes) sendTransactionReply("y");
         else if (id == TransactionNo) sendTransactionReply("n");
         else if (id == TransactionSend) sendTransactionReply(g.transactionInput);
@@ -931,6 +958,7 @@ void onClick(uint32_t button) {
         case UpdateAll: updateAll(); break;
         case UpdateWithAur: updateAll(true); break;
         case Refresh: loadAll(); say(("Looking for updates…")); break;
+        case SyncBtn: startTransaction(("Syncing package lists"), {{"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-S"}}); break;
         case AurHelperBtn: selectAurHelper(arg); break;
         case ToggleBtn:
             if (arg == 3) {
@@ -959,9 +987,9 @@ void onWheel(double v) {
         }
         return;
     }
-    if (g.pkgbuildOpen) { g.pkgbuildScroll = std::clamp(g.pkgbuildScroll + v * 3, 0.0, g.pkgbuildScrollMax); g.dirty = true; return; }
+    if (g.pkgbuildOpen) { g.pkgbuildScroll = std::clamp(g.pkgbuildScroll + wheel::pixels(v, 48), 0.0, g.pkgbuildScrollMax); g.dirty = true; return; }
     if (dialogsOpen()) return;
-    scrollContentBy(v * 3);
+    scrollContentBy(wheel::pixels(v, 60));
     g.dirty = true;
 }
 
@@ -1022,14 +1050,14 @@ void onXdgConfigure(void*, xdg_surface* s, uint32_t serial) { xdg_surface_ack_co
 const xdg_surface_listener kXdgSurfaceListener = {onXdgConfigure};
 void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array*) {
     if (w > 0 && h > 0) {
-        const int width = std::max(kMinW, w), height = std::max(kMinH, h);
+        const int width = g.popup ? w : std::max(kMinW, w), height = g.popup ? h : std::max(kMinH, h);
         if (width != g.width || height != g.height) g.slide.reset();
         g.width = width;
         g.height = height;
     }
     g.dirty = true;
 }
-void onTopClose(void*, xdg_toplevel*) { if (!g.jobRunning) g.running = false; }
+void onTopClose(void*, xdg_toplevel*) { if (g.popup) requestClose(); else if (!g.jobRunning) g.running = false; }
 const xdg_toplevel_listener kToplevelListener = {onTopConfigure, onTopClose, nullptr, nullptr};
 
 void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); }
@@ -1106,9 +1134,14 @@ bool connectWayland() {
     xdg_surface_add_listener(g.xsurface, &kXdgSurfaceListener, nullptr);
     g.toplevel = xdg_surface_get_toplevel(g.xsurface);
     xdg_toplevel_add_listener(g.toplevel, &kToplevelListener, nullptr);
-    xdg_toplevel_set_title(g.toplevel, "Software");
-    xdg_toplevel_set_app_id(g.toplevel, "rei-software");
-    xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
+    xdg_toplevel_set_title(g.toplevel, g.popup ? "System Update" : "Software");
+    // Its own app id: the MangoWC rule for rei-* windows gives every one of them the store's size,
+    // and this window is sized by the dialog (min == max makes it floating and centered).
+    xdg_toplevel_set_app_id(g.toplevel, g.popup ? "system-update" : "rei-software");
+    if (g.popup) {
+        xdg_toplevel_set_min_size(g.toplevel, g.width, g.height);
+        xdg_toplevel_set_max_size(g.toplevel, g.width, g.height);
+    } else xdg_toplevel_set_min_size(g.toplevel, kMinW, kMinH);
     wl_surface_commit(g.surface);
     return true;
 }
@@ -1126,6 +1159,14 @@ void tick() {
     if (g.autoUpdatePending && !g.jobRunning) {
         g.autoUpdatePending = false;
         updateAll(g.useAur);
+    }
+    if (g.closeWhenIdle) {
+        if (!g.jobRunning) g.running = false;
+        else if (now >= g.closeKillAt) {  // it did not go on SIGTERM: take it down
+            std::lock_guard<std::mutex> lock(g.jobMutex);
+            if (g.transactionPid > 0) kill(-g.transactionPid, SIGKILL);
+            g.closeKillAt = now + std::chrono::seconds(10);
+        }
     }
     if (g.repeatKey && now >= g.repeatAt) {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
@@ -1174,6 +1215,7 @@ void onTermSignal(int) { g_term = 1; }
 
 int run() {
     std::signal(SIGCHLD, SIG_DFL);  // started by the shell it inherits SIGCHLD ignored, which breaks waitpid here and in the package managers (their scripts)
+    g.popup = std::getenv("REI_SOFTWARE_POPUP") != nullptr;
     const std::string cfg = readFile(configPath());
     std::string mat, style, scale;
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
@@ -1187,6 +1229,11 @@ int run() {
     g.haveYay = haveTool("yay");
     g.haveParu = haveTool("paru");
     resolveAurHelper();
+    if (g.popup) {  // the window fits the dialog it will show: the transaction when the update runs, else the update dialog
+        const bool updating = std::getenv("REI_SOFTWARE_AUTOUPDATE") && std::getenv("REI_SOFTWARE_UPDATES") && anySourceOn();
+        g.width = updating ? kTxnPopupW : kPopupW;
+        g.height = updating ? kTxnPopupH : kPopupH;
+    }
     if (!connectWayland()) return 1;
     g.xkbCtx = g.xkbCtx ? g.xkbCtx : xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     {
@@ -1203,8 +1250,8 @@ int run() {
     int wakePipe[2];
     if (pipe2(wakePipe, O_CLOEXEC | O_NONBLOCK) < 0) return 1;
     g_wakeFd = wakePipe[1];
-    loadAll();
-    if (std::getenv("REI_SOFTWARE_UPDATES")) g.tab = Tab::Updates;
+    if (!g.popup) loadAll();  // (the popup only runs the update: nothing to list behind it)
+    if (g.popup || std::getenv("REI_SOFTWARE_UPDATES")) g.tab = Tab::Updates;
     if (std::getenv("REI_SOFTWARE_AUTOUPDATE") && std::getenv("REI_SOFTWARE_UPDATES")) g.autoUpdatePending = true;
 
     std::signal(SIGTERM, onTermSignal);

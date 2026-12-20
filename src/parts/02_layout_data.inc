@@ -85,6 +85,17 @@ std::string batteryIconName(const App& app) {
     const int pct = app.batPct;
     return app.batCharging ? "battery-charge" : pct >= 70 ? "battery-full" : pct >= 35 ? "battery-half" : "battery-low";
 }
+// A green that keeps the theme's tint (the primary blended with a calm green), for a charging or plugged battery.
+Color batteryInk(const App& app, bool low) {
+    if (low) return app.color("error");
+    if (app.batCharging || app.batPlugged) {
+        const Color p = app.color("primary");
+        const Color green{0.30, 0.80, 0.45};
+        const double k = 0.62;
+        return {p.r * (1 - k) + green.r * k, p.g * (1 - k) + green.g * k, p.b * (1 - k) + green.b * k};
+    }
+    return app.color("on_surface");
+}
 double batteryW(const App& app) {
     const App::Periph* dev = app.batPresent ? nullptr : lowPeripheral(app);
     const int level = std::clamp(dev ? dev->pct : app.batPct, 0, 100);

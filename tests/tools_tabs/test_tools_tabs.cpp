@@ -34,7 +34,7 @@ static void parsing() {
     CHECK(permutation(parseOrder("garbage,,,x")) && parseOrder("garbage,,,x") == d);
     const Order partial = parseOrder("phone,notes");
     CHECK(permutation(partial) && partial[0] == Phone && partial[1] == Notes);
-    CHECK(partial[2] == Freeform && partial[3] == Converter);
+    CHECK(partial[2] == Freeform && partial[3] == Units);
     const Order dup = parseOrder("notes,notes,freeform,notes");
     CHECK(permutation(dup) && dup[0] == Notes && dup[1] == Freeform);
     const Order empties = parseOrder(",,notes,");
@@ -47,7 +47,7 @@ static void parsing() {
 }
 
 static void formatting() {
-    CHECK(formatOrder(defaults()).rfind("notes,freeform,converter,", 0) == 0);
+    CHECK(formatOrder(defaults()).rfind("notes,freeform,units,", 0) == 0);
     for (const char* list : {"", "phone,notes", "autostart,phone,keybinds,notes", "x,y"}) {
         const std::string once = formatOrder(parseOrder(list));
         CHECK(formatOrder(parseOrder(once)) == once);
@@ -59,7 +59,7 @@ static void formatting() {
 static void moving() {
     Order o = defaults();
     moveTab(o, 0, 3);
-    CHECK(permutation(o) && o[3] == Notes && o[0] == Freeform && o[1] == Converter && o[2] == Video);
+    CHECK(permutation(o) && o[3] == Notes && o[0] == Freeform && o[1] == Units && o[2] == Timers);
     moveTab(o, 3, 0);
     CHECK(o == defaults());
     moveTab(o, 4, 4);
@@ -68,8 +68,8 @@ static void moving() {
     CHECK(permutation(o) && o[0] == Phone && o[1] == Notes && o[Count - 1] == Autostart);
     moveTab(o, 0, Count - 1);
     CHECK(o == defaults());
-    moveTab(o, 4, 5);
-    CHECK(permutation(o) && o[4] == Timers && o[5] == Units);
+    moveTab(o, 2, 3);
+    CHECK(permutation(o) && o[2] == Timers && o[3] == Units);
     for (int from = 0; from < Count; from++)
         for (int to = 0; to < Count; to++) { Order p = defaults(); moveTab(p, from, to); CHECK(permutation(p) && p[to] == from); }
 }

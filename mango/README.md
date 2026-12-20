@@ -9,10 +9,11 @@
   work at login.
 - The shell talks to MangoWC through `mmsg` (tags, windows, focus, keyboard layout); Hyprland-only features
   (overview, cursor zoom, key-bind list) stay off. See [Connect MangoWC](../docs/install.md#install).
-- **Settings → Mango** edits the running config directly (gaps, master, borders from the palette, shadows, blur,
-  animations, key repeat, keyboard layout, cursor size) through `scripts/mangoconf.py`: every change is checked
-  with `mango -d -p` before it is kept and applied with `mmsg dispatch reload_config`. The config as it was before
-  the first change is kept in `~/.local/state/rei/mango-baseline`; the page's Reset puts it back. Window rules
-  are not on the page (edit `[[rule.window_rule]]` in the config by hand).
+- **Settings → Mango** writes its own settings to `rei.toml` (gaps, master, borders from the palette, shadows,
+  blur, animations, key repeat, keyboard layout, cursor size) through `scripts/mangoconf.py`. `config.toml` gets
+  one `source` line for it, at the end of `[global]`, so the rei values win. Every change is checked with
+  `mango -d -p` before it is kept and applied with `mmsg dispatch reload_config`. The Config section imports a
+  Mango TOML file and exports a standalone `config.toml` with `rei.toml` applied. Window rules are edited from the
+  Mango page's Rules section.
 - The bar's workspace count is the shell's own setting (Bar → Workspaces), capped at `tag_num`.
 - Volume and brightness keys call `wpctl` and `brightnessctl`.

@@ -819,9 +819,6 @@ void drawDesktopMenu(App& app) {
                   for (int i = 0; i < 8; i++) if (app.cfg.wallpaperTransition == kWallpaperTransitions[i]) return i;
                   return 0;
               }()));
-        y += 6;
-        toggleRow(S.x + 8, y, S.w - 16, 500, "gallery", "Centered wallpaper", app.cfg.centeredWallpaper != 0);
-        toggleRow(S.x + 8, y + kDmTogH + 2, S.w - 16, 501, "layers", "Multiple wallpapers", app.cfg.collage != 0);
     }
     if (subGrown) {
         if (subRev > 0.001) dmSubGroupEnd(cr, subRev, D);
@@ -998,7 +995,6 @@ void openDesktopMenu(App& app, Bar* bar) {
     const auto& current = wallpaperForOutput(app, D.connector);
     D.files.push_back(current);
     std::vector<std::string> all = listWallpapers(expandHome(app.cfg.wallpaperDir));
-    all.erase(std::remove_if(all.begin(), all.end(), isVideoPath), all.end());  // (the previews are pictures)
     all.erase(std::remove(all.begin(), all.end(), current), all.end());
     std::mt19937 rng(std::random_device{}());
     std::shuffle(all.begin(), all.end(), rng);
@@ -1096,10 +1092,6 @@ void dmenuClick(App& app) {
                 DeskWidget& w = i == 2 ? static_cast<DeskWidget&>(app.todo) : i == 3 ? static_cast<DeskWidget&>(app.weather) : i == 4 ? static_cast<DeskWidget&>(app.mediaW) : i == 5 ? static_cast<DeskWidget&>(app.resW) : i == 6 ? static_cast<DeskWidget&>(app.calW) : i == 7 ? static_cast<DeskWidget&>(app.deskClock) : i == 8 ? static_cast<DeskWidget&>(app.userW) : static_cast<DeskWidget&>(app.imageW);
                 if (w.open()) deskClose(app, w); else deskOpen(app, w);
             }
-        } else if (id == 500) {
-            if (setConfig(app, "centeredWallpaper", app.cfg.centeredWallpaper ? "0" : "1").empty()) { applyConfig(app); drawAll(app); }
-        } else if (id == 501) {
-            collageCommand(app, app.cfg.collage ? "off" : "on");
         } else if (id == 100 || id == 101) {
             app.cfg.colorMode = id == 100 ? "dark" : "light";
             app.sel.modeTarget = id == 100 ? 1 : 0;

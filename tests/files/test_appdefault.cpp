@@ -48,6 +48,12 @@ int main() {
             CHECK(std::string(written).find("text/plain=rei-test.desktop") != std::string::npos);
             g_free(written);
         }
+        gchar* tracked = nullptr;
+        CHECK(g_file_get_contents((data + "/rei/file-defaults.txt").c_str(), &tracked, nullptr, nullptr));
+        if (tracked) {
+            CHECK(std::string(tracked) == "text/plain\trei-test.desktop\n");
+            g_free(tracked);
+        }
         std::string ignored;
         CHECK(!setDefaultForType(nullptr, "text/plain", ignored));
         CHECK(!ignored.empty());

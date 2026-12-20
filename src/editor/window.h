@@ -741,12 +741,12 @@ void onClick(uint32_t button) {
 }
 void onWheel(double v) {
     if (g.dialog != Dlg::None) return;
-    if (g.px < g.sideRect.x + g.sideRect.w && g.sidebar && g.px >= g.sideRect.x && g.py > g.sideRect.y) { elasticWheel(g.sideBand, g.sidePos, g.sideMax, v * 3); g.dirty = true; return; }
-    if (g.py < kPad + 56) { g.tabScroll += v * 3; g.dirty = true; return; }
+    if (g.px < g.sideRect.x + g.sideRect.w && g.sidebar && g.px >= g.sideRect.x && g.py > g.sideRect.y) { elasticWheel(g.sideBand, g.sidePos, g.sideMax, wheel::pixels(v, 32)); g.dirty = true; return; }
+    if (g.py < kPad + 56) { g.tabScroll += wheel::pixels(v, 40); g.dirty = true; return; }
     t3::Doc& d = doc();
     if (modActive(XKB_MOD_NAME_CTRL)) { g.fontPx = std::clamp(g.fontPx + (v < 0 ? 1 : -1), 9, 40); saveSettings(); g.dirty = true; return; }
-    if (modActive(XKB_MOD_NAME_SHIFT)) { d.scrollX = std::clamp(d.scrollX + v * 4, 0.0, g.scrollMaxX); g.dirty = true; return; }
-    elasticWheel(g.band, d.scrollY, g.scrollMaxY, v * g.lineH / 10 * 3);
+    if (modActive(XKB_MOD_NAME_SHIFT)) { d.scrollX = std::clamp(d.scrollX + wheel::pixels(v, 40), 0.0, g.scrollMaxX); g.dirty = true; return; }
+    elasticWheel(g.band, d.scrollY, g.scrollMaxY, wheel::pixels(v, g.lineH));
     g.dirty = true;
 }
 

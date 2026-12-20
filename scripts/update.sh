@@ -11,6 +11,7 @@
 # It follows the `stable` branch of the checkout's own `origin` (`main` when there is no `stable`); REI_BRANCH picks another.
 set -euo pipefail
 
+REPO_URL="https://github.com/h-jangra/rei"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT="${REI_SOURCE:-}"
 [ -n "$PROJECT" ] || [ ! -f "$HERE/../source-dir" ] || PROJECT="$(cat "$HERE/../source-dir")"
@@ -55,7 +56,7 @@ if [ "$BACK" = 1 ]; then
     exit 0
 fi
 
-git remote get-url origin >/dev/null 2>&1 || die "this checkout has no 'origin' remote to update from"
+git remote get-url origin >/dev/null 2>&1 || die "this checkout has no 'origin' remote to update from ($REPO_URL)"
 say "installed: $(version). Looking for news on origin ..."
 git fetch --quiet --prune origin || die "could not reach the repository (no network, or it is private)"
 BRANCH="${REI_BRANCH:-}"

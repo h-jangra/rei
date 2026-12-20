@@ -7,7 +7,7 @@ constexpr size_t kMaxItems = 300;
 constexpr long long kMerged = -2;
 
 struct Item {
-    std::string path, name, out, msg;
+    std::string path, srcOverride, name, out, msg;
     long long before = -1, after = -1;
     St st = St::Pending;
     cairo_surface_t* thumb = nullptr;
@@ -113,7 +113,10 @@ private:
         if (useFfmpeg_ && !(hasFfmpeg_ && ffmpegCan(jobOpt_) && jobs_[job_].size() == 1)) { failJob("magick is not installed"); return; }
         tmp_ = tempPath(dir, stemOf(f.path), ext);
         std::vector<std::string> inputs;
-        for (int i : jobs_[job_]) inputs.push_back(items[static_cast<size_t>(i)]->path);
+        for (int i : jobs_[job_]) {
+            const Item& it = *items[static_cast<size_t>(i)];
+            inputs.push_back(it.srcOverride.empty() ? it.path : it.srcOverride);
+        }
         const auto args = useFfmpeg_ ? ffmpegArgs(inputs[0], tmp_, jobOpt_) : magickArgs(inputs, tmp_, jobOpt_);
         markJob(St::Running, "");
         if (!proc_.start(args, true)) failJob("Cannot start the converter");

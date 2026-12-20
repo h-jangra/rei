@@ -7,9 +7,29 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <string>
+#include <vector>
 
 #include "openwith.h"
+
+// The associations Settings made from Files, so Settings can show and reset them (scripts/file_defaults.py).
+inline void rememberFileDefault(const std::string& type, const std::string& appId) {
+    if (type.empty() || appId.empty()) return;
+    const std::string dir = std::string(g_get_user_data_dir()) + "/rei";
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const std::string path = dir + "/file-defaults.txt";
+    std::vector<std::string> lines;
+    {
+        std::ifstream in(path);
+        for (std::string line; std::getline(in, line);)
+            if (line.rfind(type + "\t", 0) != 0 && !line.empty()) lines.push_back(line);
+    }
+    lines.push_back(type + "\t" + appId);
+    std::ofstream out(path, std::ios::trunc);
+    for (const std::string& line : lines) out << line << "\n";
+}
 
 inline bool setDefaultForType(GAppInfo* app, const std::string& type, std::string& error) {
     if (!app || type.empty()) { error = "That file type is not known"; return false; }
@@ -19,6 +39,7 @@ inline bool setDefaultForType(GAppInfo* app, const std::string& type, std::strin
         g_clear_error(&err);
         return false;
     }
+    if (const char* id = g_app_info_get_id(app)) rememberFileDefault(type, id);
     return true;
 }
 

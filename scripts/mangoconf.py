@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
 """MangoWC options for the rei settings page (Settings -> Mango).
 
-  mangoconf.py --dump KEY...                print "KEY=VALUE" for each option (what the main config says, or the default)
-  mangoconf.py --set KEY VALUE [KEY VALUE]  save into the main MangoWC config and reload it
-  mangoconf.py --reset KEY...               remove the keys from the main config (MangoWC's defaults come back)
-  mangoconf.py --restore                    put the main config back as it was before the first change made from here
+  mangoconf.py --dump KEY...                print "KEY=VALUE" for each option (rei.toml, the main config, or the default)
+  mangoconf.py --set KEY VALUE [KEY VALUE]  save into ~/.config/mango/rei.toml and reload MangoWC
+  mangoconf.py --reset KEY...               remove the keys from rei.toml (what the main config or MangoWC says comes back)
+  mangoconf.py --import FILE                merge FILE's [global] settings into rei.toml
+  mangoconf.py --export FILE                write a standalone config.toml: the main config with rei.toml applied
   mangoconf.py --status                     "ok", or "error: ..." for the last change
 
-The keys live in the main config itself (~/.config/mango/config.conf, or config.toml when there is no .conf — MangoWC looks up its .conf first): a sourced
-snippet cannot override a key the main file already sets (the main file wins), so the page edits the file you run.
-Before its first change a copy of that file is kept in ~/.local/state/rei/mango-baseline (--restore puts it back).
-Every change is first written to a candidate copy and checked with `mango -d -p`; when MangoWC would refuse it, the
-main config is left untouched and the status says why. A saved change is applied at once with
+Rei never edits MangoWC's own config for a setting. Everything it manages lives in ~/.config/mango/rei.toml,
+and config.toml gets one `source` line (at the end of [global], so the sourced values win) that loads it.
+Every change is written to a candidate first and checked with `mango -d -p`; when MangoWC would refuse it the
+candidate is dropped and the status says why. A saved change is applied at once with
 `mmsg dispatch reload_config` (only inside a MangoWC session).
 """
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -29,8 +28,8 @@ except ModuleNotFoundError:  # python < 3.11: dump falls back to the line parser
 
 HOME = os.path.expanduser("~")
 CONFIG_DIR = os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")) + "/mango"
+REI_CONFIG = os.path.join(CONFIG_DIR, "rei.toml")
 STATE_DIR = os.path.join(os.environ.get("XDG_STATE_HOME", os.path.join(HOME, ".local", "state")), "rei")
-BASELINE = os.path.join(STATE_DIR, "mango-baseline")
 STATUS = os.path.join(STATE_DIR, "mango-status.txt")
 
 # mango config key -> value kind as MangoWC writes it
@@ -138,7 +137,7 @@ def main_config():
     return None
 
 
-# ---- reading the main config
+# ---- reading the main config and rei.toml
 def scan_globals(text, is_toml):
     """Typed [global] values from a line scan. MangoWC takes the last value of a duplicated key, so the scan does too."""
     lines = text.splitlines()
@@ -155,23 +154,33 @@ def scan_globals(text, is_toml):
     return out
 
 
-def effective_globals(path):
-    """The [global] values of the main config (typed), from tomllib for .toml, a line scan for .conf.
-
-    A .toml tomllib refuses (MangoWC's parser is lenient — it accepts duplicate keys, last one wins) falls back to the
-    same line scan, so the page shows what the compositor runs instead of defaults."""
+def file_globals(path):
+    """The raw [global] values of one file (tomllib for .toml, a line scan otherwise)."""
     text = read(path)
     if text is None:
         return {}
-    name = os.path.basename(path)
-    if name.endswith(".toml") and tomllib is not None:
+    if path.endswith(".toml") and tomllib is not None:
         try:
             data = tomllib.loads(text)
         except ValueError:
             return scan_globals(text, True)
-        glob = data.get("global", {})
-        return {k: glob[k] for k in MANGO_TYPES if k in glob}
-    return scan_globals(text, name.endswith(".toml"))
+        return dict(data.get("global", {}))
+    return scan_globals(text, path.endswith(".toml"))
+
+
+def effective_globals(path=None):
+    """What MangoWC runs: the main config's [global], then rei.toml over it (it is sourced last).
+
+    Values are typed for the keys the page edits, and raw for the rest. A .toml tomllib refuses (MangoWC's parser
+    is lenient) falls back to a line scan, so the page shows what the compositor runs instead of defaults."""
+    path = path or main_config()
+    glob = file_globals(path) if path else {}
+    glob.update(file_globals(REI_CONFIG))
+    typed = {}
+    for k, v in glob.items():
+        kind = MANGO_TYPES.get(k)
+        typed[k] = v if kind is None or not isinstance(v, str) else convert_conf(v, kind)
+    return typed
 
 
 def convert_conf(raw, kind):
@@ -244,7 +253,7 @@ def set_key(lines, mkey, rendered, is_toml):
     pat = re.compile(r"^(\s*)" + re.escape(mkey) + r"\s*=")
     start, end = find_global_span(lines, is_toml)
     if start is None:  # no [global] yet: make one at the top
-        lines[0:0] = ["[global]", "%s = %s" % (mkey, rendered) if is_toml else "%s=%s" % (mkey, rendered), ""]
+        lines[0:0] = ["[global]", "%s = %s" % (mkey, rendered) if is_toml else "%s=%s" % (mkey, rendered)]
         return lines
     found = False
     for i in range(start, end):  # every match: MangoWC takes the last value of a duplicated key, so a leftover earlier line must not win
@@ -269,13 +278,6 @@ def reset_key(lines, mkey, is_toml):
     else:
         span = range(len(lines))
     return [l for i, l in enumerate(lines) if i not in span or not pat.match(l)]
-
-
-def keep_baseline(main):
-    if os.path.isdir(BASELINE) or not os.path.isfile(main):
-        return
-    os.makedirs(BASELINE, exist_ok=True)
-    shutil.copy2(main, os.path.join(BASELINE, os.path.basename(main)))
 
 
 def validate(path, original_text, is_toml):
@@ -311,19 +313,34 @@ def reload_mango():
         pass
 
 
-def commit(get_lines):
-    """Builds the new main config with get_lines(lines, is_toml), keeps it only when MangoWC accepts it."""
-    main = main_config()
+def rei_lines():
+    return (read(REI_CONFIG) or "").splitlines()
+
+
+def ensure_source(main=None):
+    """Put one `source` line for rei.toml at the end of [global] (or at the end of a .conf), so its values win."""
+    main = main or main_config()
     if main is None:
-        set_status("error: no config.conf or config.toml found in ~/.config/mango")
-        print("error: no MangoWC config found in ~/.config/mango")
-        return False
+        return False, "no config.conf or config.toml found in ~/.config/mango"
     is_toml = main.endswith(".toml")
     original = read(main) or ""
-    lines = get_lines(original.splitlines(), is_toml)
-    text = "\n".join(lines)
-    if original.endswith("\n") or not text.endswith("\n"):
-        text += "\n"
+    lines = original.splitlines()
+    pat = re.compile(r"^\s*source(?:_optional)?\s*=.*rei\.toml")
+    want = 'source = "%s"' % REI_CONFIG if is_toml else "source=%s" % REI_CONFIG
+    if is_toml:
+        start, end = find_global_span(lines, True)
+        if start is None:
+            lines[0:0] = ["[global]", want, ""]
+        else:
+            lines = [l for i, l in enumerate(lines) if i not in range(start, end) or not pat.match(l)]
+            start, end = find_global_span(lines, True)
+            lines.insert(end, want)
+    else:
+        lines = [l for l in lines if not pat.match(l)]
+        lines.append(want)
+    text = "\n".join(lines) + "\n"
+    if text == original:
+        return True, ""
     fd, cand = tempfile.mkstemp(dir=os.path.dirname(main), prefix=".mangoconf-check-")
     os.close(fd)
     write_atomic(cand, text)
@@ -333,11 +350,40 @@ def commit(get_lines):
             os.remove(cand)
         except OSError:
             pass
+        return False, why
+    os.replace(cand, main)
+    return True, ""
+
+
+def save_rei(get_lines):
+    """Apply get_lines to rei.toml, validate it, install it, make sure the main config sources it, then reload."""
+    main = main_config()
+    if main is None:
+        set_status("error: no config.conf or config.toml found in ~/.config/mango")
+        print("error: no MangoWC config found in ~/.config/mango")
+        return False
+    original = read(REI_CONFIG) or ""
+    lines = get_lines(original.splitlines())
+    text = "\n".join(lines)
+    if text and not text.endswith("\n"):
+        text += "\n"
+    fd, cand = tempfile.mkstemp(dir=CONFIG_DIR, prefix=".mangoconf-check-")
+    os.close(fd)
+    write_atomic(cand, text or "[global]\n")
+    ok, why = validate(cand, original, True)
+    if ok:
+        os.replace(cand, REI_CONFIG)
+    else:
+        try:
+            os.remove(cand)
+        except OSError:
+            pass
+    if ok:
+        ok, why = ensure_source(main)
+    if not ok:
         set_status("error: " + why)
         print("error: " + why)
         return False
-    keep_baseline(main)
-    os.replace(cand, main)
     set_status("ok")
     reload_mango()
     return True
@@ -401,7 +447,7 @@ def cmd_set(args):
                     lines = set_key(lines, mk, render_value(mk, value, is_toml), is_toml)
         return lines
 
-    return 0 if commit(apply) else 1
+    return 0 if save_rei(lambda lines: apply(lines, True)) else 1
 
 
 def cmd_reset(keys):
@@ -410,48 +456,162 @@ def cmd_reset(keys):
             print("error: unknown option " + k)
             return 1
 
-    def apply(lines, is_toml):
+    def apply(lines):
         for key in keys:
             spec = KEYS[key]
             mkeys = ANIM_KEYS + ("animations",) if spec[0] == "anim" else spec[-1]
             for mk in mkeys:
-                lines = reset_key(lines, mk, is_toml)
+                lines = reset_key(lines, mk, True)
         return lines
 
-    return 0 if commit(apply) else 1
+    return 0 if save_rei(apply) else 1
 
 
-def cmd_restore():
-    if not os.path.isdir(BASELINE):
-        print("nothing to restore")
-        return 0
-    saved = None
-    for name in ("config.conf", "config.toml"):
-        p = os.path.join(BASELINE, name)
-        if os.path.isfile(p):
-            saved = (name, read(p))
-            break
-    if saved is None:
-        print("nothing to restore")
-        return 0
-    name, text = saved
-    dest = os.path.join(CONFIG_DIR, name)
-    fd, cand = tempfile.mkstemp(dir=CONFIG_DIR, prefix=".mangoconf-check-")
-    os.close(fd)
-    write_atomic(cand, text)
-    ok, why = validate(cand, text, dest.endswith(".toml"))
+def set_raw_globals(pairs):
+    """Set raw Mango [global] keys in rei.toml: (key, TOML value) pairs. Used by the cursor/theme settings."""
+    def apply(lines):
+        for key, rendered in pairs:
+            lines = set_key(lines, key, rendered, True)
+        return lines
+    return save_rei(apply)
+
+
+def import_globals(path):
+    """Merge the [global] table of a Mango config into rei.toml (imported values win)."""
+    if not os.path.isfile(path):
+        set_status("error: the file to import was not found")
+        return False
+    glob = file_globals(path)
+    if not glob:
+        set_status("error: no [global] settings in the imported file")
+        return False
+    glob.pop("source", None)
+    glob.pop("source_optional", None)
+    pairs = []
+    for k, v in glob.items():
+        if isinstance(v, str):
+            rendered = json.dumps(v)
+        elif isinstance(v, bool):
+            rendered = "1" if v else "0"
+        elif isinstance(v, list):
+            rendered = "[" + ", ".join(json.dumps(x) if isinstance(x, str) else str(x) for x in v) + "]"
+        elif MANGO_TYPES.get(k) == "color" and isinstance(v, int):
+            rendered = "0x%08x" % (v & 0xFFFFFFFF)
+        else:
+            rendered = str(v)
+        pairs.append((k, rendered))
+    return set_raw_globals(pairs)
+
+
+def toml_value(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    if isinstance(v, str):
+        return json.dumps(v)
+    if isinstance(v, list):
+        return "[" + ", ".join(toml_value(x) for x in v) + "]"
+    raise TypeError(type(v).__name__)
+
+
+def toml_key(key):
+    key = str(key)
+    return key if re.fullmatch(r"[A-Za-z0-9_-]+", key) else json.dumps(key)
+
+
+def dump_table(rows, name=""):
+    """TOML text of one table: its values, then its sub-tables (lists of tables as [[name]])."""
+    out = []
+    scalars = [(k, v) for k, v in rows.items() if not isinstance(v, dict) and not (isinstance(v, list) and v and all(isinstance(x, dict) for x in v))]
+    for k, v in scalars:
+        out.append("%s = %s" % (toml_key(k), toml_value(v)))
+    for k, v in rows.items():
+        sub = "%s.%s" % (name, toml_key(k)) if name else toml_key(k)
+        if isinstance(v, dict):
+            direct = any(not isinstance(x, dict) and not (isinstance(x, list) and x and all(isinstance(y, dict) for y in x)) for x in v.values())
+            if not v or direct:
+                if out:
+                    out.append("")
+                out.append("[%s]" % sub)
+            out.extend(dump_table(v, sub))
+        elif isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
+            for item in v:
+                if out:
+                    out.append("")
+                out.append("[[%s]]" % sub)
+                out.extend(dump_table(item, sub))
+    return out
+
+
+def merge_tables(base, extra):
+    for k, v in extra.items():
+        if isinstance(v, dict) and isinstance(base.get(k), dict):
+            merge_tables(base[k], v)
+        elif isinstance(v, list) and isinstance(base.get(k), list) and all(isinstance(x, dict) for x in v + base[k]):
+            seen = {json.dumps(x, sort_keys=True) for x in base[k]}
+            base[k] = base[k] + [x for x in v if json.dumps(x, sort_keys=True) not in seen]
+        else:
+            base[k] = v
+    return base
+
+
+def merged_config_text():
+    """The main config with rei.toml applied, and our source lines gone: a standalone config.toml."""
+    main = main_config()
+    main_text = read(main) if main else ""
+    if main_text is None:
+        main_text = ""
+    lines = [l for l in main_text.splitlines() if not re.match(r"^\s*source(?:_optional)?\s*=.*rei\.toml", l)]
+    cleaned = "\n".join(lines) + "\n"
+    rei_text = read(REI_CONFIG) or ""
+    if tomllib is not None and (main is None or main.endswith(".toml")):
+        try:
+            base = tomllib.loads(cleaned) if cleaned.strip() else {}
+            extra = tomllib.loads(rei_text) if rei_text.strip() else {}
+            return "\n".join(dump_table(merge_tables(base, extra))).rstrip() + "\n"
+        except ValueError:
+            pass
+    # A config MangoWC accepts but strict TOML does not: merge the [global] lines by hand.
+    out = lines
+    start, end = find_global_span(out, main is None or main.endswith(".toml"))
+    if start is None:
+        start = end = len(out)
+    rei_lines = (rei_text.splitlines() if rei_text else [])
+    rstart, rend = find_global_span(rei_lines, True)
+    if rstart is not None:
+        for rl in rei_lines[rstart:rend]:
+            m = re.match(r"^\s*([A-Za-z0-9_.-]+)\s*=", rl)
+            if not m:
+                continue
+            pat = re.compile(r"^\s*" + re.escape(m.group(1)) + r"\s*=")
+            out = [l for l in out if not pat.match(l)]
+            out.insert(end, rl)
+            end += 1
+    return "\n".join(out).rstrip() + "\n"
+
+
+def cmd_export(path):
+    if not path:
+        path = os.path.join(HOME, "config.toml")
+    text = merged_config_text()
+    try:
+        write_atomic(path, text)
+    except OSError as e:
+        set_status("error: could not write %s: %s" % (path, e))
+        print("error: could not write %s" % path)
+        return 1
+    ok, why = validate(path, "", True)
     if not ok:
         try:
-            os.remove(cand)
+            os.remove(path)
         except OSError:
             pass
         set_status("error: " + why)
         print("error: " + why)
         return 1
-    os.replace(cand, dest)
-    shutil.rmtree(BASELINE, ignore_errors=True)
     set_status("ok")
-    reload_mango()
+    print(path)
     return 0
 
 
@@ -461,8 +621,7 @@ def main(argv):
         return 2
     a, rest = argv[0], argv[1:]
     if a == "--dump":
-        path = main_config()
-        glob = effective_globals(path) if path else {}
+        glob = effective_globals()
         for k in rest:
             if k in KEYS:
                 print("%s=%s" % (k, dump_value(k, glob)))
@@ -470,8 +629,13 @@ def main(argv):
         return cmd_set(rest)
     elif a == "--reset":
         return cmd_reset(rest)
-    elif a == "--restore":
-        return cmd_restore()
+    elif a == "--import":
+        if not rest:
+            print("error: --import needs a file")
+            return 2
+        return 0 if import_globals(rest[0]) else 1
+    elif a == "--export":
+        return cmd_export(rest[0] if rest else "")
     elif a == "--status":
         print((read(STATUS) or "ok").strip())
     else:
