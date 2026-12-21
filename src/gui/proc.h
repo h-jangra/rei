@@ -34,13 +34,13 @@
     for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
     args.push_back(nullptr);
     int out[2];
-    if (pipe(out) != 0) return "";
+    if (pipe2(out, O_CLOEXEC) != 0) return "";
     const pid_t pid = fork();
     if (pid < 0) { close(out[0]); close(out[1]); return ""; }
     if (pid == 0) {
         dup2(out[1], 1);
         const int null = open("/dev/null", O_RDWR);
-        if (null >= 0) { dup2(null, 0); dup2(null, 2); }
+        if (null >= 0) { dup2(null, 0); dup2(null, 2); if (null > 2) close(null); }
         close(out[0]);
         close(out[1]);
         execvp(args[0], args.data());
@@ -62,6 +62,7 @@
         if (r < 0 && errno == EINTR) continue;
         if (r <= 0) { if (timeoutMs > 0) kill(pid, SIGKILL); break; }
         const ssize_t n = read(out[0], buf, sizeof buf);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) break;
         result.append(buf, static_cast<size_t>(n));
         if (result.size() > 64u * 1024 * 1024) { kill(pid, SIGKILL); break; }
@@ -79,13 +80,13 @@
 // Hands text to a program on its input (wl-copy), and does not wait for what it leaves running (it keeps the clipboard).
 [[maybe_unused]] bool runWrite(const std::vector<std::string>& argv, const std::string& input) {
     int in[2];
-    if (pipe(in) != 0) return false;
+    if (pipe2(in, O_CLOEXEC) != 0) return false;
     const pid_t pid = fork();
     if (pid < 0) { close(in[0]); close(in[1]); return false; }
     if (pid == 0) {
         dup2(in[0], 0);
         const int null = open("/dev/null", O_RDWR);
-        if (null >= 0) { dup2(null, 1); dup2(null, 2); }
+        if (null >= 0) { dup2(null, 1); dup2(null, 2); if (null > 2) close(null); }
         close(in[0]);
         close(in[1]);
         std::vector<char*> args;

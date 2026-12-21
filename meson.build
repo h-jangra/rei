@@ -9,6 +9,8 @@ pangocairo = dependency('pangocairo')
 pangoft2 = dependency('pangoft2')
 fontconfig = dependency('fontconfig')  # the shell font is chosen by an alias for "Sans" (src/shellfont.h)
 gdkpixbuf = dependency('gdk-pixbuf-2.0')
+capture_png = dependency('libpng', version: '>=1.6', required: false)
+capture_png_args = capture_png.found() ? ['-DREI_HAVE_CAPTURE_PNG'] : []
 rsvg = dependency('librsvg-2.0')
 threads = dependency('threads')  # wallpaper decoding for transitions runs in worker threads
 udev = dependency('libudev', required: false)
@@ -63,8 +65,8 @@ else
 endif
 
 executable('rei', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', wallpaper_egl_sources,
-  cpp_args: wallpaper_egl_args + (udev.found() ? ['-DREI_HAVE_UDEV'] : []),
-  dependencies: [wlproto_dep, common_deps, sdbus, threads, udev] + wallpaper_egl_deps,
+  cpp_args: wallpaper_egl_args + capture_png_args + (udev.found() ? ['-DREI_HAVE_UDEV'] : []),
+  dependencies: [wlproto_dep, common_deps, sdbus, threads, udev, capture_png] + wallpaper_egl_deps,
   install: true)
 
 executable('rei-settings', 'src/settings.cpp',
@@ -143,6 +145,12 @@ test('greetdata', executable('greetdata-test', 'tests/greet/test_greetdata.cpp',
 
 # The shared flat JSON reader (src/jsonmini.h): the escape round-trips the old per-binary copies got wrong.
 test('json', executable('json-test', 'tests/json/test_jsonmini.cpp', install: false))
+
+if capture_png.found()
+  # The fast PNG path of the screenshot overlay (src/capture_png.h): plain RGB is read, tagged RGB falls back.
+  test('capture_png', executable('capture-png-test', 'tests/capture/test_capture_png.cpp',
+    dependencies: [pangocairo, capture_png], install: false))
+endif
 
 # The centralized file and JSON helpers (src/fileutil.h): homeDir, stateDir,
 # cacheDir, configPath, jsonValue, wipeStr.
@@ -251,7 +259,12 @@ endif
 # Viewer: the document viewer (src/pdf/). poppler reads and draws the pages in a thread of its own; where the pages go (zoom, turn, fit) is tested alone.
 poppler_glib = dependency('poppler-glib', required: false)
 if 'viewer' in apps and poppler_glib.found()
-  executable('rei-viewer', 'src/pdf/viewer.cpp',
+  gesture_xml = '/usr/share/wayland-protocols/unstable/pointer-gestures/pointer-gestures-unstable-v1.xml'
+  gesture_header = custom_target('pointer-gestures-header', input: gesture_xml,
+    output: 'pointer-gestures-unstable-v1-client-protocol.h', command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'])
+  gesture_code = custom_target('pointer-gestures-code', input: gesture_xml,
+    output: 'pointer-gestures-unstable-v1-protocol.c', command: [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
+  executable('rei-viewer', 'src/pdf/viewer.cpp', gesture_header, gesture_code,
     dependencies: [wlproto_dep, common_deps, threads, poppler_glib],
     install: true)
   test('pdf', executable('pdf-test', 'tests/pdf/test_pdf.cpp', cpp_args: ['-O1'], install: false), timeout: 30)

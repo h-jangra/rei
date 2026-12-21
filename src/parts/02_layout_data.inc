@@ -249,7 +249,6 @@ void islandSpring(double& x, double& v, double target, double dt) {
     }
     if (std::fabs(target - x) < 0.0008 && std::fabs(v) < 0.01) { x = target; v = 0; }
 }
-double islandEase(double t) { return 1 - std::pow(1 - t, 3); }
 constexpr double kIslandRecDot = 12, kIslandRecTextW = 30, kIslandRecTimeW = 60;
 double islandW(const App& app) {
     const double idle = kIslandItem + kIslandGap + app.islandTimeW + kIslandEndInset, music = kIslandItem + kIslandGap + kIslandVizW + kIslandEndInset;

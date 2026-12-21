@@ -43,9 +43,12 @@ void wsSaveCache(const WeatherData& w) {
     {
         const std::string lockPath = std::filesystem::path(wsCachePath()).parent_path().string() + "/weather.json";
         char b[512];
-        std::snprintf(b, sizeof b, "{\"city\": \"%s\", \"unit\": \"%s\", \"temp\": %.1f, \"code\": %d, \"day\": %d}\n", w.city.c_str(), w.unit.c_str(), w.temp, w.code, w.day ? 1 : 0);
-        std::ofstream(lockPath + ".tmp", std::ios::trunc) << b;
-        std::filesystem::rename(lockPath + ".tmp", lockPath, ec);
+        std::snprintf(b, sizeof b, "{\"city\": \"%s\", \"unit\": \"%s\", \"temp\": %.1f, \"code\": %d, \"day\": %d}\n",
+                      jsonmini::escape(w.city).c_str(), jsonmini::escape(w.unit).c_str(), w.temp, w.code, w.day ? 1 : 0);
+        std::ofstream lf(lockPath + ".tmp", std::ios::trunc);
+        lf << b;
+        lf.close();
+        if (lf.good()) std::filesystem::rename(lockPath + ".tmp", lockPath, ec);
     }
     const std::string tmpPath = wsCachePath() + ".tmp";
     std::ofstream out(tmpPath, std::ios::trunc);
@@ -56,7 +59,7 @@ void wsSaveCache(const WeatherData& w) {
     out << w.humidity << " " << w.wind << " " << w.sunrise << " " << w.sunset << " " << w.nDays << "\n";
     for (int i = 0; i < w.nDays; i++) out << w.days[i].year << " " << w.days[i].mon << " " << w.days[i].mday << " " << w.days[i].hi << " " << w.days[i].lo << " " << w.days[i].code << "\n";
     out.close();
-    std::filesystem::rename(tmpPath, wsCachePath(), ec);
+    if (out.good()) std::filesystem::rename(tmpPath, wsCachePath(), ec);
 }
 
 bool wsLoadCache(WeatherData& w) {
@@ -124,16 +127,15 @@ std::vector<std::string> wsArray(const std::string& t, const std::string& key) {
     return out;
 }
 
+bool wsValidCoord(const std::string& s, double lo, double hi) {
+    if (s.empty()) return false;
+    char* end = nullptr;
+    errno = 0;
+    const double v = std::strtod(s.c_str(), &end);
+    return errno == 0 && end == s.c_str() + s.size() && std::isfinite(v) && v >= lo && v <= hi;
+}
 std::string wsCurl(const std::string& url) {
-    const std::string cmd = "curl -s --max-time 8 '" + url + "' 2>/dev/null";
-    FILE* f = popen(cmd.c_str(), "r");
-    if (!f) return "";
-    std::string out;
-    char buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
-    pclose(f);
-    return out;
+    return captureArgv({"curl", "-s", "--max-time", "8", "--proto", "=https", "--", url});
 }
 std::string wsEncode(const std::string& s) {
     std::string o;
@@ -157,6 +159,7 @@ bool wsFetch(const std::string& cityCfg, const std::string& unit) {
         if (!wsScalar(j, "latitude", lat) || !wsScalar(j, "longitude", lon)) return false;
         wsScalar(j, "city", city);
     }
+    if (!wsValidCoord(lat, -90.0, 90.0) || !wsValidCoord(lon, -180.0, 180.0)) return false;
     const std::string j = wsCurl("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon +
         "&current=temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m&hourly=temperature_2m,weather_code,is_day" +
         "&daily=temperature_2m_max,temperature_2m_min,weather_code,sunrise,sunset&forecast_days=7&timezone=auto" + std::string(unit == "fahrenheit" ? "&temperature_unit=fahrenheit" : ""));
@@ -180,13 +183,13 @@ bool wsFetch(const std::string& cityCfg, const std::string& unit) {
     for (size_t i = 0; i < ht.size(); i++) if (ht[i].compare(0, 13, time, 0, 13) == 0) { idx = i; break; }
     for (int k = 1; k <= 2; k++) {
         const size_t i = idx + k;
-        if (i >= ht.size() || i >= hv.size() || i >= hc.size() || i >= hd.size()) { w.hours[k] = {-1, w.temp, w.code, w.day}; continue; }
+        if (i >= ht.size() || i >= hv.size() || i >= hc.size() || i >= hd.size() || ht[i].size() < 13) { w.hours[k] = {-1, w.temp, w.code, w.day}; continue; }
         w.hours[k] = {std::atoi(ht[i].c_str() + 11), std::atof(hv[i].c_str()), std::atoi(hc[i].c_str()), std::atoi(hd[i].c_str()) != 0};
     }
     w.hourly[0] = {-1, w.temp, w.code, w.day};
     for (int k = 1; k < 5; k++) {
         const size_t i = idx + k;
-        if (i >= ht.size() || i >= hv.size() || i >= hc.size() || i >= hd.size()) { w.hourly[k] = w.hourly[k - 1]; continue; }
+        if (i >= ht.size() || i >= hv.size() || i >= hc.size() || i >= hd.size() || ht[i].size() < 13) { w.hourly[k] = w.hourly[k - 1]; continue; }
         w.hourly[k] = {std::atoi(ht[i].c_str() + 11), std::atof(hv[i].c_str()), std::atoi(hc[i].c_str()), std::atoi(hd[i].c_str()) != 0};
     }
     std::string hum, wnd;

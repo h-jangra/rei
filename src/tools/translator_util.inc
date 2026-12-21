@@ -157,16 +157,6 @@ std::string trClean(const std::string& in) {
     }
     return o;
 }
-std::string trStripAnsi(const std::string& in) {
-    std::string o;
-    for (size_t i = 0; i < in.size(); i++) {
-        if (in[i] == '\x1b' && i + 1 < in.size() && in[i + 1] == '[') {
-            i += 2;
-            while (i < in.size() && !std::isalpha(static_cast<unsigned char>(in[i]))) i++;
-        } else o += in[i];
-    }
-    return o;
-}
 std::string trTrim(std::string s) {
     while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.pop_back();
     size_t a = 0;
@@ -178,68 +168,6 @@ std::string trHead(const std::string& s, size_t max) {
     size_t n = max;
     while (n > 0 && (static_cast<unsigned char>(s[n]) & 0xC0) == 0x80) n--;
     return s.substr(0, n);
-}
-
-std::string trJsonEscape(const std::string& s) {
-    std::string o = "\"";
-    for (const unsigned char c : s) {
-        char tmp[8];
-        if (c == '"' || c == '\\') { o += '\\'; o += static_cast<char>(c); }
-        else if (c == '\n') o += "\\n";
-        else if (c < 32) { std::snprintf(tmp, sizeof tmp, "\\u%04x", c); o += tmp; }
-        else o += static_cast<char>(c);
-    }
-    return o + "\"";
-}
-
-bool trJsonString(const std::string& t, size_t& i, std::string& out) {
-    if (i >= t.size() || t[i] != '"') return false;
-    out.clear();
-    for (i++; i < t.size(); i++) {
-        const char c = t[i];
-        if (c == '"') { i++; return true; }
-        if (c != '\\') { out += c; continue; }
-        if (++i >= t.size()) return false;
-        const char e = t[i];
-        if (e == 'n') out += '\n';
-        else if (e == 't') out += '\t';
-        else if (e == 'r') out += '\r';
-        else if (e == 'u' && i + 4 < t.size()) {
-            unsigned cp = static_cast<unsigned>(std::strtoul(t.substr(i + 1, 4).c_str(), nullptr, 16));
-            i += 4;
-            if (cp >= 0xD800 && cp < 0xDC00 && t.compare(i + 1, 2, "\\u") == 0 && i + 6 < t.size()) {
-                const unsigned lo = static_cast<unsigned>(std::strtoul(t.substr(i + 3, 4).c_str(), nullptr, 16));
-                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                i += 6;
-            }
-            jsonmini::appendUtf8(out, cp);
-        } else out += e;
-    }
-    return false;
-}
-
-std::vector<std::map<std::string, std::string>> trJsonObjects(const std::string& t) {
-    std::vector<std::map<std::string, std::string>> all;
-    size_t i = t.find('[');
-    if (i == std::string::npos) return all;
-    while ((i = t.find('{', i)) != std::string::npos) {
-        std::map<std::string, std::string> obj;
-        i++;
-        while (i < t.size()) {
-            while (i < t.size() && t[i] != '"' && t[i] != '}') i++;
-            std::string key, val;
-            if (i >= t.size() || t[i] == '}' || !trJsonString(t, i, key)) break;
-            while (i < t.size() && t[i] != ':') i++;
-            i++;
-            while (i < t.size() && std::isspace(static_cast<unsigned char>(t[i]))) i++;
-            if (i < t.size() && t[i] == '"') { if (!trJsonString(t, i, val)) return all; }
-            else while (i < t.size() && (std::isdigit(static_cast<unsigned char>(t[i])) || t[i] == '-')) val += t[i++];
-            obj[key] = val;
-        }
-        all.push_back(std::move(obj));
-        i++;
-    }
-    return all;
 }
 
 // Writes via a temporary file and rename, so a crash never leaves half a file. Returns false (and says why on stderr) on failure.

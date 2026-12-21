@@ -872,7 +872,6 @@ std::string captureCmd(const std::string& cmd) {
     }
     return runCapture(cmd);
 }
-std::string monitorsCmd() { return "true"; }
 std::vector<std::string> linesOf(const std::string& text) {
     std::vector<std::string> out;
     std::istringstream in(text);
@@ -1044,13 +1043,6 @@ std::string g_armed;
 double g_splitT = 1, g_splitScroll = 0;
 std::chrono::steady_clock::time_point g_splitStart;
 Rect g_splitRect;
-std::string idleLabel(long sec) {
-    if (sec <= 0) return "Never";
-    if (sec % 3600 == 0) return std::to_string(sec / 3600) + (sec == 3600 ? " hour" : " hours");
-    if (sec % 60 == 0) return std::to_string(sec / 60) + (sec == 60 ? " minute" : " minutes");
-    return std::to_string(sec) + " seconds";
-}
-
 bool g_mangoLoaded = false;
 std::time_t g_mangoStatusStamp = 0;
 std::string mangoCmd(const std::string& args) { return "python3 '" + scriptPath("mangoconf.py") + "' " + args + " 2>/dev/null"; }
@@ -1406,6 +1398,7 @@ void refreshUpdSummary() {
     g.val["updSummary"] = g.val["updRaw"] + " (XBPS)";
 }
 
+void clearMeasureCache();
 void sendSet(const std::string& key, const std::string& value) {
     if (key.compare(0, 6, "quick:") == 0) {
         g.val[key] = value;
@@ -1430,6 +1423,7 @@ void sendSet(const std::string& key, const std::string& value) {
     if (key == "fontFamily" || key == "fontWeightText" || key == "fontWeightTitle") {  // live: this window changes at once, the shell gets the same setting
         const std::string fam = key == "fontFamily" ? (value == "-" ? "" : value) : (g.val["fontFamily"] == "-" ? "" : g.val["fontFamily"]);
         applyShellFont(fam, std::atoi(g.val["fontWeightText"].c_str()), std::atoi(g.val["fontWeightTitle"].c_str()));
+        clearMeasureCache();
     }
     // Do not reload the config we just changed: the shell writes it a moment later, and reading the old
     // file now made toggles and buttons jump back before settling. The file's new mtime reloads it then.
@@ -1479,9 +1473,35 @@ void setFont(PangoLayout* l, double px, bool bold) {
     pango_layout_set_font_description(l, d);
     pango_font_description_free(d);
 }
+struct MeasureKey {
+    std::string s; double px = 0, wrap = 0; bool bold = false;
+    bool operator<(const MeasureKey& o) const {
+        if (s != o.s) return s < o.s;
+        if (px != o.px) return px < o.px;
+        if (wrap != o.wrap) return wrap < o.wrap;
+        return bold < o.bold;
+    }
+};
+std::map<MeasureKey, std::pair<double, double>> g_measureCache;
+void clearMeasureCache() { g_measureCache.clear(); }
 void measure(const std::string& s, double px, bool bold, double wrap, double& w, double& h) {
+    // Settings measures the same row and option texts on every frame of every animation; the layout is deterministic.
+    if (wrap == 0) {
+        const MeasureKey key{s, px, wrap, bold};
+        if (const auto it = g_measureCache.find(key); it != g_measureCache.end()) { w = it->second.first; h = it->second.second; return; }
+        setFont(g_measure, px, bold);
+        pango_layout_set_width(g_measure, -1);
+        pango_layout_set_wrap(g_measure, PANGO_WRAP_WORD_CHAR);
+        pango_layout_set_text(g_measure, s.c_str(), -1);
+        int iw = 0, ih = 0;
+        pango_layout_get_pixel_size(g_measure, &iw, &ih);
+        w = iw;
+        h = ih;
+        if (g_measureCache.size() < 8192) g_measureCache.emplace(key, std::make_pair(w, h));
+        return;
+    }
     setFont(g_measure, px, bold);
-    pango_layout_set_width(g_measure, wrap > 0 ? static_cast<int>(wrap * PANGO_SCALE) : -1);
+    pango_layout_set_width(g_measure, static_cast<int>(wrap * PANGO_SCALE));
     pango_layout_set_wrap(g_measure, PANGO_WRAP_WORD_CHAR);
     pango_layout_set_text(g_measure, s.c_str(), -1);
     int iw = 0, ih = 0;
@@ -1602,7 +1622,7 @@ Color hslToRgb(double h, double s, double l) {
 
 // The small fake picture of a style card: a window in the dark or light colors.
 void drawStyleMock(cairo_t* cr, const std::string& key, const std::string& value, double x, double y, double w, double h) {
-    const Color prim = g.color("primary"), onS = g.color("on_surface");
+    const Color prim = g.color("primary");
     auto bar = [&](double bx, double by, double bw, double bh, const Color& c, double a) { rrect(cr, bx, by, bw, bh, bh / 2); src(cr, c, a); cairo_fill(cr); };
     cairo_save(cr);
     if (key == "colorMode") {
@@ -2152,34 +2172,6 @@ void loadOpenWindows() {
         if (t == std::string::npos) continue;
         g_openWindows.push_back({l.substr(0, t), l.substr(t + 1)});
     }
-}
-
-static std::vector<RuleItem> parseMangoRules(const std::string& text) {
-    std::vector<RuleItem> out; RuleItem cur; std::string section; bool inRule=false; int n=0;
-    auto flush=[&](){ if(inRule && (!cur.appid.empty() || !cur.title.empty() || cur.floating!=-1 || cur.fullscreen!=-1 || cur.width||cur.height)) { if(cur.id.empty()) cur.id = "r"+std::to_string(++n); out.push_back(cur); } cur=RuleItem{}; inRule=false; };
-    std::istringstream in(text); std::string line;
-    while (std::getline(in, line)) {
-        std::string t = ruleTrim(line);
-        if (t.size()>2 && t[0]=='[' && t[1]=='[' && t.back()==']' && t[t.size()-2]==']') {
-            flush();
-            section = t.substr(2, t.size()-4);
-            inRule = (section == "rule.window_rule" || section == "rule.window_rule_once");
-            cur = RuleItem{}; cur.once = (section == "rule.window_rule_once"); cur.id = "r"+std::to_string(++n);
-            continue;
-        }
-        if (!inRule || t.empty() || t[0]=='#') continue;
-        const size_t eq = t.find('='); if (eq==std::string::npos) continue;
-        std::string k = ruleTrim(t.substr(0,eq)); std::string v = ruleTrim(t.substr(eq+1));
-        if (k=="appid" || k=="app_id") cur.appid = ruleUnquote(v);
-        else if (k=="title") cur.title = ruleUnquote(v);
-        else if (k=="is_floating") cur.floating = (v=="1"||v=="true") ? 1 : 0;
-        else if (k=="is_fullscreen") cur.fullscreen = (v=="1"||v=="true") ? 1 : 0;
-        else if (k=="width") cur.width = std::atoi(v.c_str());
-        else if (k=="height") cur.height = std::atoi(v.c_str());
-        else cur.extra.push_back(t);
-    }
-    flush();
-    return out;
 }
 
 static std::string serializeMangoRules(const std::string& original, const std::vector<RuleItem>& rules) {
@@ -3153,8 +3145,7 @@ Layout layoutPage(int pi) {
             continue;
         }
         if (r.kind == WCards) {
-            double w = 0, th = 0, dh = 0;
-            th = 0;
+            double w = 0, dh = 0;
             measure(descOf(r), 12.5, false, cw - 2 * kPadX, w, dh);
             rl.textH = dh;
             rl.y = y;
@@ -3258,10 +3249,17 @@ Layout layoutPage(int pi) {
             }
             ch = ly + kChoiceBtnH;
         } else if (r.kind == Split) {
-            double widest = 0;
-            for (const auto& o : r.opts) { double tw = 0, h2 = 0; measure(o.second, 14, false, 0, tw, h2); widest = std::max(widest, tw); }
-            const double bw = r.splitW > 0 ? std::min(r.splitW, ctrlW) : std::clamp(widest + 36 + 56, 200.0, ctrlW);
-            const bool open = g_splitOpen == r.key;
+            double bw = std::min(r.splitW, ctrlW);
+            if (r.splitW <= 0) {
+                double widest = 0;
+                for (const auto& o : r.opts) {
+                    double tw = 0, h2 = 0;
+                    measure(o.second, 14, false, 0, tw, h2);
+                    widest = std::max(widest, tw);
+                    if (widest + 92 >= ctrlW) break;
+                }
+                bw = std::min(ctrlW, std::max(200.0, widest + 92));
+            }
             chips.push_back({ctrlW - bw, 0, bw, 40});
             ch = 40;
         } else if (r.kind == Text || r.kind == Action) ch = 38;
@@ -3312,6 +3310,12 @@ std::string g_splitQuery;
 size_t g_splitCaret = 0, g_splitAnchor = 0;
 int g_splitSel = 0;  // the highlighted match when the arrows are used
 bool g_splitKb = false;
+struct SplitLayoutCache {
+    Opts options;
+    std::string query;
+    std::vector<size_t> matches;
+    double maxWidth = 0, labelWidth = 0;
+} g_splitLayout;
 std::string lowerAscii(std::string s) {
     for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     return s;
@@ -3331,6 +3335,7 @@ const Row* splitRowOpen() {
     return nullptr;
 }
 void splitOpenReset() {
+    g_splitLayout = {};
     g_splitQuery.clear();
     g_splitCaret = g_splitAnchor = 0;
     g_splitSel = 0;
@@ -3369,6 +3374,7 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
         if (!rowShown(pi, r)) continue;
         const RowLayout& rl = L.rows[i];
         const double oy = -scroll;
+        if (rl.y + oy + rl.h < -100 || rl.y + oy > cardH() + 100) continue;  // far outside the card: no text is laid out for it
         if (const double lit = live ? searchFlash(pi, static_cast<int>(i)) : 0; lit > 0.01) {  // the row the search led to
             rrect(cr, kPadX - 14, rl.y + oy + 2, cardW() - 2 * kPadX + 28, rl.h - 4, uimetric::kControl);
             src(cr, primary, 0.28 * lit);
@@ -4087,24 +4093,52 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             if (r.kind != Split || r.key != g_splitOpen || !rowShown(pi, r)) continue;
             const RowLayout& rl = L.rows[i];
             const double oy = -scroll;
-            const Rect bt = {rl.chips[0].x, rl.chips[0].y + oy, rl.chips[0].w, 40};
+            Rect bt = {rl.chips[0].x, rl.chips[0].y + oy, rl.chips[0].w, 40};
+            // Keep the control at its usual width. The open menu can grow toward the left.
+            constexpr double labelInset = 12, checkGutter = 48;
+            const double right = bt.x + bt.w, maxWidth = right - kPadX;
+            auto& cached = g_splitLayout;
+            const bool optionsChanged = cached.options != r.opts;
+            if (optionsChanged) cached.options = r.opts;
+            if (optionsChanged || cached.maxWidth != maxWidth) {
+                cached.maxWidth = maxWidth;
+                cached.labelWidth = 0;
+                for (const auto& option : r.opts) {
+                    double labelW = 0, labelH = 0;
+                    measure(option.second, 16, false, 0, labelW, labelH);
+                    cached.labelWidth = std::max(cached.labelWidth, labelW);
+                    if (cached.labelWidth + labelInset + checkGutter >= maxWidth) break;
+                }
+            }
+            bt.w = std::min(maxWidth, std::max(bt.w, cached.labelWidth + labelInset + checkGutter));
+            bt.x = right - bt.w;
             const bool searchable = r.opts.size() > kSplitSearchMin;
-            const std::vector<size_t> shownOpts = searchable ? splitMatches(r) : std::vector<size_t>{};
-            const size_t nShown = searchable ? shownOpts.size() : r.opts.size();
+            const bool filtering = searchable && !g_splitQuery.empty();
+            if (optionsChanged || cached.query != g_splitQuery) {
+                cached.query = g_splitQuery;
+                cached.matches = filtering ? splitMatches(r) : std::vector<size_t>{};
+            }
+            const size_t nShown = filtering ? cached.matches.size() : r.opts.size();
             const double itemH = 48, headH = searchable ? kSplitSearchH : 0, fullH = headH + std::max<size_t>(nShown, searchable ? 1 : 0) * itemH + 16;
             const double below = cardH() - (bt.y + bt.h + 6) - 12, above = bt.y - 6 - 12;
             const bool down = below >= std::min(fullH, 180.0) || below >= above;
             const double h = std::min({fullH, searchable ? 380.0 : 320.0, std::max(80.0, down ? below : above)});
             const double ly = down ? bt.y + bt.h + 6 : bt.y - 6 - h;
             g_splitScroll = std::clamp(g_splitScroll, 0.0, std::max(0.0, fullH - h));
-            const double e = 1 - std::pow(1 - g_splitT, 3), sc = 0.85 + 0.15 * e;
+            const double e = 1 - std::pow(1 - g_splitT, 3);
             if (live) g_splitRect = {bt.x, ly, bt.w, h};
-            cairo_push_group(cr);
+            const bool opening = g_splitT < 1;
             cairo_save(cr);
-            const double ax = bt.x + bt.w / 2, ay = down ? ly : ly + h;
-            cairo_translate(cr, ax, ay);
-            cairo_scale(cr, sc, sc);
-            cairo_translate(cr, -ax, -ay);
+            if (opening) {
+                // The animation stays inside the final menu bounds, including its shadow.
+                cairo_rectangle(cr, bt.x - 1, ly - 1, bt.w + 3, h + 5);
+                cairo_clip(cr);
+                cairo_push_group(cr);
+            }
+            cairo_save(cr);
+            const double scale = hidpi::scaleOf(cr);
+            const double shift = std::round((1 - e) * 8 * scale) / scale;
+            cairo_translate(cr, 0, down ? -shift : shift);
             rrect(cr, bt.x + 1, ly + 3, bt.w, h, kMenuRadius);
             src(cr, Color{0, 0, 0}, 0.22);
             cairo_fill(cr);
@@ -4117,13 +4151,13 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             const std::string cur = valStr(r);
             const Color tonal = g.color("secondary_container"), onTonal = g.color("on_secondary_container");
             if (live) g.hits.push_back({{bt.x, ly - oy, bt.w, h}, static_cast<int>(i), -3, Split});
-            if (searchable && shownOpts.empty()) {
+            if (filtering && nShown == 0) {
                 double nw = 0, nh = 0;
                 measure("No results", 14, false, 0, nw, nh);
                 text(cr, "No results", bt.x + (bt.w - nw) / 2, ly + headH + 8 + (itemH - nh) / 2, 14, false, g.color("on_surface_variant"));
             }
             for (size_t mi = 0; mi < nShown; mi++) {
-                const size_t o = searchable ? shownOpts[mi] : mi;
+                const size_t o = filtering ? cached.matches[mi] : mi;
                 const double iy = ly + headH + 8 + mi * itemH - g_splitScroll;
                 if (iy + itemH < ly + headH || iy > ly + h) continue;
                 const bool active = r.opts[o].first == cur;
@@ -4169,8 +4203,11 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
                 cairo_fill(cr);
             }
             cairo_restore(cr);
-            cairo_pop_group_to_source(cr);
-            cairo_paint_with_alpha(cr, e);
+            if (opening) {
+                cairo_pop_group_to_source(cr);
+                cairo_paint_with_alpha(cr, e);
+            }
+            cairo_restore(cr);
         }
     }
 
@@ -4544,6 +4581,7 @@ void textFit(cairo_t* cr, const std::string& s, double x, double y, double w, do
     setFont(l, px, bold);
     pango_layout_set_width(l, static_cast<int>(w * PANGO_SCALE));
     pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
+    pango_layout_set_single_paragraph_mode(l, TRUE);
     pango_layout_set_text(l, s.c_str(), static_cast<int>(s.size()));
     src(cr, c, alpha);
     cairo_move_to(cr, x, y);
@@ -5772,7 +5810,7 @@ int main() {
         }
         lastSpring = before;  // (also while idle: the first step of the next spring starts from a real frame, not a stale one)
         if (!g_splitOpen.empty() && g_splitT < 1) {
-            g_splitT = std::min(1.0, std::chrono::duration<double>(now - g_splitStart).count() / 0.18);
+            g_splitT = std::min(1.0, std::chrono::duration<double>(now - g_splitStart).count() / 0.14);
             g.dirty = true;
         }
         if (g.animT < 1) {

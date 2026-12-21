@@ -1,4 +1,4 @@
-// Tests of the model of Software (src/software/model.h): what the package tools print, the JSON of the AUR, searching and the checks on names.
+// Tests of the model of Software (src/software/model.h): what the package tools print, searching and the checks on names.
 #include <cstdio>
 
 #include "../../src/software/model.h"
@@ -55,17 +55,6 @@ int main() {
         CHECK(v.size() == 2 && v[0].id == "org.mozilla.firefox" && v[0].name == "Firefox" && v[0].summary == "Fast browser" && v[0].origin == "flathub" && !v[0].installed);
         CHECK(v[1].summary.empty());
     }
-    // pacman -Ss
-    {
-        const auto v = parsePacmanSearch("extra/vlc 3.0.21-1 [installed]\n    Multi-platform MPEG, VCD/DVD, and DivX player\ncore/linux 6.1-1 (base)\n    The Linux kernel\nweird line without slash\n");
-        CHECK(v.size() == 2 && v[0].id == "vlc" && v[0].origin == "extra" && v[0].version == "3.0.21-1" && v[0].installed && v[0].summary.find("Multi-platform") == 0);
-        CHECK(v[1].id == "linux" && !v[1].installed);
-    }
-    // pacman -Qi
-    {
-        const auto v = parsePacmanInfo("Installed From  : cachyos-extra-v3\nName            : vlc\nVersion         : 3.0.21-1\nDescription     : A player\nURL             : https://x.org\n\nName            : zsh\nVersion         : 5.9\nDescription     : A shell\n", true);
-        CHECK(v.size() == 2 && v[1].id == "zsh" && v[1].installed && v[0].url == "https://x.org" && v[0].origin == "cachyos-extra-v3");
-    }
     // xbps (Void Linux)
     {
         std::string n, v;
@@ -96,22 +85,6 @@ int main() {
     CHECK(packagePrompt("==> ") == Prompt::Selection);
     CHECK(validPackageSelection("Ab") && validPackageSelection("1 2-4"));
     CHECK(!validPackageSelection("a;whoami") && !validPackageSelection("invalid"));
-    // updates
-    {
-        const auto v = parseUpdates("ada 4.0.0-1 -> 4.1.1-1\nbad line\ndarkly-bin 0.5.46-1 -> 0.5.49-1 [19h44m]\n-evil 1 -> 2\n", Source::Pacman);
-        CHECK(v.size() == 2 && v[0].id == "ada" && v[0].newVersion == "4.1.1-1" && v[0].update && v[1].newVersion == "0.5.49-1");
-    }
-    // JSON and the AUR
-    {
-        const std::string text = R"({"resultcount":2,"results":[{"Description":"A fzf TUI é \"quoted\"","Maintainer":null,"Name":"lsparu","PackageBase":"lsparu-git","MakeDepends":["git","rust"],"NumVotes":8,"OutOfDate":null,"Popularity":0.000023,"URL":"https://github.com/x","Version":"1.0-1"},{"Name":"bad name","Version":"1"},{"Name":"paru","NumVotes":900,"OutOfDate":1700000000,"Maintainer":"morganamilo","Version":"2.0-1","Description":"Feature packed AUR helper"}]})";
-        const auto v = parseAurJson(text);
-        CHECK(v.size() == 2 && v[0].id == "lsparu" && v[0].packageBase == "lsparu-git" && v[0].votes == 8 && v[0].summary == "A fzf TUI \xC3\xA9 \"quoted\"" && !v[0].outOfDate && v[0].maintainer.empty());
-        CHECK(v[0].makeDepends == (std::vector<std::string>{"git", "rust"}));
-        CHECK(v[1].id == "paru" && v[1].outOfDate && v[1].maintainer == "morganamilo" && v[1].src == Source::Aur);
-        CHECK(parseAurJson("not json").empty() && parseAurJson("{\"results\": 5}").empty() && parseAurJson("").empty());
-        Json deep;
-        CHECK(!parseJson(std::string(100, '['), deep));  // (too deep: refused, not a crash)
-    }
     // searching
     {
         Pkg a; a.id = a.name = "vlc"; a.summary = "media player";

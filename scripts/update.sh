@@ -18,7 +18,7 @@ PROJECT="${REI_SOURCE:-}"
 [ -n "$PROJECT" ] || PROJECT="$(cd "$HERE/.." && pwd)"
 BUILD="$PROJECT/build"
 ROLLBACK="$BUILD/.rollback"
-BINS=(rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-videos rei-software)
+BINS=(rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-videos rei-software rei-portal-filechooser)
 
 if [ -t 1 ]; then B=$'\e[1m'; G=$'\e[32m'; R=$'\e[31m'; N=$'\e[0m'; else B= G= R= N=; fi
 die() { echo "${R}error:${N} $*" >&2; exit 1; }

@@ -56,12 +56,20 @@ page_info() {
     python3 -I - "$1" <<'PY'
 import sys, re, json
 from urllib.request import Request, urlopen
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0 Safari/537.36"
 base = sys.argv[1]
 
+def clean_line(s):
+    return "".join(ch for ch in s if ch >= " " and ch != "\x7f").strip()
+
+def http_url(url):
+    return urlparse(url).scheme in ("http", "https")
+
 def get(url, limit=400000):
+    if not http_url(url):
+        raise ValueError("unsupported url scheme")
     req = Request(url, headers={"User-Agent": UA})
     with urlopen(req, timeout=10) as resp:
         return resp.geturl(), resp.read(limit)
@@ -109,12 +117,12 @@ try:
 except Exception:
     pass
 
-print(name)
+print(clean_line(name))
 seen = set()
 for size, url in sorted(cands, key=lambda c: -c[0]):
-    if url and url not in seen:
+    if url and http_url(url) and url not in seen:
         seen.add(url)
-        print(url)
+        print(clean_line(url))
 PY
 }
 
@@ -137,7 +145,8 @@ fetch_icon() {
     bare="${host#www.}"
     while IFS= read -r candidate; do
         [ -n "$candidate" ] || continue
-        if curl -sSL -f -m 12 -A "Mozilla/5.0" -o "$tmp" "$candidate" && icon_ok "$tmp" 96 && save_icon "$tmp" "$out"; then
+        case "$candidate" in http://*|https://*) ;; *) continue ;; esac
+        if curl -sSL --proto '=http,https' --proto-redir '=http,https' -f -m 12 -A "Mozilla/5.0" -o "$tmp" "$candidate" && icon_ok "$tmp" 96 && save_icon "$tmp" "$out"; then
             rm -f "$tmp"
             return 0
         fi
@@ -166,9 +175,12 @@ create_one() {
     file="$APPS/$PREFIX$slug.desktop"
     icon="$ICONS/$slug.png"
     info="$(page_info "$url")"
-    site="$(printf '%s\n' "$info" | sed -n 1p)"
+    site="$(printf '%s\n' "$info" | sed -n 1p | tr -d '\r\n')"
     PAGE_ICONS="$(printf '%s\n' "$info" | sed -n '2,$p')"
     [ -n "$site" ] && name="$site"
+    name="$(printf '%s' "$name" | tr -d '\r\n')"
+    url="$(printf '%s' "$url" | tr -d '\r\n')"
+    case "$url" in http://*|https://*) ;; *) echo "ERR invalid url: $raw"; return 1 ;; esac
     fetch_icon "$url" "$host" "$icon" || icon="applications-internet"
 
     mkdir -p "$APPS"

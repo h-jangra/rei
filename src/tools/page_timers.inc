@@ -630,8 +630,7 @@ struct TimersPage final : ToolPage {
             cairo_fill(cr);
             text(cr, "Lap " + std::to_string(i + 1), c.x + 22, c.y + 12, 16, false, g.color("on_surface_variant"));
             centeredMono(cr, tpClock(st.laps[i] - prev, true), {c.x, c.y, c.w, c.h}, 18, true, g.color("on_surface"));
-            double tw = 0, th = 0;
-            tw = monoWidth(tpClock(st.laps[i], true), 15, false);
+            double tw = monoWidth(tpClock(st.laps[i], true), 15, false);
             monoText(cr, tpClock(st.laps[i], true), c.x + c.w - 22 - tw, c.y + 13, 15, false, g.color("on_surface_variant"));
             prev = st.laps[i];
             ly += 52;

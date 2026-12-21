@@ -65,16 +65,6 @@ void paintPictureBox(cairo_t* cr, cairo_surface_t* img, double x, double y, doub
     cairo_restore(cr);
 }
 
-cairo_surface_t* numberMask(int n, int size) {
-    static std::map<std::pair<int, int>, cairo_surface_t*> cache;
-    const auto key = std::make_pair(n, size);
-    if (auto it = cache.find(key); it != cache.end()) return it->second;
-    cairo_surface_t* mask = nullptr;
-    if (n >= 1 && n <= 10) mask = loadIconSurface(assetsDir() + "/icons/numbers/" + std::to_string(n) + ".svg", size);
-    cache[key] = mask;
-    return mask;
-}
-
 void roundedRectCorners(cairo_t* cr, double x, double y, double w, double h, double tl, double tr, double br, double bl) {
     cairo_new_sub_path(cr);
     cairo_arc(cr, x + w - tr, y + tr, tr, -M_PI / 2, 0);
@@ -607,12 +597,6 @@ void drawResource(cairo_t* cr, const App& app, const ResItem& it, double cx, dou
 }
 
 std::vector<SideItem> sideItems(const Bar& bar) { return sideLayout(bar); }
-bool sideModuleAtBottom(const App& app, const char* m, bool fallback) {
-    const auto in = [&](const std::vector<std::string>& v) { return std::find(v.begin(), v.end(), m) != v.end(); };
-    if (in(app.cfg.sideRight)) return true;
-    if (in(app.cfg.sideLeft) || in(app.cfg.sideCenter)) return false;
-    return fallback;
-}
 std::vector<Rect> islandRects(const Bar& bar) {
     const App& app = *bar.app;
     std::vector<Rect> out;

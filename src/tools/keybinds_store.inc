@@ -328,7 +328,7 @@ std::string kbSerializeConfig(const std::string& original, const std::vector<Kb>
     { std::istringstream in(original); std::string line; while (std::getline(in, line)) lines.push_back(line); }
     std::vector<std::string> out;
     out.reserve(lines.size() + rows.size() + 8);
-    bool skipping = false; bool inserted = false; int firstBindAt = -1;
+    bool skipping = false; int firstBindAt = -1;
     for (size_t i = 0; i < lines.size(); i++) {
         std::string t = kbTrim(lines[i]);
         if (!t.empty() && t.front() == '[' && t.back() == ']') {
@@ -376,7 +376,6 @@ std::string kbSerializeConfig(const std::string& original, const std::vector<Kb>
     return s;
 }
 
-bool kbHasUserFile() { return access(kbMangoPath().c_str(), R_OK) == 0; }
 std::vector<Kb> kbLoad() { return kbParseConfig(readFile(kbMangoPath())); }
 
 static std::string kbRunCapture(const char* cmd) {
@@ -393,8 +392,18 @@ static void kbRunDetached(const std::vector<const char*>& argv) {
 }
 static bool kbWriteAtomicFile(const std::string& path, const std::string& text) {
     const std::string tmp = path + ".tmp";
-    { std::ofstream f(tmp, std::ios::trunc); f << text; if (!f.good()) return false; }
-    return rename(tmp.c_str(), path.c_str()) == 0;
+    bool ok = false;
+    {
+        std::ofstream f(tmp, std::ios::trunc);
+        f << text;
+        f.flush();
+        f.close();
+        ok = f.good();
+    }
+    if (!ok) { unlink(tmp.c_str()); return false; }
+    if (const int fd = open(tmp.c_str(), O_RDONLY); fd >= 0) { fsync(fd); close(fd); }
+    if (rename(tmp.c_str(), path.c_str()) != 0) { unlink(tmp.c_str()); return false; }
+    return true;
 }
 
 bool kbSave(const std::vector<Kb>& rows) {

@@ -26,7 +26,7 @@ struct ToolsAppPicker {
     void drawAppIcon(cairo_t* cr, const std::string& iconName, const std::string& label, double cx, double cy, double size, double alpha) {
         auto it = icons.find(iconName);
         if (it == icons.end()) {  // the icon theme in use first (its own icon for the name), then the plain lookup
-            const std::string file = thLookupIcon(iconName, static_cast<int>(size) * 2);
+            const std::string file = icon_theme::lookup(iconName, static_cast<int>(size) * 2, homeDir());
             cairo_surface_t* made = file.empty() ? nullptr : tkLoadIcon(file, static_cast<int>(size));
             it = icons.emplace(iconName, made ? made : tkLoadIcon(iconName, static_cast<int>(size))).first;
         }

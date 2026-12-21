@@ -56,9 +56,19 @@ bool pkStartSession(App& app) {
         dup2(outPipe[1], STDERR_FILENO);
         close(inPipe[0]); close(inPipe[1]); close(outPipe[0]); close(outPipe[1]);
         // Close unrelated fds (the Wayland/dbus fds) so the helper doesn't keep them.
-        long maxfd = sysconf(_SC_OPEN_MAX);
-        if (maxfd < 0) maxfd = 1024;
-        for (int fd = 3; fd < maxfd; fd++) close(fd);
+#ifdef SYS_close_range
+        if (syscall(SYS_close_range, 3u, ~0u, 0u) != 0)
+#endif
+        {
+            if (DIR* fds = opendir("/proc/self/fd")) {
+                const int dfd = dirfd(fds);
+                while (dirent* e = readdir(fds)) {
+                    const int fd = std::atoi(e->d_name);
+                    if (fd >= 3 && fd != dfd) close(fd);
+                }
+                closedir(fds);
+            }
+        }
         execl(helper, helper, P.user.c_str(), static_cast<char*>(nullptr));
         _exit(127);
     }
@@ -172,10 +182,11 @@ void pkBeginNext(App& app) {
     for (uint32_t u : P.req.uids) if (u == getuid()) P.uid = u;
     const passwd* pw = getpwuid(P.uid);
     P.user = pw ? pw->pw_name : std::to_string(P.uid);
-    P.text.clear();
+    wipeStr(P.text);
     P.note.clear();
     P.noteErr = false;
     P.prompt = "Password";
+    P.retries = 0;
     P.hover = -1;
     if (!pkStartSession(app)) {
         P.note = "Could not reach polkit's password helper.";
@@ -187,6 +198,7 @@ void pkBeginNext(App& app) {
 
 void pkFinishRequest(App& app, bool ok) {
     PolkitDlg& P = app.pk;
+    wipeStr(P.text);
     if (!P.active) { closePolkitDialog(app); return; }
     pkStopHelper(P);
     polkitd_finish(P.req.handle, ok ? 1 : 0);
@@ -198,9 +210,22 @@ void pkFinishRequest(App& app, bool ok) {
 void pkSubmit(App& app) {
     PolkitDlg& P = app.pk;
     if (!P.active || !P.prompting || P.busy || P.wfd < 0) return;
-    const std::string line = P.text + "\n";
-    if (write(P.wfd, line.data(), line.size()) < 0) return;
-    P.text.clear();
+    std::string line = P.text + "\n";
+    wipeStr(P.text);
+    size_t off = 0;
+    while (off < line.size()) {
+        const ssize_t n = write(P.wfd, line.data() + off, line.size() - off);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            wipeStr(line);
+            P.note = "Could not reach polkit's password helper.";
+            P.noteErr = true;
+            pkFinishRequest(app, false);
+            return;
+        }
+        off += static_cast<size_t>(n);
+    }
+    wipeStr(line);
     P.prompting = false;
     P.busy = true;
     P.note.clear();
@@ -218,7 +243,7 @@ void pkHandleLine(App& app, const std::string& line) {
         P.prompt = p.empty() ? "Password" : p;
         P.prompting = true;
         P.busy = false;
-        P.text.clear();
+        wipeStr(P.text);
     } else if (line.rfind("PAM_ERROR_MSG", 0) == 0) {
         P.note = rest(13);
         P.noteErr = true;
@@ -229,6 +254,12 @@ void pkHandleLine(App& app, const std::string& line) {
         pkFinishRequest(app, true);
         return;
     } else if (line == "FAILURE") {
+        if (++P.retries >= 3) {
+            P.note = "Too many failed attempts.";
+            P.noteErr = true;
+            pkFinishRequest(app, false);
+            return;
+        }
         P.note = "Sorry, that didn't work. Please try again.";
         P.noteErr = true;
         if (!pkStartSession(app)) { pkFinishRequest(app, false); return; }
@@ -518,12 +549,13 @@ bool polkitKey(App& app, uint32_t key) {
         if (!P.text.empty()) {
             size_t n = P.text.size() - 1;
             while (n > 0 && (static_cast<unsigned char>(P.text[n]) & 0xC0) == 0x80) n--;  // a whole UTF-8 letter
+            explicit_bzero(P.text.data() + n, P.text.size() - n);
             P.text.resize(n);
             drawPolkit(app);
         }
         return true;
     }
-    if (ctrl && key == kU) { P.text.clear(); drawPolkit(app); return false; }
+    if (ctrl && key == kU) { wipeStr(P.text); drawPolkit(app); return false; }
     if (!ctrl && app.xkbState) {
         char buf[16];
         const int n = xkb_state_key_get_utf8(app.xkbState, key + 8, buf, sizeof buf);

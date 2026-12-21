@@ -84,13 +84,13 @@ bool parseDuration(const std::string& raw, double& out) {
         else return false;
     } else {
         double num = 0;
-        bool have = false, any = false;
+        bool have = false;
         for (const char c : s) {
             if (std::isdigit(static_cast<unsigned char>(c))) { num = num * 10 + (c - '0'); have = true; continue; }
             if (!have) return false;
             const char u = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             if (u == 'h') total += num * 3600; else if (u == 'm') total += num * 60; else if (u == 's') total += num; else return false;
-            num = 0; have = false; any = true;
+            num = 0; have = false;
         }
         if (have) total += num;  // a bare number is seconds
     }

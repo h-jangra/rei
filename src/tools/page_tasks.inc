@@ -342,7 +342,32 @@ struct TasksPage : ToolPage, TkProcessSample {
     Rect askCard, askYes, askNo;
     int askHover = -1;
 
-    void init() override { startSample(); }
+    static constexpr const char* sortKeys[] = {"name", "cpu", "memory", "disk"};
+
+    void init() override {
+        std::ifstream prefs(stateDir() + "/tasks-sort.txt");
+        std::string key, direction;
+        if (prefs >> key >> direction && (direction == "ascending" || direction == "descending")) {
+            const auto column = std::find(std::begin(sortKeys), std::end(sortKeys), key);
+            if (column != std::end(sortKeys)) {
+                sortCol = static_cast<int>(column - std::begin(sortKeys));
+                sortDesc = direction == "descending";
+            }
+        }
+        startSample();
+    }
+    void saveSort() const {
+        const std::string dir = stateDir();
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        if (ec) return;
+        const std::string path = dir + "/tasks-sort.txt";
+        const std::string tmp = path + "." + std::to_string(getpid()) + ".tmp";
+        std::ofstream prefs(tmp, std::ios::trunc);
+        prefs << sortKeys[sortCol] << ' ' << (sortDesc ? "descending" : "ascending") << '\n';
+        prefs.close();
+        if (!prefs || std::rename(tmp.c_str(), path.c_str()) != 0) std::filesystem::remove(tmp, ec);
+    }
     void startSample() {
         if (pending.valid()) return;
         pending = sampleInBackground([snapshot = static_cast<const TkProcessSample&>(*this)]() mutable {
@@ -806,6 +831,7 @@ struct TasksPage : ToolPage, TkProcessSample {
                 if (!colRect[c].contains(x, y)) continue;
                 if (sortCol == c) sortDesc = !sortDesc;
                 else { sortCol = c; sortDesc = c != 0; }
+                saveSort();
                 sortApps();
             }
             return true;

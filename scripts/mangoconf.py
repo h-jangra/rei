@@ -301,6 +301,8 @@ def validate(path, original_text, is_toml):
         if "[ERROR]" in line:
             msg = line.split("[ERROR]", 1)[1].strip(" :")
             return False, msg[:240] or "MangoWC refused the config"
+    if p.returncode != 0:
+        return False, (out.strip().splitlines()[-1][:240] if out.strip() else "mango -p exited with status %d" % p.returncode)
     return True, ""
 
 

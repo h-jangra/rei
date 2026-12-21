@@ -845,6 +845,39 @@ static bool capFocusedOutput(std::string& mon, int& monX, int& monY) {
     return in >> mon >> monX >> monY && !mon.empty();
 }
 
+cairo_surface_t* capLoadShot(const std::string& path) {
+#ifdef REI_HAVE_CAPTURE_PNG
+    if (std::FILE* file = std::fopen(path.c_str(), "rb")) {
+        cairo_surface_t* shot = capturepng::readPlainRgb(file);
+        std::fclose(file);
+        if (shot) return shot;
+    }
+#endif
+    GdkPixbuf* pb = gdk_pixbuf_new_from_file(path.c_str(), nullptr);
+    if (!pb) return nullptr;
+    cairo_surface_t* shot = surfaceFromPixbuf(pb);
+    g_object_unref(pb);
+    return shot;
+}
+
+cairo_surface_t* capFreezeOutput(const std::string& monitor) {
+    const std::string cache = capCacheDir();
+    std::error_code ec;
+    std::filesystem::create_directories(cache, ec);
+    if (ec) return nullptr;
+
+    std::string shot = cache + "/capture-shot-XXXXXX.png";
+    const int fd = mkstemps(shot.data(), 4);
+    if (fd < 0) return nullptr;
+    close(fd);
+
+    // Decode the private working file immediately. Only the final crop is compressed.
+    captureArgv({"grim", "-l", "0", "-o", monitor, shot});
+    cairo_surface_t* image = capLoadShot(shot);
+    unlink(shot.c_str());
+    return image;
+}
+
 // Show the capture editor on the image already loaded into c.shot, on the focused output.
 // c.shotFile, when non-empty, is a temporary file deleted when the editor closes; an empty
 // shotFile means the caller owns the image and it must not be removed.
@@ -880,6 +913,9 @@ void openCapture(App& app, bool record, int autoAct) {
     std::string mon;
     int monX = 0, monY = 0;
     if (!capFocusedOutput(mon, monX, monY)) return;
+    const std::string windowMonitor = wmKind() == Wm::Mango ? capWindowMonitor(mon) : "";
+    cairo_surface_t* image = capFreezeOutput(mon);
+    if (!image) { runDetached({"notify-send", "-a", "rei", "Screenshot", "The screen could not be captured (is grim installed?)"}); return; }
     c = Capture{};
     c.record = record;
     c.autoAct = autoAct;
@@ -889,16 +925,7 @@ void openCapture(App& app, bool record, int autoAct) {
     c.monName = mon;
     c.monX = monX;
     c.monY = monY;
-    std::filesystem::create_directories(capCacheDir());
-    const std::string shot = capCacheDir() + "/capture-shot.png";
-    unlink(shot.c_str());
-    const std::string windowMonitor = wmKind() == Wm::Mango ? capWindowMonitor(mon) : "";
-    captureArgv({"grim", "-o", mon, shot});
-    GdkPixbuf* pb = gdk_pixbuf_new_from_file(shot.c_str(), nullptr);
-    if (!pb) { runDetached({"notify-send", "-a", "rei", "Screenshot", "The screen could not be captured (is grim installed?)"}); return; }
-    c.shot = surfaceFromPixbuf(pb);
-    g_object_unref(pb);
-    c.shotFile = shot;
+    c.shot = image;
     capLoadWindows(c, windowMonitor);
     captureOpenEditor(app);
 }

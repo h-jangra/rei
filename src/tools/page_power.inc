@@ -462,7 +462,6 @@ struct PowerPage : ToolPage {
     }
 
     void draw(cairo_t* cr, Rect r) override {
-        PwData& d = pwData();
         const auto list = items();
         if (list.empty()) {
             const std::string s = tkT("Nothing to show");

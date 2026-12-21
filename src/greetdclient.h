@@ -100,7 +100,7 @@ struct GreetdConn {
     }
 };
 
-inline bool greetdLogin(GreetdConn& c, Ask login) {
+inline bool greetdLogin(GreetdConn& c, Ask& login) {
     stamp("create-session");
     if (!c.sendJson(greetproto::buildCreateSession(login.user))) return false;
     bool started = false;
@@ -119,7 +119,7 @@ inline bool greetdLogin(GreetdConn& c, Ask login) {
         } else if (reply->type == "auth_message") {
             const std::string& t = reply->authMessageType;
             if (t == "secret" && login.pass) {
-                std::string p = login.pass.value_or("");
+                std::string p = std::move(*login.pass);
                 login.pass.reset();
                 const bool ok = c.sendJson(greetproto::buildAnswer(p));
                 wipeStr(p);
@@ -128,7 +128,7 @@ inline bool greetdLogin(GreetdConn& c, Ask login) {
                 pushEv({Ev::Prompt, t == "secret", false, reply->authMessage});
                 auto a = popAskBlocking();
                 if (!a || a->kind == Ask::Cancel) { c.cancel(); return true; }
-                std::string ans = a->answer.value_or("");
+                std::string ans = a->answer ? std::move(*a->answer) : std::string();
                 a->answer.reset();
                 const bool ok = c.sendJson(greetproto::buildAnswer(a->kind == Ask::Answer ? std::optional<std::string>(ans) : std::nullopt));
                 wipeStr(ans);
@@ -154,16 +154,17 @@ inline void greetdThread() {
     addr.sun_family = AF_UNIX;
     if (c.fd < 0 || strlen(sock) >= sizeof addr.sun_path ||
         (memcpy(addr.sun_path, sock, strlen(sock) + 1), connect(c.fd, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0)) {
+        if (c.fd >= 0) close(c.fd);
         pushEv({Ev::Lost, true, true, "connect"});
         return;
     }
     for (;;) {
         auto a = popAskBlocking();
-        if (!a) return;
+        if (!a) { close(c.fd); return; }
         if (a->kind != Ask::Login) continue;
         Ask login = std::move(*a);
         const bool alive = greetdLogin(c, login);
         if (login.pass) wipeStr(*login.pass);
-        if (!alive) { pushEv({Ev::Lost, true, true, "greetd"}); return; }
+        if (!alive) { close(c.fd); pushEv({Ev::Lost, true, true, "greetd"}); return; }
     }
 }

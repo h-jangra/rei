@@ -635,6 +635,7 @@ struct PolkitDlg {
     int wfd = -1;     // write end to polkit-agent-helper-1 stdin
     pid_t helperPid = 0;
     std::string rbuf;
+    int retries = 0;
     bool gotAnything = false;
     bool prompting = false, busy = false, echo = false;
     std::string prompt = "Password", text, note;

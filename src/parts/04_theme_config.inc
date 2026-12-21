@@ -8,18 +8,7 @@ void onBufferRelease(void* userData, wl_buffer* buffer) {
 const wl_buffer_listener kBufferListener = {onBufferRelease};
 
 std::string jsonEscape(const std::string& s) {
-    std::string out;
-    for (const char c : s) {
-        switch (c) {
-        case '"': out += "\\\""; break;
-        case '\\': out += "\\\\"; break;
-        case '\n': out += "\\n"; break;
-        case '\r': out += "\\r"; break;
-        case '\t': out += "\\t"; break;
-        default: out += c; break;
-        }
-    }
-    return out;
+    return jsonmini::escape(s);
 }
 
 struct CookieChoice { const char* key; const char* def; std::vector<std::string> allowed; };

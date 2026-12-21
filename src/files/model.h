@@ -889,16 +889,20 @@ bool trashOne(const std::string& path, std::string& error) {
     const std::string name = fs::path(path).filename().string();
     const std::string dest = freeName(trashFiles(), name);
     const std::string stored = fs::path(dest).filename().string();
+    const std::string infoPath = trashInfo() + "/" + stored + ".trashinfo";
     {
-        std::ofstream info(trashInfo() + "/" + stored + ".trashinfo");
+        std::ofstream info(infoPath, std::ios::trunc);
         char date[32];
         const time_t now = time(nullptr);
         struct tm tmv{};
         localtime_r(&now, &tmv);
         std::strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%S", &tmv);
         info << "[Trash Info]\nPath=" << urlEncodePath(path) << "\nDeletionDate=" << date << "\n";
+        info.flush();
+        info.close();
+        if (!info.good()) { fs::remove(infoPath, ec); error = "could not write trash metadata"; return false; }
     }
-    if (!moveAny(path, dest, error)) { fs::remove(trashInfo() + "/" + stored + ".trashinfo", ec); return false; }
+    if (!moveAny(path, dest, error)) { fs::remove(infoPath, ec); return false; }
     return true;
 }
 // Back to where it was deleted from (read from the .trashinfo); false when that cannot be known.
@@ -933,7 +937,7 @@ double probeDuration(const std::string& path) {
     if (pid == 0) {
         dup2(out[1], 1);
         const int null = open("/dev/null", O_RDWR);
-        if (null >= 0) { dup2(null, 0); dup2(null, 2); }
+        if (null >= 0) { dup2(null, 0); dup2(null, 2); if (null > 2) close(null); }
         close(out[0]);
         close(out[1]);
         execlp("ffprobe", "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries", "format=duration", "-of", "csv=p=0", path.c_str(), static_cast<char*>(nullptr));

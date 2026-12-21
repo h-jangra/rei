@@ -11,7 +11,7 @@
 | [Text](text.md) | The text editor: tabs, sidebar, find and replace, syntax highlighting |
 | [Calculator](calculator.md) | The calculator: basic, scientific, programming and unit modes, history, variables and functions |
 | [Viewer](viewer.md) | The PDF viewer: search, links, outline, thumbnails, text selection |
-| [Software](software.md) | The software store: Flatpak, pacman and the AUR in one place, with updates |
+| [Software](software.md) | The software store: Flatpak and XBPS in one place, with updates |
 | [Videos](videos.md) | The video player: controls that go away while it plays, folder playlist, subtitles and audio tracks |
 | [Images](images.md) | The image viewer: zoom, folder browsing, and annotations (pen, arrows, shapes, text, pixelate) |
 | [Command line reference](commands.md) | Every `rei` command, for terminals and key binds |

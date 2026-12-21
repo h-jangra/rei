@@ -199,7 +199,6 @@ void userPaint(App& app, DeskWidget& d, cairo_t* cr, int W, int H) {
     }
     {
         const double bh = std::clamp(H * 0.14, 34.0, 44.0), by = H - pad - bh + 6;
-        const double pw = bh, lw = std::clamp(W * 0.26, 96.0, 140.0), lx = W - pad - pw - 8 - lw;
         const long up = X.upSeconds, vals[3] = {up / 86400, (up % 86400) / 3600, (up % 3600) / 60};
         const char* labels[3] = {"days", "hours", "min"};
         const double numPx = std::clamp(H * 0.06, 14.0, 19.0), lblPx = std::clamp(H * 0.04, 10.0, 13.0), top = by + (bh - (numPx + lblPx + 6)) / 2;

@@ -171,6 +171,7 @@ void clearShellCache() {
     const uintmax_t before = cacheClearableBytes();
     for (const std::string& d : cacheDirsToClear()) std::filesystem::remove_all(root + "/" + d, ec);
     for (const std::string& f : cacheFilesToClear()) std::filesystem::remove(root + "/" + f, ec);
+    std::filesystem::remove(stateDir() + "/launcher-usage.txt", ec);  // the launcher's frecency goes with the cache
     const std::string freed = confirmSizeText(before);
     runDetached({"notify-send", "-a", "rei", "-i", "edit-clear-all", ("Cache cleared"), (std::string(("Freed")) + " " + freed).c_str()});
 }

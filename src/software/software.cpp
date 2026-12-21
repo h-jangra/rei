@@ -1,5 +1,5 @@
 // Software: the software store of the shell. A window of its own (a separate program, like Player, Files, Text, Images and Videos): apps from Flathub,
-// packages of the pacman repositories, of the Void Linux (xbps) repositories and (when you switch it on in its settings) the AUR, found in one place, with their updates. No toolkit.
+// the apps of Flatpak and the packages of the Void Linux (xbps) repositories, found in one place, with their updates. No toolkit.
 //   rei-software     the window; the sources are chosen in its own Settings tab
 #include "../wheel.h"
 #include <cairo.h>
@@ -130,21 +130,17 @@ struct App {
     PageSlide slide;  // the change of page (Discover, Installed, Updates, Settings)
 
     // What the user chose (Settings tab, kept in software.txt).
-    bool useFlatpak = true, usePacman = true, useAur = false, showFeatured = true, useXbps = true;
-    bool haveFlatpak = false, havePacman = false, haveXbps = false;
-    bool haveYay = false, haveParu = false;
-    std::string aurHelperPreference = "auto";
-    std::string aurHelper;  // active helper, empty when neither is available
-    uint64_t aurLoadSerial = 0;
+    bool useFlatpak = true, showFeatured = true, useXbps = true;
+    bool haveFlatpak = false, haveXbps = false;
 
     // What the tools told us.
-    std::vector<Pkg> catalog, flatpakInstalled, pacmanInstalled, aurInstalled, updFlatpak, updPacman, updAur;
+    std::vector<Pkg> catalog, flatpakInstalled, updFlatpak;
     std::vector<Pkg> xbpsInstalled, updXbps;
-    std::vector<Pkg> pacmanCatalog, aurCatalog, xbpsCatalog;
-    bool loadingPacmanCatalog = false, loadingAurCatalog = false, loadingXbpsCatalog = false;
+    std::vector<Pkg> xbpsCatalog;
+    bool loadingXbpsCatalog = false;
     std::map<std::string, std::string> remoteInst;  // flatpak remote -> installation
-    bool loadingFlatpak = false, loadingPacman = false, loadingAur = false, loadingXbps = false;
-    bool loadedFlatpak = false, loadedPacman = false, loadedAur = false, loadedXbps = false;
+    bool loadingFlatpak = false, loadingXbps = false;
+    bool loadedFlatpak = false, loadedXbps = false;
     std::string updatesNote;
     // Searching.
     std::string query;
@@ -153,12 +149,12 @@ struct App {
     bool queryPending = false;
     uint64_t searchSerial = 0;
     std::string searchedQuery;
-    std::vector<Pkg> searchPacman, searchAur, searchXbps;
-    bool searchingPacman = false, searchingAur = false, searchingXbps = false;
+    std::vector<Pkg> searchXbps;
+    bool searchingXbps = false;
 
     // What is shown.
     Tab tab = Tab::Discover;
-    int filter = 0;     // 0 all, 1 flatpak, 2 pacman, 3 aur, 4 xbps
+    int filter = 0;     // 0 all, 1 flatpak, 2 xbps
     int sortMode = 0;   // 0 name, 1 size
     int category = 0;
     std::vector<Pkg> shown;  // the packages of the cards drawn in this frame (a click on a card says which by its number)
@@ -172,13 +168,8 @@ struct App {
     Pkg detail;
     std::vector<std::pair<std::string, std::string>> detailInfo;
     bool detailLoading = false;
-    std::string pkgbuild;   // the PKGBUILD shown for review
-    bool pkgbuildOpen = false, pkgbuildLoading = false, pkgbuildConfirmed = false;
-    PkgbuildCopy pkgbuildCopy = PkgbuildCopy::Ready;
     std::string detailInstalledVersion;
     uint64_t detailSerial = 0;
-    uint64_t pkgbuildSerial = 0;
-    double pkgbuildScroll = 0, pkgbuildScrollMax = 0, pkgbuildViewport = 0;
     bool helpOpen = false;
 
     // Jobs.

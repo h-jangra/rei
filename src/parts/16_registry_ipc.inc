@@ -188,7 +188,7 @@ void handleClient(App& app, int listenFd) {
     {   // the socket carries full shell control (set/lock/quit/launch): only our own uid may use it
         ucred cred{};
         socklen_t clen = sizeof cred;
-        if (getsockopt(c, SOL_SOCKET, SO_PEERCRED, &cred, &clen) == 0 && cred.uid != geteuid()) { close(c); return; }
+        if (getsockopt(c, SOL_SOCKET, SO_PEERCRED, &cred, &clen) != 0 || cred.uid != geteuid()) { close(c); return; }
     }
     timeval tv{0, 200000};
     setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);

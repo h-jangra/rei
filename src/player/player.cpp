@@ -35,6 +35,7 @@
 #include <thread>
 #include <vector>
 
+#include "../clipboard.h"
 #include "../elastic.h"
 #include "../hidpi.h"
 #include "../uimetric.h"
@@ -509,12 +510,8 @@ void queueDownloaded() {
 // The text of the clipboard (wl-paste; it gives up after a second when nobody answers).
 std::string clipboardText() {
     std::string out;
-    if (FILE* f = popen("timeout 1 wl-paste --no-newline 2>/dev/null", "r")) {
-        char buf[4096];
-        size_t n;
-        while (out.size() < 4096 && (n = fread(buf, 1, sizeof buf, f)) > 0) out.append(buf, n);
-        pclose(f);
-    }
+    clipboard::paste(out);
+    if (out.size() > 4096) out.resize(4096);
     return out;
 }
 void pasteLink() {
@@ -529,10 +526,7 @@ void pasteLink() {
 }
 // Puts a short text on the clipboard (wl-copy; it stays there after it leaves).
 void copyText(const std::string& text) {
-    if (FILE* f = popen("wl-copy 2>/dev/null", "w")) {
-        fwrite(text.data(), 1, text.size(), f);
-        pclose(f);
-    }
+    clipboard::copy(text);
 }
 std::string packageManager() {
     for (const char* m : {"pacman", "dnf", "apt"}) if (!findInPath(m).empty()) return m;

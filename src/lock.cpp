@@ -886,7 +886,7 @@ void runDetachedShell(const char* cmd) {
     if (first == 0) {
         if (fork() == 0) {
             const int nul = open("/dev/null", O_RDWR);
-            if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
+            if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); if (nul > 2) close(nul); }
             execl("/bin/sh", "sh", "-c", cmd, nullptr);
             _exit(127);
         }

@@ -523,16 +523,6 @@ std::string wmWorkspaceAppsTsv() {
     return out;
 }
 
-std::set<int> wmOccupiedWorkspaces() {
-    std::set<int> occ;
-    if (wmKind() != Wm::Mango) return occ;
-    const auto mons = mangoMonitorsNow();
-    if (const auto* act = mangoActiveMonitor(mons)) {
-        for (const auto& t : act->tags) if (t.clientCount > 0 && t.index > 0) occ.insert(t.index);
-    }
-    return occ;
-}
-
 int wmActiveWorkspace() {
     if (wmKind() != Wm::Mango) return 0;
     const auto mons = mangoMonitorsNow();

@@ -27,6 +27,7 @@
 #include <libudev.h>
 #endif
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <fcntl.h>
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
@@ -34,6 +35,9 @@
 #include <sys/wait.h>
 #include <spawn.h>
 #include <gdk-pixbuf/gdk-pixbuf.h>
+#ifdef REI_HAVE_CAPTURE_PNG
+#include "capture_png.h"
+#endif
 #include <librsvg/rsvg.h>
 #include <sys/inotify.h>
 #include <sys/file.h>
@@ -447,14 +451,9 @@ int main(int argc, char** argv) {
     int wmFd = wmEventSocket();  // -1 when MangoWC's watch pipe could not be opened
     int wmClientsFd = wmClientsEventSocket();  // the client list: the special workspace state
     app.wmWatching = wmFd >= 0;
-    kbdRead(app);
-    awinRead(app);
     std::string wmPending, wmClientsPending;
 
     int audioFd = startAudioWatcher();
-    readVolume(app);
-    if (quickIsShown(app, kQaMic)) app.micMuted = readMicMuted();
-    if (quickIsShown(app, kQaPerf)) app.perfProfile = readPerfProfile();
     int netFd = startNetlink();
     UPowerWatch upower;
     startUPowerWatcher(upower);
@@ -636,6 +635,9 @@ int main(int argc, char** argv) {
     };
     bool barAnimMore = false;   // a spring is still not settled: wake for the next frame
     hidpi::g_deferToTick = false;
+    // The first frame does not wait for the probes that fork a program (mmsg, wpctl): they run once the bar is up.
+    bool startupProbesDone = false;
+    const auto startupProbesAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
 
     while (app.running) {
         while (wl_display_prepare_read(app.display) != 0) wl_display_dispatch_pending(app.display);
@@ -651,6 +653,17 @@ int main(int argc, char** argv) {
             const int ms = std::max<int>(1, std::chrono::duration_cast<std::chrono::milliseconds>(when - before).count());
             timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
         };
+        if (!startupProbesDone) {
+            if (before >= startupProbesAt) {
+                startupProbesDone = true;
+                kbdRead(app);
+                awinRead(app);
+                readVolume(app);
+                if (quickIsShown(app, kQaMic)) app.micMuted = readMicMuted();
+                if (quickIsShown(app, kQaPerf)) app.perfProfile = readPerfProfile();
+                drawAll(app);
+            } else wakeIn(startupProbesAt);
+        }
 #ifdef REI_HAVE_WALLPAPER_EGL
         static std::chrono::steady_clock::time_point eglIdleSince{};
         if (app.wallpaperEgl && !app.cc.open() &&

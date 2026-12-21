@@ -44,7 +44,7 @@ inline bool copy(const std::string& text) {
     if (pid == 0) {
         dup2(in[0], 0);
         const int null = open("/dev/null", O_RDWR);
-        if (null >= 0) { dup2(null, 1); dup2(null, 2); }
+        if (null >= 0) { dup2(null, 1); dup2(null, 2); if (null > 2) close(null); }
         signal(SIGPIPE, SIG_DFL);
         execlp("wl-copy", "wl-copy", static_cast<char*>(nullptr));
         _exit(127);
@@ -71,7 +71,7 @@ inline bool paste(std::string& out) {
     if (pid == 0) {
         dup2(po[1], 1);
         const int null = open("/dev/null", O_RDWR);
-        if (null >= 0) { dup2(null, 0); dup2(null, 2); }
+        if (null >= 0) { dup2(null, 0); dup2(null, 2); if (null > 2) close(null); }
         execlp("wl-paste", "wl-paste", "--no-newline", "--type", "text", static_cast<char*>(nullptr));
         _exit(127);
     }

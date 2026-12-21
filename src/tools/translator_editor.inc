@@ -20,22 +20,6 @@ void trLine(cairo_t* cr, const std::string& s, double x, double y, double w, dou
     g_object_unref(l);
 }
 
-double trBlock(cairo_t* cr, const std::string& s, Rect box, double scroll, const Color& c, double alpha) {
-    PangoLayout* l = pango_cairo_create_layout(cr);
-    trFillLayout(l, s, box.w, kEdPx);
-    int w = 0, h = 0;
-    pango_layout_get_pixel_size(l, &w, &h);
-    cairo_save(cr);
-    cairo_rectangle(cr, box.x, box.y, box.w, box.h);
-    cairo_clip(cr);
-    src(cr, c, alpha);
-    cairo_move_to(cr, box.x, box.y - scroll);
-    pango_cairo_show_layout(cr, l);
-    cairo_restore(cr);
-    g_object_unref(l);
-    return h;
-}
-
 struct TrEditor {
     std::string s;
     size_t cur = 0, anc = 0;

@@ -1027,8 +1027,7 @@ void quickAction(App& app, int index, const std::string& connector = {}) {
         const std::string cur = readPerfProfile();
         if (cur.empty()) return;
         const char* next = cur == "power-saver" ? "balanced" : cur == "balanced" ? "performance" : "power-saver";
-        const std::string cmd = std::string("busctl --system set-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile s ") + next + " 2>/dev/null";
-        std::system(cmd.c_str());
-        app.perfProfile = readPerfProfile();
+        runDetached({"busctl", "--system", "set-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile", "s", next});
+        app.perfProfile = next;
     }
 }

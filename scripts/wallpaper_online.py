@@ -34,6 +34,8 @@ SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 def http_get(url, headers=None, binary=False, max_bytes=0):
+    if urllib.parse.urlparse(url).scheme not in ("http", "https"):
+        raise ApiError("Unsupported address.")
     req = urllib.request.Request(url, headers={"User-Agent": UA, **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=25) as r:
@@ -138,7 +140,9 @@ def download(provider, pid, url, dest):
     try:
         data, ctype = http_get(url, binary=True, max_bytes=64 * 1024 * 1024)
         ext = ".png" if "png" in ctype else ".webp" if "webp" in ctype else ".jpg"
-        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        parent = os.path.dirname(dest)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         path = dest + ext
         with open(path + ".part", "wb") as f:
             f.write(data)

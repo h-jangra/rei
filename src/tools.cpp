@@ -7,6 +7,7 @@
 #include "wheel.h"
 #include "uimetric.h"
 #include "elastic.h"
+#include "icontheme.h"
 #include "jsonmini.h"
 #include "fileutil.h"
 #include "oled.h"
@@ -368,18 +369,6 @@ void measure(const std::string& s, double px, bool bold, double wrap, double& w,
     w = iw;
     h = ih;
 }
-double fontBaseline(double px, bool bold) {
-    static cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
-    cairo_t* cr = cairo_create(surf);
-    PangoLayout* l = pango_cairo_create_layout(cr);
-    setFont(l, px, bold);
-    pango_layout_set_text(l, "Ag", -1);
-    const double b = pango_layout_get_baseline(l) / static_cast<double>(PANGO_SCALE);
-    g_object_unref(l);
-    cairo_destroy(cr);
-    return b;
-}
-
 double text(cairo_t* cr, const std::string& s, double x, double y, double px, bool bold, const Color& c, double wrap = 0, double alpha = 1) {
     PangoLayout* l = pango_cairo_create_layout(cr);
     setFont(l, px, bold);
@@ -572,7 +561,6 @@ void drawSampleLoading(cairo_t* cr, Rect r) {
 
 #include "tools/page_tasks.inc"
 #include "tools/page_power.inc"
-#include "tools/icon_theme.inc"
 #include "tools/autostart_store.inc"
 #include "tools/app_picker.inc"
 #include "tools/keybinds_store.inc"

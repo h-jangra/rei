@@ -1017,9 +1017,8 @@ void clkSampleBattery(App& app) {
 }
 
 void clkSetProfile(App& app, const char* profile) {
-    const std::string cmd = std::string("busctl --system set-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile s ") + profile + " 2>/dev/null";
-    std::system(cmd.c_str());
-    app.perfProfile = readPerfProfile();
+    runDetached({"busctl", "--system", "set-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile", "s", profile});
+    app.perfProfile = profile;
     app.clockP.profile = app.perfProfile;
 }
 

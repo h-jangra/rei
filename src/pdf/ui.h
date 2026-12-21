@@ -318,7 +318,9 @@ void drawPages(cairo_t* cr, const Rect& r) {
     auto want = [&](int page) {
         const double scale = std::round(g.zoom * dev * 100) / 100;
         const auto it = g.images.find(page);
-        const bool fresh = it != g.images.end() && it->second.s && it->second.rot == g.rot && it->second.pageColor == g.pageColor && std::fabs(it->second.scale - scale) < 0.005;
+        const bool usable = it != g.images.end() && it->second.s && it->second.rot == g.rot && it->second.pageColor == g.pageColor;
+        // Scale the cached page during the gesture and sharpen it when the fingers lift.
+        const bool fresh = usable && (g.pinch.active || std::fabs(it->second.scale - scale) < 0.005);
         if (!fresh) desired.push_back({g.docSerial.load(), page, scale, g.rot, g.pageColor, false});
     };
     for (int i = first; i <= last; i++) {

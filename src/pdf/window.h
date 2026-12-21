@@ -69,6 +69,7 @@ void savePlace() {
 
 // ---- opening -----------------------------------------------------------------------------------------------------------------------------
 void clearDocumentState() {
+    g.pinch.active = false;
     for (auto& [i, im] : g.images) im.clear();
     for (auto& [i, im] : g.thumbs) im.clear();
     g.images.clear();
@@ -203,6 +204,15 @@ void chooseFile() {
 }
 
 // ---- the view ----------------------------------------------------------------------------------------------------------------------------
+void positionZoomAnchor(const Spot& at, double cx, double cy) {
+    if (at.page < 0) return;
+    const pv::Pt s = screenOf(at.page, at.p);
+    g.scrollY += s.y - cy;
+    g.panX += s.x - cx;
+    g.scrollTarget = g.scrollY;
+    clampScroll();
+}
+
 void zoomAround(double factor, double cx, double cy) {
     if (!haveDoc() || g.view == pv::View::Overview) return;
     updateLayout();
@@ -211,13 +221,7 @@ void zoomAround(double factor, double cx, double cy) {
     g.fit = Fit::Custom;
     g.zoom = target;
     updateLayout();
-    if (at.page >= 0) {  // the point under the pointer stays under it
-        const pv::Pt s = screenOf(at.page, at.p);
-        g.scrollY += s.y - cy;
-        g.panX += s.x - cx;
-        g.scrollTarget = g.scrollY;
-        clampScroll();
-    }
+    positionZoomAnchor(at, cx, cy);  // the point under the pointer stays under it
     g.dirty = true;
 }
 void zoomCentre(double factor) { zoomAround(factor, g.area.x + g.area.w / 2, g.area.y + g.area.h / 2); }
@@ -695,6 +699,7 @@ void onClick(uint32_t button) {
 }
 
 void onWheel(uint32_t axis, double v) {
+    if (g.pinch.active) return;
     if (g.menu != Menu::None) {
         if (g.menu == Menu::Recent && axis == WL_POINTER_AXIS_VERTICAL_SCROLL && v != 0) scrollRecent(v < 0 ? -1 : 1);
         return;
@@ -707,6 +712,57 @@ void onWheel(uint32_t axis, double v) {
 }
 
 // ---- Wayland ---------------------------------------------------------------------------------------------------------------------------
+void onPinchBegin(void*, zwp_pointer_gesture_pinch_v1*, uint32_t, uint32_t, wl_surface* surface, uint32_t) {
+    g.pinch.active = false;
+    if (surface != g.surface || !g.inside || !haveDoc() || g.view == pv::View::Overview ||
+        g.menu != Menu::None || g.hoverId != Pages || g.selecting || g.panning || g.dragScroll) return;
+    updateLayout();
+    const Spot anchor = spotAt(g.px, g.py);
+    if (anchor.page < 0) return;
+    g.pinch = {true, g.fit, g.zoom, g.scrollY, g.scrollTarget, g.panX, anchor, screenOf(anchor.page, anchor.p)};
+    g.scrollTarget = g.scrollY;
+}
+
+void onPinchUpdate(void*, zwp_pointer_gesture_pinch_v1*, uint32_t, wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t scale, wl_fixed_t) {
+    if (!g.pinch.active) return;
+    const double factor = wl_fixed_to_double(scale);
+    if (factor <= 0) return;
+    g.pinch.centre.x += wl_fixed_to_double(dx);
+    g.pinch.centre.y += wl_fixed_to_double(dy);
+    // Wayland's scale is relative to the start of the pinch, even after it hits a zoom limit.
+    if (factor != 1 || g.zoom != g.pinch.zoom) {
+        g.fit = Fit::Custom;
+        g.zoom = pv::clampZoom(g.pinch.zoom * factor);
+        updateLayout();
+    }
+    positionZoomAnchor(g.pinch.anchor, g.pinch.centre.x, g.pinch.centre.y);
+    g.dirty = true;
+}
+
+void finishPinch(bool cancelled) {
+    if (!g.pinch.active) return;
+    g.pinch.active = false;
+    if (cancelled) {
+        g.fit = g.pinch.fit;
+        g.zoom = g.pinch.zoom;
+        updateLayout();
+        g.scrollY = g.pinch.scrollY;
+        g.scrollTarget = g.pinch.scrollTarget;
+        g.panX = g.pinch.panX;
+        clampScroll();
+    }
+    g.dirty = true;
+}
+
+void onPinchEnd(void*, zwp_pointer_gesture_pinch_v1*, uint32_t, uint32_t, int32_t cancelled) { finishPinch(cancelled != 0); }
+const zwp_pointer_gesture_pinch_v1_listener kPinchListener = {onPinchBegin, onPinchUpdate, onPinchEnd};
+
+void bindPinchGesture() {
+    if (!g.gestures || !g.pointer || g.pinchGesture) return;
+    g.pinchGesture = zwp_pointer_gestures_v1_get_pinch_gesture(g.gestures, g.pointer);
+    zwp_pointer_gesture_pinch_v1_add_listener(g.pinchGesture, &kPinchListener, nullptr);
+}
+
 void onFrameDone(void*, wl_callback* cb, uint32_t) { wl_callback_destroy(cb); g.frameCallback = nullptr; }
 const wl_callback_listener kFrameListener = {onFrameDone};
 void onBufferRelease(void* data, wl_buffer*) { static_cast<Buffer*>(data)->busy = false; }
@@ -771,7 +827,12 @@ const xdg_toplevel_listener kToplevelListener = {onTopConfigure, onTopClose, nul
 void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); }
 void onPLeave(void*, wl_pointer*, uint32_t, wl_surface*) { g.inside = false; setHover(); }
 void onPMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) { g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); onMotion(); }
-void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) { if (state == WL_POINTER_BUTTON_STATE_PRESSED) onClick(button); else onRelease(button); }
+void onPButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        finishPinch(false);
+        onClick(button);
+    } else onRelease(button);
+}
 void onPAxis(void*, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) { onWheel(axis, wl_fixed_to_double(value)); }
 const wl_pointer_listener kPointerListener = {onPEnter, onPLeave, onPMotion, onPButton, onPAxis, [](void*, wl_pointer*) {}, [](void*, wl_pointer*, uint32_t) {},
                                               [](void*, wl_pointer*, uint32_t, uint32_t) {}, [](void*, wl_pointer*, uint32_t, int32_t) {}, nullptr, nullptr, nullptr};
@@ -795,6 +856,7 @@ void onKKeymap(void*, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) 
 }
 void onKKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state) {
     if (state == WL_KEYBOARD_KEY_STATE_RELEASED) { if (key == g.repeatKey) g.repeatKey = 0; return; }
+    finishPinch(false);
     if (handleKey(key) && g.kbRate > 0) { g.repeatKey = key; g.repeatAt = Clock::now() + std::chrono::milliseconds(g.kbDelay); }
     else g.repeatKey = 0;
 }
@@ -804,7 +866,11 @@ const wl_keyboard_listener kKeyboardListener = {onKKeymap, [](void*, wl_keyboard
                                                 onKKey, onKMods, onKRepeat};
 
 void onSeatCaps(void*, wl_seat* seat, uint32_t caps) {
-    if ((caps & WL_SEAT_CAPABILITY_POINTER) && !g.pointer) { g.pointer = wl_seat_get_pointer(seat); wl_pointer_add_listener(g.pointer, &kPointerListener, nullptr); }
+    if ((caps & WL_SEAT_CAPABILITY_POINTER) && !g.pointer) {
+        g.pointer = wl_seat_get_pointer(seat);
+        wl_pointer_add_listener(g.pointer, &kPointerListener, nullptr);
+        bindPinchGesture();
+    }
     if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !g.keyboard) { g.keyboard = wl_seat_get_keyboard(seat); wl_keyboard_add_listener(g.keyboard, &kKeyboardListener, nullptr); }
 }
 const wl_seat_listener kSeatListener = {onSeatCaps, [](void*, wl_seat*, const char*) {}};
@@ -816,6 +882,10 @@ void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_
     else if (!std::strcmp(iface, wp_fractional_scale_manager_v1_interface.name) && !hidpi::disabled())
         g.fscaleMgr = static_cast<wp_fractional_scale_manager_v1*>(wl_registry_bind(reg, name, &wp_fractional_scale_manager_v1_interface, 1));
     else if (!std::strcmp(iface, wp_cursor_shape_manager_v1_interface.name)) g.cursorMgr = static_cast<wp_cursor_shape_manager_v1*>(wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1));
+    else if (!std::strcmp(iface, zwp_pointer_gestures_v1_interface.name)) {
+        g.gestures = static_cast<zwp_pointer_gestures_v1*>(wl_registry_bind(reg, name, &zwp_pointer_gestures_v1_interface, std::min(version, 2u)));
+        bindPinchGesture();
+    }
     else if (!std::strcmp(iface, wl_seat_interface.name)) {
         g.seat = static_cast<wl_seat*>(wl_registry_bind(reg, name, &wl_seat_interface, std::min(version, 5u)));
         wl_seat_add_listener(g.seat, &kSeatListener, nullptr);
@@ -909,6 +979,12 @@ void teardown() {
     g.workCv.notify_all();
     if (g.worker.joinable()) g.worker.join();
     ++g.searchSerial;
+    if (g.pinchGesture) zwp_pointer_gesture_pinch_v1_destroy(g.pinchGesture);
+    if (g.gestures) {
+        if (zwp_pointer_gestures_v1_get_version(g.gestures) >= ZWP_POINTER_GESTURES_V1_RELEASE_SINCE_VERSION)
+            zwp_pointer_gestures_v1_release(g.gestures);
+        else zwp_pointer_gestures_v1_destroy(g.gestures);
+    }
     if (g.cursorDev) wp_cursor_shape_device_v1_destroy(g.cursorDev);
     if (g.frameCallback) wl_callback_destroy(g.frameCallback);
     if (g.toplevel) xdg_toplevel_destroy(g.toplevel);

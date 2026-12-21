@@ -34,8 +34,6 @@
   "doNotDisturb": 0,
   "hotCorners": 1,
   "updatesEnable": 1,
-  "updatesAur": 1,
-  "updatesFlatpak": 1,
   "updatesInterval": 60,
   "barPosition": "top",
   "barScreens": "",

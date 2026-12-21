@@ -42,13 +42,13 @@ void openOverview(App& app, const std::string& output = {});
 double launcherTopMargin(const App& app) {
     return app.cfg.frame + (app.cfg.barPosition == "top" ? kBarHeight : 0) + 30 - kLaunPadTop;
 }
-void launcherApplyMargin(App& app) {
-    if (!app.launcher.layer || !app.launcher.surface) return;
-    zwlr_layer_surface_v1_set_margin(app.launcher.layer, static_cast<int>(launcherTopMargin(app)), 0, 0, 0);
-    wl_surface_commit(app.launcher.surface);
-}
 void drawLauncher(App& app);
 void retractLauncher(App& app);
+void toggleSettings();
+void toggleControlCenter(App& app, bool fromAvatar, const std::string& connector, double clickAlong);
+void setDoNotDisturb(App& app, bool on);
+void startLock();
+void ccRunScript(const char* a, const char* b);
 
 std::string stripFieldCodes(const std::string& exec) {
     std::string out;
@@ -226,6 +226,49 @@ double fuzzyScore(const std::string& needle, const std::string& hayRaw) {
     return j < needle.size() ? -1 : 300 - static_cast<double>(gaps) * 10 - static_cast<double>(h.size() - needle.size());
 }
 
+// What was launched before, so the daily apps come first: a count and the last use, kept in the state folder.
+struct AppUsage { int count = 0; long last = 0; };
+std::map<std::string, AppUsage> g_appUsage;
+bool g_appUsageLoaded = false;
+void loadAppUsage() {
+    if (g_appUsageLoaded) return;
+    g_appUsageLoaded = true;
+    std::ifstream in(stateDir() + "/launcher-usage.txt");
+    int count = 0;
+    long last = 0;
+    while (in >> count >> last) {
+        std::string id;
+        std::getline(in, id);
+        if (!id.empty() && id.front() == ' ') id.erase(0, 1);
+        if (!id.empty()) g_appUsage[id] = {count, last};
+    }
+}
+void saveAppUsage() {
+    std::error_code ec;
+    std::filesystem::create_directories(stateDir(), ec);
+    if (ec) return;
+    const std::string path = stateDir() + "/launcher-usage.txt", tmp = path + ".tmp";
+    std::ofstream out(tmp, std::ios::trunc);
+    for (const auto& [id, u] : g_appUsage) out << u.count << ' ' << u.last << ' ' << id << '\n';
+    out.close();
+    if (!out || std::rename(tmp.c_str(), path.c_str()) != 0) std::filesystem::remove(tmp, ec);
+}
+void noteAppLaunch(const std::string& id) {
+    loadAppUsage();
+    AppUsage& u = g_appUsage[id];
+    u.count++;
+    u.last = static_cast<long>(std::time(nullptr));
+    saveAppUsage();
+}
+double appUsageBoost(const std::string& id) {
+    loadAppUsage();
+    const auto it = g_appUsage.find(id);
+    if (it == g_appUsage.end()) return 0;
+    const double freq = std::min(80.0, 20.0 * std::log2(1.0 + it->second.count));  // (an exact name match, 1000, still wins)
+    const double age = std::max(0.0, double(std::time(nullptr) - it->second.last)) / 86400.0;
+    return freq + std::max(0.0, 40.0 - age * 2.0);
+}
+
 std::vector<const AppEntry*> searchApps(const App& app, const std::string& queryRaw) {
     const std::string needle = lowerCopy(trimmed(queryRaw));
     std::vector<std::pair<double, const AppEntry*>> scored;
@@ -235,7 +278,7 @@ std::vector<const AppEntry*> searchApps(const App& app, const std::string& query
         best = std::max(best, fuzzyScore(needle, e.keywords) * 0.7);
         best = std::max(best, fuzzyScore(needle, e.id) * 0.6);
         if (best <= 0 && lowerCopy(e.comment).find(needle) != std::string::npos) best = 120;
-        if (best > 0) scored.emplace_back(best, &e);
+        if (best > 0) scored.emplace_back(best + appUsageBoost(e.id), &e);
     }
     std::stable_sort(scored.begin(), scored.end(), [](const auto& a, const auto& b) {
         return a.first != b.first ? a.first > b.first : strcasecmp(a.second->name.c_str(), b.second->name.c_str()) < 0;
@@ -246,7 +289,7 @@ std::vector<const AppEntry*> searchApps(const App& app, const std::string& query
 }
 
 std::vector<std::string> launcherActions() {
-    std::vector<std::string> out = {"dark", "light", "wallpaper", "wipeclipboard", "clearcache", "forcequit"};
+    std::vector<std::string> out = {"dark", "light", "wallpaper", "lock", "settings", "controlcenter", "dnd", "nightlight", "screenshot", "wipeclipboard", "clearcache", "forcequit"};
     const std::string dir = configDir() + "/actions";
     if (DIR* d = opendir(dir.c_str())) {
         while (const dirent* e = readdir(d)) {
@@ -272,6 +315,24 @@ void runLauncherAction(App& app, const std::string& name, const std::string& arg
     } else if (name == "wallpaper") {
         closeLauncher(app);
         openSelector(app);
+    } else if (name == "lock") {
+        closeLauncher(app);
+        startLock();
+    } else if (name == "settings") {
+        closeLauncher(app);
+        toggleSettings();
+    } else if (name == "controlcenter") {
+        closeLauncher(app);
+        toggleControlCenter(app, false, {}, -1);
+    } else if (name == "dnd") {
+        closeLauncher(app);
+        setDoNotDisturb(app, !app.cfg.doNotDisturb);
+    } else if (name == "nightlight") {
+        closeLauncher(app);
+        ccRunScript("toggle", "night");
+    } else if (name == "screenshot") {
+        closeLauncher(app);
+        openCapture(app, false, 0);
     } else if (name == "forcequit") {
         closeLauncher(app);
         openForceQuit(app);
@@ -493,18 +554,7 @@ int g_clipFd = -1;
 int g_clipWrite = -1;
 
 void copyToClipboard(const std::string& text) {
-    int p[2];
-    if (pipe(p) < 0) return;
-    if (fork() == 0) {
-        childSignalReset();
-        close(p[1]);
-        dup2(p[0], STDIN_FILENO);
-        execlp("wl-copy", "wl-copy", nullptr);
-        _exit(127);
-    }
-    close(p[0]);
-    (void)!write(p[1], text.data(), text.size());
-    close(p[1]);
+    clipboard::copy(text);
 }
 
 bool clipIsImage(const std::string& line) { return line.find("[[ binary data") != std::string::npos && line.rfind("]]") != std::string::npos; }
@@ -887,6 +937,7 @@ bool hasBinaryInPath(const char* name) {
 }
 
 void launchAppEntry(const App& app, const AppEntry& e) {
+    noteAppLaunch(e.id);
     const char* cwd = e.workDir.empty() ? nullptr : e.workDir.c_str();
     if (e.terminal) {
         const std::string cmd = stripFieldCodes(e.exec);
@@ -1996,13 +2047,6 @@ size_t prevChar(const std::string& s, size_t pos) {
     while (pos > 0 && (static_cast<unsigned char>(s[pos]) & 0xC0) == 0x80) pos--;
     return pos;
 }
-size_t nextChar(const std::string& s, size_t pos) {
-    if (pos >= s.size()) return s.size();
-    pos++;
-    while (pos < s.size() && (static_cast<unsigned char>(s[pos]) & 0xC0) == 0x80) pos++;
-    return pos;
-}
-
 void launcherMoveSelection(App& app, int delta) {
     Launcher& L = app.launcher;
     if (L.results.empty()) return;
