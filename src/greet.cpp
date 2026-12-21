@@ -122,7 +122,7 @@ bool writeAtomic(const std::string& path, const std::string& data, mode_t mode =
     return ok;
 }
 // ---- colours and the look -----------------------------------------------------------------------------------------------------------
-std::map<std::string, Color> g_colors;
+std::map<std::string, Color, std::less<>> g_colors;  // transparent lookup: no temporary string
 Color color(const std::string& n) {
     const auto it = g_colors.find(n);
     if (it != g_colors.end()) return it->second;

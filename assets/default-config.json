@@ -64,6 +64,8 @@
   "notificationPosition": "top_right",
   "clock24": 1,
   "clockDate": 1,
+  "clockWorld": 1,
+  "clockPomodoro": 1,
   "workspaceApps": 0,
   "batteryPercent": 1,
   "templateKitty": 1,

@@ -236,6 +236,7 @@ struct App {
     std::string terminal = "kitty";
     int focus = 0;
     bool searchOpen = false;  // the search field is shown (the header has its icon when it is not)
+    double searchT = 0, searchV = 0;  // how far the search button has grown into its field (a spring, like the search in Settings)
     bool openWithSetDefault = false;  // the next application picked from Open With becomes the default for the file's type
     bool openWithCustom = false;      // the custom command row is on (its field is in a dialog)
     std::string customCommand;        // the last custom command typed
@@ -270,6 +271,11 @@ struct App {
     wl_data_source* dragSource = nullptr;
     wl_surface* dragIcon = nullptr;
     std::vector<std::string> dragPaths;
+    struct DragTransfer {
+        std::string data;
+        Clock::time_point retiredAt{};
+    };
+    std::map<wl_data_source*, DragTransfer> dragTransfers;
     uint32_t dragAction = 0;
     struct OfferInfo { std::set<std::string> mimes; uint32_t actions = 0; };
     std::map<wl_data_offer*, OfferInfo> offers;
@@ -280,7 +286,7 @@ struct App {
     std::string dndDest;
     int dndReadFd = -1;
     std::string dndBuf, dndReadDest;
-    uint32_t dndReadAction = 0;
+    uint32_t dndReadAction = 0, dndReadFinishAction = 0;
     wl_data_offer* dndReadOffer = nullptr;
     Clock::time_point dndReadAt{};
     Rect sidebar;

@@ -521,10 +521,19 @@ void drawAudioMenu(App& app) {
     PopupFrame frame;
     if (!popupCanvasBegin(frame, "rei-audio-menu", A.cardW, static_cast<int>(area), A.scale, &app, &A.rendering)) return;
     const double rev = std::max(0.0, A.anim.reveal);
-    if (rev > 0.001) {
+    if (rev > 0.001 || A.anim.phase == kPopIn) {
         cairo_identity_matrix(frame.cr);
-        popPaintGrown(frame.cr, rev, A.ox + room, A.oy + room, A.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8), [&] {
-            cairo_t* cr = frame.cr;
+        const std::string akey = std::to_string(A.tab) + ":" + std::to_string(A.hover) + ":" + std::to_string(A.scroll) + ":" + std::to_string(static_cast<int>(h)) + ":" + std::to_string(A.items.size()) + ":" + std::to_string(A.drag) + ":" + std::to_string(A.dragPct);
+        static std::string lastAmKey;
+        const bool aDynamic = A.ta.fading || A.layoutMoving || A.band.busy();
+        if (!aDynamic && akey != lastAmKey) { lastAmKey = akey; A.rendering.invalidateCache(); }
+        const int bx = std::max(0, static_cast<int>(std::floor(room - kLaunShadow)));
+        const int by = std::max(0, static_cast<int>(std::floor(room + A.cardTop - kLaunShadow)));
+        const int bw = std::min(frame.W - bx, static_cast<int>(std::ceil(A.cardW + 2 * kLaunShadow)));
+        const int bh = std::min(frame.H - by, static_cast<int>(std::ceil(h + 2 * kLaunShadow + 4)));
+        popPaintCached(A.rendering, frame.cr, A.scale.factor(), A.anim.phase, rev, A.ox + room, A.oy + room,
+                       A.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8),
+                       bx, by, bw, bh, room + A.cardW / 2.0, room + A.cardTop + h / 2.0, [&](cairo_t* cr) {
             cairo_save(cr);
             cairo_translate(cr, room, room + A.cardTop);
             amCardPaint(app, cr, h);
@@ -543,7 +552,7 @@ void drawAudioMenu(App& app) {
             cairo_restore(cr);
             g_object_unref(layout);
             cairo_restore(cr);
-        });
+        }, !aDynamic);
     }
     amCommit(app, frame, rev, h);
 }
@@ -675,7 +684,6 @@ bool audioIconPressed(const App& app) {
 void tickAudioMenu(App& app, std::chrono::steady_clock::time_point now) {
     AudioMenu& A = app.amenu;
     if (!A.open() || !A.configured) return;
-    if (A.anim.phase != kPopGone && A.rendering.waiting()) return;
     bool moving = false;
     if (popTick(A.anim, now, moving)) { closeAudioMenu(app); return; }
     if (A.band.step() || moving || A.layoutMoving) drawAudioMenu(app);

@@ -458,6 +458,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
     if (state != WL_POINTER_BUTTON_STATE_PRESSED) {
         if (button == kBtnLeft && app->launcher.selDrag) app->launcher.selDrag = false;
         if (button == kBtnLeft && app->sel.qDrag) app->sel.qDrag = false;
+        if (button == kBtnLeft && app->sel.setDrag >= 0) selSetRelease(*app);
         if (button == kBtnLeft && app->media.drag != 0) mediaPanelRelease(*app);
         if (button == kBtnLeft && app->cc.drag != 0) ccRelease(*app);
         if (button == kBtnLeft && app->clockP.sliding) app->clockP.sliding = false;

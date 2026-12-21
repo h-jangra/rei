@@ -306,11 +306,19 @@ void updateCursor() {
         if (!g.cursorHidden) { wl_pointer_set_cursor(g.pointer, g.enterSerial, nullptr, 0, 0); g.cursorHidden = true; }
         return;
     }
+    int cropZone = -1;
+    if (g_ed.active) {
+        if (g_ed.drag == EditorState::DragCrop) cropZone = g_ed.cropHandle;
+        else if (g.hoverId >= EdCropHandleBase && g.hoverId < EdCropHandleBase + CropZones) cropZone = g.hoverId - EdCropHandleBase;
+    }
     const bool nearHandle = g_ed.active && g.hoverId == EdTimeline && edHitHandle(g.px) != 0;
-    int shape = g_ed.active && (g_ed.drag == EditorState::DragStart || g_ed.drag == EditorState::DragEnd || nearHandle)
-                    ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE
-                : g.hoverId == None || g.hoverId == Canvas ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT
-                : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
+    int shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
+    if (cropZone == CropN || cropZone == CropS) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE;
+    else if (cropZone == CropE || cropZone == CropW) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE;
+    else if (cropZone == CropNW || cropZone == CropSE) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NWSE_RESIZE;
+    else if (cropZone >= 0) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NESW_RESIZE;
+    else if (g_ed.active && (g_ed.drag == EditorState::DragStart || g_ed.drag == EditorState::DragEnd || nearHandle)) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE;
+    else if (g.hoverId != None && g.hoverId != Canvas) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_POINTER;
     if (shape == g.cursorShape && !g.cursorHidden) return;
     g.cursorHidden = false;
     g.cursorShape = shape;
@@ -344,7 +352,6 @@ void onClick(uint32_t button) {
     touch();
     if (button != 0x110) return;
     if (g_ed.active) {
-        if (g_ed.editingTime >= 0) edCommitTimeEdit();
         switch (g.hoverId) {
             case BtnOpen: startOpenDialog(); return;
             case BtnEdit: toggleEditor(); return;

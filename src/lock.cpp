@@ -95,7 +95,7 @@ std::string assetsDir() {
     const std::string data = d && *d ? d : homeDir() + "/.local/share";
     return data + "/rei/runtime/assets";  // installed files (the user's settings stay one level up)
 }
-std::map<std::string, Color> g_colors;
+std::map<std::string, Color, std::less<>> g_colors;  // transparent lookup: no temporary string
 std::string g_iconStyle = "filled-color";
 void loadColors() {
     std::ifstream f(stateDir() + "/generated/colors.json");
@@ -126,6 +126,10 @@ void loadColors() {
     }
 }
 Color themeColor(const std::string& n, const Color& fallback) {
+    if (n.size() == 7 && n[0] == '#') {  // a color of your own, like #1e1e2e
+        const unsigned v = static_cast<unsigned>(std::strtoul(n.c_str() + 1, nullptr, 16));
+        return {((v >> 16) & 255) / 255.0, ((v >> 8) & 255) / 255.0, (v & 255) / 255.0};
+    }
     auto it = g_colors.find(n);
     return it != g_colors.end() ? it->second : fallback;
 }
@@ -768,40 +772,56 @@ void drawPowerGlyph(cairo_t* cr, double cx, double cy, double scale, const Color
     cairo_restore(cr);
 }
 
-// Draws text centered inside [spanStart, spanEnd] and vertically centered at centerY with ink height matching targetH.
-void drawSizedDisplayText(cairo_t* cr, const std::string& s, double spanStart, double spanEnd, double centerY, double targetH, const Color& c, double alpha) {
-    auto measure = [&](double px, PangoRectangle& ink) {
-        PangoLayout* l = pango_cairo_create_layout(cr);
-        PangoFontDescription* d = pango_font_description_from_string("Sans SemiBold");
-        pango_font_description_set_absolute_size(d, px * PANGO_SCALE);
-        pango_layout_set_font_description(l, d);
-        pango_font_description_free(d);
-        pango_layout_set_text(l, s.c_str(), -1);
-        pango_layout_get_pixel_extents(l, &ink, nullptr);
-        return l;
+// The greeter's "Pixel" face: hours over minutes in the chunky display digits, each cut out of the one before,
+// at three quarters of the greeter's size. x, y: top-left of the 276 x 264 design box; scale: its size on screen.
+constexpr double kPixelNatW = 276, kPixelNatH = 264, kPixelClockScale = 0.6375;
+void paintPixelClock(cairo_t* cr, const tm& lt, double x, double y, double scale) {
+    const double nw = kPixelNatW, nh = kPixelNatH;
+    const double tile = nw * 0.66, tileH = nh * 0.66, glyph = nh * 0.66, fringe = nw * 0.026;
+    const double gx[4] = {0, nw * 0.30, 0, nw * 0.30};
+    const double gy[4] = {nh * -0.04, nh * -0.04, nh * 0.42, nh * 0.42};
+    char hm[8];
+    std::snprintf(hm, sizeof hm, "%02d%02d", g.clock24 ? lt.tm_hour : (lt.tm_hour % 12 == 0 ? 12 : lt.tm_hour % 12), lt.tm_min);
+    cairo_save(cr);
+    cairo_translate(cr, x, y);
+    cairo_scale(cr, scale, scale);
+    PangoLayout* layout = pango_cairo_create_layout(cr);
+    PangoFontDescription* fd = pango_font_description_new();
+    pango_font_description_set_family(fd, kDisplayFamily);
+    pango_font_description_set_weight(fd, static_cast<PangoWeight>(1000));
+    pango_font_description_set_variations(fd, "wght=1000");
+    pango_font_description_set_absolute_size(fd, glyph * PANGO_SCALE);
+    pango_layout_set_font_description(layout, fd);
+    pango_font_description_free(fd);
+    const auto digitPath = [&](int i) {
+        const char one[2] = {hm[i], 0};
+        pango_layout_set_text(layout, one, -1);
+        int lw = 0, lh = 0;
+        pango_layout_get_pixel_size(layout, &lw, &lh);
+        cairo_move_to(cr, gx[i] + (tile - lw) / 2.0, gy[i] + (tileH - lh) / 2.0);
+        pango_cairo_layout_path(cr, layout);
     };
-
-    PangoRectangle probeInk{};
-    if (PangoLayout* probe = measure(100.0, probeInk)) g_object_unref(probe);
-    const int probeH = std::max(1, probeInk.height);
-    double px = 100.0 * (targetH / probeH);
-
-    const double maxW = std::max(40.0, spanEnd - spanStart);
-    PangoRectangle ink{};
-    PangoLayout* l = measure(px, ink);
-    if (ink.width > maxW && ink.width > 0) {
-        px *= maxW / ink.width;
-        g_object_unref(l);
-        l = measure(px, ink);
+    const Color soft = themeColor("primary_container", {0x52 / 255.0, 0x47 / 255.0, 0x6a / 255.0});
+    const Color bold = themeColor("primary", {0xcb / 255.0, 0xa6 / 255.0, 0xf7 / 255.0});
+    cairo_push_group(cr);
+    for (int i = 0; i < 4; i++) {
+        if (i > 0) {
+            digitPath(i);
+            cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+            cairo_set_line_width(cr, fringe * 2);
+            cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+            cairo_stroke_preserve(cr);
+            cairo_fill(cr);
+            cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+        }
+        digitPath(i);
+        src(cr, i == 0 || i == 3 ? soft : bold);
+        cairo_fill(cr);
     }
-
-    const double spanMid = (spanStart + spanEnd) * 0.5;
-    const double x = std::round(spanMid - ink.width * 0.5 - ink.x);
-    const double y = std::round(centerY - ink.height * 0.5 - ink.y);
-    src(cr, c, alpha);
-    cairo_move_to(cr, x, y);
-    pango_cairo_show_layout(cr, l);
-    g_object_unref(l);
+    cairo_pop_group_to_source(cr);
+    cairo_paint(cr);
+    g_object_unref(layout);
+    cairo_restore(cr);
 }
 
 std::map<std::string, cairo_surface_t*> g_bgGradCache;
@@ -898,7 +918,7 @@ void paintFrame(cairo_t* cr, int W, int H, const std::string& connector = {}) {
 
         const std::string uname = !g_profile.user.empty() ? g_profile.user : (!g_profile.name.empty() ? g_profile.name : "user");
         controlHex(l.hostHex, false);
-        double fontPx = 16.0 * l.scale;
+        double fontPx = 18.0 * l.scale;
         const double maxW = l.hexW - 20.0 * l.scale;
         TextSize ts = text(cr, uname, 0, 0, fontPx, true, pal.badgeText, 1.0, false);
         if (ts.w > maxW) {
@@ -916,19 +936,15 @@ void paintFrame(cairo_t* cr, int W, int H, const std::string& connector = {}) {
         drawPowerGlyph(cr, powerC.x, powerC.y, l.scale, pal.badgeText);
     }
 
-    // 3. Date (left) and Time (right) sized proportionally beside the grid.
+    // 3. The time in the greeter's pixel digits, at the bottom edge opposite the hostname (no day or date).
     {
         const time_t now = time(nullptr);
         tm lt{};
         localtime_r(&now, &lt);
-        char dateBuf[64]{};
-        std::strftime(dateBuf, sizeof dateBuf, "%a, %b %-d", &lt);
-        char timeBuf[64]{};
-        if (g.clock24) std::strftime(timeBuf, sizeof timeBuf, "%H:%M", &lt);
-        else std::strftime(timeBuf, sizeof timeBuf, "%-I:%M %p", &lt);
-
-        drawSizedDisplayText(cr, dateBuf, l.leftSpanStart, l.leftSpanEnd, l.cy, l.dateTimeH, pal.textPrimary, 0.95);
-        drawSizedDisplayText(cr, timeBuf, l.rightSpanStart, l.rightSpanEnd, l.cy, l.dateTimeH, pal.textPrimary, 0.95);
+        const double clockScale = kPixelClockScale * l.scale;
+        const double clockW = kPixelNatW * clockScale, clockH = kPixelNatH * clockScale;
+        const double edgePad = std::max(0.0, l.hostHex.y - l.hexH * 0.5);  // the same margin the hostname hex keeps
+        paintPixelClock(cr, lt, l.cx - clockW * 0.5, l.H - edgePad - clockH, clockScale);
     }
 
     // 3. Symmetrical 9-tile honeycomb hexagonal interactive grid.
@@ -1614,7 +1630,7 @@ void readAnimConfig() {
     if (jsonValue(cfg, "animEnabled", v) && v == "0") g.animMode = LockAnim::None;
     double speed = 100;
     if (jsonValue(cfg, "animSpeed", v) && !v.empty()) speed = std::clamp(std::atof(v.c_str()), 50.0, 200.0);
-    g.animSpeed = speed / 100.0;
+    g.animSpeed = speed * 0.9 / 100.0;  // the same calibration as the shell: 100 % is 10 % slower than the raw number
     g_patternOn = jsonValue(cfg, "patternWallpaper", v) && v == "1";
     if (jsonValue(cfg, "patternStyle", v) && !v.empty()) g_patternStyle = v;
     if (jsonValue(cfg, "patternBackground", v) && !v.empty()) g_patternBackground = v;

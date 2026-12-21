@@ -262,7 +262,38 @@ std::vector<std::string> centerModules(const App& app) {
     if (islandActive(app)) return {"island"};
     return app.cfg.layoutCenter;
 }
+double moduleWidthImpl(const App& app, const Bar& bar, const std::string& m);
+// One layout asks for the same module's width three or four times (to place it, to sum the zone,
+// to size its cell). The answer cannot change while the layout runs, so it is computed once.
+struct LayoutMemo {
+    bool active = false;
+    const App* app = nullptr;
+    const Bar* bar = nullptr;
+    std::map<std::string, double, std::less<>> width;
+};
+LayoutMemo g_layoutMemo;
+struct LayoutMemoScope {
+    LayoutMemoScope(const App& a, const Bar& b) {
+        g_layoutMemo.active = true;
+        g_layoutMemo.app = &a;
+        g_layoutMemo.bar = &b;
+        g_layoutMemo.width.clear();
+    }
+    ~LayoutMemoScope() {
+        g_layoutMemo.active = false;
+        g_layoutMemo.width.clear();
+    }
+};
 double moduleWidth(const App& app, const Bar& bar, const std::string& m) {
+    if (g_layoutMemo.active && g_layoutMemo.app == &app && g_layoutMemo.bar == &bar) {
+        if (const auto it = g_layoutMemo.width.find(m); it != g_layoutMemo.width.end()) return it->second;
+        const double w = moduleWidthImpl(app, bar, m);
+        g_layoutMemo.width.emplace(m, w);
+        return w;
+    }
+    return moduleWidthImpl(app, bar, m);
+}
+double moduleWidthImpl(const App& app, const Bar& bar, const std::string& m) {
     if (m == "island") return islandActive(app) ? islandW(app) : 0;
     if (m == "workspaces") return wsPlacement(bar, wsTotalW(app, bar), false).total;
     if (m == "media") return !mediaBarVisible(app) ? 0 : mediaHorizontalCompact(app) ? kMediaCompactWidth : musicW(app);
@@ -362,7 +393,7 @@ double edgePad(const App& app, const std::string& m) {
     return std::max(0.0, (kBarHeight - h) / 2.0);
 }
 
-void layoutBar(Bar& bar) {
+void layoutBarImpl(Bar& bar, const std::vector<std::string>& numL, const std::vector<std::string>& numC, const std::vector<std::string>& numR) {
     const App& app = *bar.app;
     bar.slot.clear();
     bar.groups.clear();
@@ -392,8 +423,6 @@ void layoutBar(Bar& bar) {
         return w;
     };
 
-    int dividerN = 0;
-    const auto numL = numberDividers(app.cfg.layoutLeft, dividerN), numC = numberDividers(app.cfg.barStyle == "notch" && !sideBar(app) ? app.cfg.layoutCenter : centerModules(app), dividerN), numR = numberDividers(app.cfg.layoutRight, dividerN);
     if (app.cfg.barStyle == "split" && !sideBar(app)) {
         const auto l = live(numL), c = live(numC), r = live(numR);
         const double sl = span(l), sc = span(c), sr = span(r);
@@ -426,6 +455,30 @@ void layoutBar(Bar& bar) {
 
     const auto center = live(numC);
     flow(center, (W - span(center)) / 2.0);
+}
+
+// The layout is a pure function of the bar's width, the config and the width of every module: if
+// none of them changed, the slots, cells and segments of the last layout are still right.
+void layoutBar(Bar& bar) {
+    const App& app = *bar.app;
+    LayoutMemoScope memo(app, bar);
+    int dividerN = 0;
+    const auto numL = numberDividers(app.cfg.layoutLeft, dividerN);
+    const auto numC = numberDividers(app.cfg.barStyle == "notch" && !sideBar(app) ? app.cfg.layoutCenter : centerModules(app), dividerN);
+    const auto numR = numberDividers(app.cfg.layoutRight, dividerN);
+    std::string key = std::to_string(g_cfgRevision) + ":" + std::to_string(bar.width);
+    for (const auto* list : {&numL, &numC, &numR}) {
+        for (const auto& m : *list) {
+            const double w = moduleWidth(app, bar, m);
+            key += m;
+            key.push_back('\x1f');
+            key.append(reinterpret_cast<const char*>(&w), sizeof w);
+        }
+    }
+    if (key != bar.layoutKey) {
+        bar.layoutKey = std::move(key);
+        layoutBarImpl(bar, numL, numC, numR);
+    }
 }
 
 bool hasSlot(const Bar& bar, const char* m) { return bar.slot.count(m) > 0; }

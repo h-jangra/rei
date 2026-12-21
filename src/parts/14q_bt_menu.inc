@@ -53,7 +53,7 @@ std::chrono::steady_clock::time_point btWake(const App& app) {
     if (B.nextRead != std::chrono::steady_clock::time_point{}) when = std::min(when, B.nextRead);
     if (app.btMenu.open()) {
         when = std::min(when, app.btMenu.nextList);
-        if (app.btMenu.configured) when = std::min(when, popWake(app.btMenu.anim.phase, app.btMenu.anim.settleAt, std::chrono::steady_clock::now()));
+        if (app.btMenu.configured) when = std::min(when, popupAnimWake(app.btMenu.rendering, app.btMenu.anim.phase, app.btMenu.anim.settleAt, app.btMenu.bubbleMoving, app, std::chrono::steady_clock::now()));
     }
     return when;
 }
@@ -314,27 +314,34 @@ void btDrawItem(App& app, cairo_t* cr, PangoLayout* L, size_t k) {
 void drawBtMenu(App& app) {
     BtMenu& M = app.btMenu;
     if (!M.open() || !M.configured) return;
+    if (M.rendering.defer([&app] { drawBtMenu(app); })) return;
     PopupFrame frame;
-    if (!popupCanvasBegin(frame, "rei-bt-menu", M.cardW, M.cardH, M.scale)) return;
+    if (!popupCanvasBegin(frame, "rei-bt-menu", M.cardW, M.cardH, M.scale, &app, &M.rendering)) return;
     const double rev = std::max(0.0, M.anim.reveal);
-    if (rev > 0.001) {
+    if (rev > 0.001 || M.anim.phase == kPopIn) {
         cairo_identity_matrix(frame.cr);
         const double room = kTmRoom;
-        popPaintGrown(frame.cr, rev, M.ox + room, M.oy + room, M.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8), [&] {
-            cairo_save(frame.cr);
-            cairo_translate(frame.cr, room, room);
-            popupCardPaint(app, frame.cr, M.cardW, M.cardH, kBtRadius);
-            PangoLayout* L = pango_cairo_create_layout(frame.cr);
-            btDrawHero(app, frame.cr, L);
-            cairo_save(frame.cr);
-            roundedRect(frame.cr, 0, 0, M.cardW, M.cardH, kBtRadius);
-            cairo_clip(frame.cr);
-            for (size_t k = 0; k < M.items.size(); k++) btDrawItem(app, frame.cr, L, k);
-            cairo_restore(frame.cr);
+        const std::string bkey = std::to_string(M.hover) + ":" + std::to_string(M.pressed) + ":" + std::to_string(M.items.size()) + ":" + std::to_string(M.cardW) + "x" + std::to_string(M.cardH);
+        static std::string lastBtKey;
+        const bool bDynamic = M.bubbleMoving;
+        if (!bDynamic && bkey != lastBtKey) { lastBtKey = bkey; M.rendering.invalidateCache(); }
+        popPaintCached(M.rendering, frame.cr, M.scale.factor(), M.anim.phase, rev, M.ox + room, M.oy + room,
+                       M.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8),
+                       0, 0, frame.W, frame.H, frame.W / 2.0, frame.H / 2.0, [&](cairo_t* cr) {
+            cairo_save(cr);
+            cairo_translate(cr, room, room);
+            popupCardPaint(app, cr, M.cardW, M.cardH, kBtRadius);
+            PangoLayout* L = pango_cairo_create_layout(cr);
+            btDrawHero(app, cr, L);
+            cairo_save(cr);
+            roundedRect(cr, 0, 0, M.cardW, M.cardH, kBtRadius);
+            cairo_clip(cr);
+            for (size_t k = 0; k < M.items.size(); k++) btDrawItem(app, cr, L, k);
+            cairo_restore(cr);
             g_object_unref(L);
-            if (!M.bubble.key.empty()) M.bubbleMoving = bubbleDraw(frame.cr, M.bubble, {app.color("surface").r, app.color("surface").g, app.color("surface").b}, {app.color("on_surface").r, app.color("on_surface").g, app.color("on_surface").b});
-            cairo_restore(frame.cr);
-        });
+            if (!M.bubble.key.empty()) M.bubbleMoving = bubbleDraw(cr, M.bubble, {app.color("surface").r, app.color("surface").g, app.color("surface").b}, {app.color("on_surface").r, app.color("on_surface").g, app.color("on_surface").b});
+            cairo_restore(cr);
+        }, !bDynamic);
     }
     popupFrameCommit(app, frame, M.surface, M.blur, M.cardW, M.cardH, kBtRadius);
 }
@@ -345,6 +352,7 @@ void closeBtMenu(App& app) {
     if (M.layer) zwlr_layer_surface_v1_destroy(M.layer);
     releaseBlurSurface(M.blur);
     hidpi::detach(M.scale);
+    M.rendering.clear();
     wl_surface_destroy(M.surface);
     M.surface = nullptr;
     M.layer = nullptr;

@@ -24,9 +24,10 @@ double easeInOutCubic(double t) { return t < 0.5 ? 4 * t * t * t : 1 - std::pow(
 
 void paintWallpaperFrame(Bar& bar, App& app, cairo_surface_t* from, cairo_surface_t* to, const std::string& kind, double e) {
     const int w = bar.wpW, h = bar.wpH;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, w, h, bar.wpScale.factor(), "rei-wallpaper-frame")) return;
-    cairo_t* cr = mkcr(hf.surface);
+    hidpi::FrameSlot* slot = hidpi::acquire(bar.wpFrames, app.shm, w, h, bar.wpScale.factor(), "rei-wallpaper-frame");
+    hidpi::Frame temporary;  // every frame is painted, even when both slots are still with the compositor
+    cairo_t* cr = slot ? mkcr(slot->frame.surface) : hidpi::begin(temporary, w, h, bar.wpScale.factor(), "rei-wallpaper-frame") ? mkcr(temporary.surface) : nullptr;
+    if (!cr) return;
     const double W = w, H = h, feather = 180;
     if (e >= 1.0) {
         cairo_set_source_surface(cr, to, 0, 0);
@@ -115,13 +116,41 @@ void paintWallpaperFrame(Bar& bar, App& app, cairo_surface_t* from, cairo_surfac
         }
     }
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
-    if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, &bar);
-    hidpi::present(bar.wpSurface, buffer, hf, bar.wpScale);
+    if (slot) {
+        cairo_surface_flush(slot->frame.surface);
+        slot->busy = true;
+        hidpi::present(bar.wpSurface, slot->output, slot->frame, bar.wpScale);
+    } else if (wl_buffer* buffer = hidpi::buffer(temporary, app.shm)) {
+        wl_buffer_add_listener(buffer, &kBufferListener, &bar);
+        hidpi::present(bar.wpSurface, buffer, temporary, bar.wpScale);
+    }
+}
+
+void onWpFrameDone(void* data, wl_callback* cb, uint32_t) {
+    auto* bar = static_cast<Bar*>(data);
+    wl_callback_destroy(cb);
+    if (bar->wpFrameCb == cb) bar->wpFrameCb = nullptr;
+    bar->wpFramePending = false;
+}
+const wl_callback_listener kWpFrameListener = {onWpFrameDone};
+
+void requestWallpaperFrame(Bar& bar, std::chrono::steady_clock::time_point now) {
+    if (bar.wpFrameCb) { wl_callback_destroy(bar.wpFrameCb); bar.wpFrameCb = nullptr; }
+    if (!bar.wpSurface) { bar.wpFramePending = false; return; }
+    bar.wpFrameCb = wl_surface_frame(bar.wpSurface);
+    if (bar.wpFrameCb) {
+        wl_callback_add_listener(bar.wpFrameCb, &kWpFrameListener, &bar);
+        bar.wpFramePending = true;
+        bar.wpFrameAt = now;
+    } else {
+        bar.wpFramePending = false;
+    }
 }
 
 void cancelWallpaperAnim(Bar& bar) {
+    if (bar.animFrom || bar.animTo) bar.wpFramesRelease = true;
+    if (bar.wpFrameCb) { wl_callback_destroy(bar.wpFrameCb); bar.wpFrameCb = nullptr; }
+    bar.wpFramePending = false;
     bar.wpJob.reset();
 #ifdef REI_HAVE_WALLPAPER_EGL
     bar.wpTransition.reset();
@@ -174,6 +203,14 @@ void collectWallpaperJobs(App& app) {
 }
 
 bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point now) {
+    if (bar.wpFramesRelease) {  // the transition is over: give the buffers back when the compositor is done with them
+        bool busy = false;
+        for (auto& s : bar.wpFrames) busy = busy || s.busy;
+        if (!busy) {
+            for (auto& s : bar.wpFrames) s.clear();
+            bar.wpFramesRelease = false;
+        }
+    }
     if (!bar.animTo || !bar.animFrom) return false;
     const double t = std::chrono::duration<double, std::milli>(now - bar.animStart).count() / bar.animMs;
     if (t >= 1.0) {
@@ -185,17 +222,23 @@ bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point
         malloc_trim(0);
         return false;
     }
-    // Advance by display refresh cadence without accumulating frame-render jitter.
-    if (now < bar.animNext) return true;
+    // Pace with the compositor's frame callback so both EGL and SHM transitions align with vblank;
+    // fall back to a display-cadence timer if a callback is delayed past 100 ms.
+    if (bar.wpFramePending && now - bar.wpFrameAt < std::chrono::milliseconds(100)) return true;
+    bar.wpFramePending = false;
     const auto step = std::chrono::microseconds(app.refreshHz > 30 ? 1000000 / app.refreshHz : 16667);
-    bar.animNext = std::max(now, bar.animNext + step);
+    bar.animNext = std::max(now + step, bar.animNext + step);
     const double progress = easeInOutCubic(std::max(0.0, t));
 #ifdef REI_HAVE_WALLPAPER_EGL
     if (bar.wpTransition) {
+        requestWallpaperFrame(bar, now);
         if (bar.wpTransition->paint(static_cast<float>(progress))) return true;
+        if (bar.wpFrameCb) { wl_callback_destroy(bar.wpFrameCb); bar.wpFrameCb = nullptr; }
+        bar.wpFramePending = false;
         bar.wpTransition.reset();
     }
 #endif
+    requestWallpaperFrame(bar, now);
     paintWallpaperFrame(bar, app, bar.animFrom, bar.animTo, bar.animKind, progress);
     return true;
 }
@@ -322,6 +365,8 @@ void destroyBar(Bar& bar) {
     for (auto& st : bar.corners) destroyStrip(st);
     if (bar.app->hoverBar == &bar) bar.app->hoverBar = nullptr;
     cancelWallpaperAnim(bar);
+    for (auto& s : bar.wpFrames) s.clear();  // the bar is going away: nothing will release them later
+    bar.wpFramesRelease = false;
     if (bar.wpLayer) zwlr_layer_surface_v1_destroy(bar.wpLayer);
     hidpi::detach(bar.wpScale);
     if (bar.wpSurface) wl_surface_destroy(bar.wpSurface);
@@ -330,6 +375,7 @@ void destroyBar(Bar& bar) {
     hidpi::detach(bar.scale);
     if (bar.surface) wl_surface_destroy(bar.surface);
     if (bar.shLayer) zwlr_layer_surface_v1_destroy(bar.shLayer);
+    for (auto& s : bar.shFrames) s.clear();
     hidpi::detach(bar.shScale);
     if (bar.shSurface) wl_surface_destroy(bar.shSurface);
     if (bar.output) wl_output_destroy(bar.output);
@@ -726,6 +772,7 @@ void applyFrame(Bar& bar) {
 
 void placeNotifSurface(App& app);
 void applyConfig(App& app) {
+    ++g_cfgRevision;  // every cached look or layout is dropped: the config changed as a whole
     if (app.renderingOptimized != static_cast<bool>(app.cfg.renderOptimizations)) {
         app.renderingOptimized = app.cfg.renderOptimizations;
         if (app.launcher.open()) app.launcher.contentDirty = app.launcher.redrawPending = true;

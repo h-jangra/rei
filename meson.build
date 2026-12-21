@@ -177,6 +177,13 @@ test('lifecycle', executable('lifecycle-test', 'tests/lifecycle/test_lifecycle.c
   dependencies: [wlproto_dep, common_deps, sdbus, threads],
   install: false), timeout: 60)
 
+# The bar layout cache (src/parts/02_layout_data.inc): a layout is reused while its inputs are equal.
+test('layout', executable('layout-test', 'tests/layout/test_layout.cpp',
+  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c',
+  cpp_args: ['-O0', '-g0'],
+  dependencies: [wlproto_dep, common_deps, sdbus, threads],
+  install: false), timeout: 60)
+
 # The separate programs of the shell are optional (meson_options.txt): `apps` says which ones are built.
 apps = get_option('apps')
 

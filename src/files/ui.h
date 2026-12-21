@@ -52,9 +52,9 @@ void discButton(cairo_t* cr, const Rect& r, int id, const char* ic, bool active 
     icon(cr, ic, r.x + (r.w - 22) / 2, r.y + (r.h - 22) / 2, 22, fg, enabled ? 1.0 : 0.38);
 }
 
-void drawField(cairo_t* cr, const Rect& r, int id, Field& f, int which, const std::string& placeholder, bool clearButton, bool searchIcon = true) {
+void drawField(cairo_t* cr, const Rect& r, int id, Field& f, int which, const std::string& placeholder, bool clearButton, bool searchIcon = true, double grow = 1) {
     const bool focused = g.focus == which, hov = hot(r, id);
-    const double radius = uimetric::kControl;
+    const double radius = r.h / 2 + (uimetric::kControl - r.h / 2) * grow;
     const Color bg = color(focused ? "surface_container_highest" : "surface_container_high");
     src(cr, hov && !focused ? mix(color("on_surface"), bg, 0.06) : bg);
     rrect(cr, r.x, r.y, r.w, r.h, radius);
@@ -62,12 +62,15 @@ void drawField(cairo_t* cr, const Rect& r, int id, Field& f, int which, const st
     if (focused) {
         src(cr, color("primary"));
         cairo_set_line_width(cr, 2);
-        rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, radius - 1);
+        rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, std::max(0.0, radius - 1));
         cairo_stroke(cr);
     }
-    if (searchIcon) icon(cr, "magnifer", r.x + 14, r.y + (r.h - 22) / 2, 22, color("on_surface_variant"));
+    const double iconX = r.x + (r.h - 22) / 2 + (14 - (r.h - 22) / 2) * grow;  // centred in the circle, then the field's inset
+    if (searchIcon) icon(cr, "magnifer", iconX, r.y + (r.h - 22) / 2, 22, color("on_surface_variant"));
     const double lead = searchIcon ? 44 : 18, tx = r.x + lead, tw = r.w - lead - (clearButton && !f.s.empty() ? 44 : 16);
     f.textX = tx;
+    const double fa = std::clamp((grow - 0.35) / 0.4, 0.0, 1.0);  // the text fades in only once the field has grown (like Settings)
+    if (fa <= 0) return;
     // A focused field with more text than room scrolls with the caret, so a long file name is all there (no "…" at the end).
     const double full = textWidth(f.s, 15, false);
     const double caretW = textWidth(f.s.substr(0, std::min(f.cur, f.s.size())), 15, false);
@@ -78,14 +81,14 @@ void drawField(cairo_t* cr, const Rect& r, int id, Field& f, int which, const st
     if (focused && f.anchor <= f.s.size() && f.anchor != f.cur) {  // the selection's highlight
         const size_t lo = std::min(f.anchor, f.cur), hi = std::max(f.anchor, f.cur);
         const double x0 = textWidth(f.s.substr(0, lo), 15, false), x1 = textWidth(f.s.substr(0, hi), 15, false);
-        src(cr, color("primary"), 0.35);
+        src(cr, color("primary"), 0.35 * fa);
         rrect(cr, tx + x0 - shift - 1, r.y + (r.h - 22) / 2, x1 - x0 + 2, 22, 5);
         cairo_fill(cr);
     }
-    if (f.s.empty()) text(cr, placeholder, tx, r.y + (r.h - 18) / 2, 15, false, color("on_surface_variant"), 0.7, tw);
-    else text(cr, f.s, tx - shift, r.y + (r.h - 18) / 2, 15, false, color("on_surface"), 1, shift > 0 ? 0 : tw);
+    if (f.s.empty()) text(cr, placeholder, tx, r.y + (r.h - 18) / 2, 15, false, color("on_surface_variant"), 0.7 * fa, tw);
+    else text(cr, f.s, tx - shift, r.y + (r.h - 18) / 2, 15, false, color("on_surface"), fa, shift > 0 ? 0 : tw);
     if (focused && g.caretOn && !(f.anchor <= f.s.size() && f.anchor != f.cur)) {
-        src(cr, color("on_surface"));
+        src(cr, color("on_surface"), fa);
         cairo_rectangle(cr, tx + std::clamp(caretW - shift, 0.0, tw), r.y + (r.h - 22) / 2, 2, 22);
         cairo_fill(cr);
     }
@@ -93,7 +96,7 @@ void drawField(cairo_t* cr, const Rect& r, int id, Field& f, int which, const st
     if (clearButton && !f.s.empty()) {
         const Rect x{r.x + r.w - 36, r.y + (r.h - 28) / 2, 28, 28};
         const bool xh = hot(x, SearchClear);
-        if (xh) { src(cr, color("on_surface"), 0.1); cairo_arc(cr, x.x + 14, x.y + 14, 14, 0, 2 * M_PI); cairo_fill(cr); }
+        if (xh) { src(cr, color("on_surface"), 0.1 * fa); cairo_arc(cr, x.x + 14, x.y + 14, 14, 0, 2 * M_PI); cairo_fill(cr); }
         icon(cr, "close-circle", x.x + 4, x.y + 4, 20, color("on_surface_variant"));
     }
 }
@@ -246,6 +249,20 @@ void drawCrumbs(cairo_t* cr, const Rect& r) {
     }
 }
 
+// The search button grows into its field and back (the same spring as the search in Settings).
+void stepSearchSpring(double dt) {
+    constexpr double kStiffness = 900, kDamping = 46, kStep = 1.0 / 240;
+    const double target = g.searchOpen ? 1.0 : 0.0;
+    if (g.searchT == target && g.searchV == 0) return;
+    for (double left = std::min(dt, 0.1); left > 0; left -= kStep) {
+        const double h = std::min(kStep, left);
+        g.searchV += (kStiffness * (target - g.searchT) - kDamping * g.searchV) * h;
+        g.searchT += g.searchV * h;
+    }
+    if (std::fabs(target - g.searchT) < 0.001 && std::fabs(g.searchV) < 0.02) { g.searchT = target; g.searchV = 0; }
+    else g.animating = true;
+}
+
 void drawHeader(cairo_t* cr, int W) {
     const double y = kPad, h = 44;
     double x = kPad;
@@ -263,13 +280,15 @@ void drawHeader(cairo_t* cr, int W) {
     const bool repo = !g.pick.on && isRepoRoot(pane().cwd);
     const double gitX = splitX - 6 - h;
     const double leftEdge = g.pick.on ? sortX : repo ? gitX : splitX;
-    const double searchW = !g.searchOpen ? h : g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
+    const double openW = g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
+    const double grow = std::clamp(g.searchT, 0.0, 1.0);
+    const double searchW = h + (openW - h) * grow;
     const double searchX = leftEdge - 12 - searchW;
     if (!g.split) drawCrumbs(cr, {x, y, searchX - 12 - x, h});
     if (repo) discButton(cr, {gitX, y, h, h}, BtnGit, "branching-paths-up", dashboardOpen());
     if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "mirror-left", g.split);
-    if (g.searchOpen) drawField(cr, {searchX, y, searchW, h}, SearchField, pane().search, 1, ("Search"), true);
-    else discButton(cr, {searchX, y, h, h}, SearchOpen, "magnifer");
+    drawField(cr, {searchX, y, searchW, h}, g.searchOpen ? SearchField : SearchOpen, pane().search, 1, ("Search"), true, true, grow);
+    if (g.searchT != (g.searchOpen ? 1.0 : 0.0)) g.animating = true;  // the morph is still running: the next frame is needed
     discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
     discButton(cr, {settingsX, y, h, h}, BtnSettings, "settings");
     discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);

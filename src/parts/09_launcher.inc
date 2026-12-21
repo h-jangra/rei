@@ -1365,8 +1365,9 @@ void paintLauncherGrid(App& app, cairo_t* cr, PangoLayout* layout, const LaunLay
     const double alpha = std::clamp(rev * 1.6, 0.0, 1.0);
     const double scale = 0.35 + 0.65 * rev;
     const double cx = g.px + g.pw / 2.0, cy = g.listTop + g.listH / 2.0;
+    const bool useGroup = alpha < 0.999;
     cairo_save(cr);
-    cairo_push_group(cr);
+    if (useGroup) cairo_push_group(cr);
     cairo_translate(cr, cx, cy);
     cairo_scale(cr, scale, scale);
     cairo_translate(cr, -cx, -cy);
@@ -1430,8 +1431,10 @@ void paintLauncherGrid(App& app, cairo_t* cr, PangoLayout* layout, const LaunLay
     pango_layout_set_width(layout, -1);
     pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
     pango_layout_set_alignment(layout, PANGO_ALIGN_LEFT);
-    cairo_pop_group_to_source(cr);
-    cairo_paint_with_alpha(cr, alpha);
+    if (useGroup) {
+        cairo_pop_group_to_source(cr);
+        cairo_paint_with_alpha(cr, alpha);
+    }
     cairo_restore(cr);
 }
 
@@ -1935,7 +1938,6 @@ void tickLauncher(App& app, std::chrono::steady_clock::time_point now) {
             if (was) L.contentDirty = L.redrawPending = true;
         }
     }
-    if (L.anim.phase != kPopGone && L.frameCallback) return;
     bool moving = false, prevMoving = false;
     if (popTick(L.anim, now, moving)) { closeLauncher(app); return; }
     if (popTick(L.prev, now, prevMoving)) { L.prev.phase = kPopOpen; L.prev.reveal = 0; prevMoving = true; }  // (the preview faded out: idle)
@@ -1948,12 +1950,7 @@ std::chrono::steady_clock::time_point launcherWake(const App& app) {
     if (!L.open() || !L.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
     if (L.anim.phase == kPopGone) return L.anim.settleAt;
-    if (L.frameCallback) {
-        auto wake = now + std::chrono::milliseconds(100);
-        if (launcherWaitsForRates(L)) wake = std::min(wake, L.convPoll);
-        return wake;
-    }
-    if (L.redrawPending) return now;
+    if (L.redrawPending && !L.frameCallback) return now;
     const bool animating = L.anim.phase == kPopIn || L.anim.phase == kPopOut ||
                            L.prev.phase == kPopIn || L.prev.phase == kPopOut ||
                            L.sliding || gridAnimating(L) || (L.previewOpen && L.prevBand.busy());

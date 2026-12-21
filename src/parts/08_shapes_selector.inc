@@ -89,6 +89,9 @@ bool isOnlineTile(const std::string& key) { return key.rfind("online:", 0) == 0;
 // A folder in the grid: "folder:<path>" opens it, "up:<path>" is the tile that goes back to the parent.
 bool isFolderTile(const std::string& key) { return key.rfind("folder:", 0) == 0 || key.rfind("up:", 0) == 0; }
 std::string folderTilePath(const std::string& key) { return key.substr(key.find(':') + 1); }
+// The generated Pattern Wallpaper, as the first card of All: one wallpaper-sized tile with the three styles.
+constexpr const char* kPatternTile = "pattern:";
+bool isPatternTile(const std::string& key) { return key == kPatternTile; }
 int totalRowsOf(size_t count) { return (static_cast<int>(count) + kCols - 1) / kCols; }
 const OnlineItem* onlineItemFor(const Selector& sel, const std::string& key) {
     for (const auto& it : sel.onlineItems) if (onlineTileKey(sel.onlineProvider, it.id) == key) return &it;
@@ -355,6 +358,7 @@ std::string baseName(const std::string& path, bool noExt) {
 std::string dirName(const std::string& path) { return path.substr(0, path.rfind('/') == std::string::npos ? 0 : path.rfind('/')); }
 
 void drawSelector(App& app);
+void closeSelector(App& app);
 void applyTheme(App& app, const std::string& wallpaper, bool clearOverrides = false);
 
 struct WallpaperDestination {
@@ -585,7 +589,6 @@ void rebuildSelectorList(App& app) {
     std::vector<std::string> base;
     if (key == "all") { for (const auto& p : sel.allFiles) base.push_back(p); }
     else if (key == "fav") { for (const auto& p : sel.favs) if (have.count(p)) base.push_back(p); }
-    else if (key == "recent") { for (const auto& p : sel.recents) if (have.count(p)) base.push_back(p); }
     else if (key.rfind("dir:", 0) == 0) { const std::string d = key.substr(4); for (const auto& p : sel.allFiles) if (p.rfind(d + "/", 0) == 0) base.push_back(p); }  // (a folder shows what is in the folders under it too)
     sel.files.clear();
     const std::string q = lowerCopy(sel.query);
@@ -595,6 +598,7 @@ void rebuildSelectorList(App& app) {
         std::vector<std::string> folders;
         for (const std::string& f : wallpaperFolders(dir)) folders.push_back("folder:" + f);
         const std::vector<std::string> pics = listWallpapers(dir);
+        if (dir == top) sel.files.push_back(kPatternTile);
         if (dir != top) sel.files.push_back("up:" + dirName(dir));
         sel.folderCount.clear();
         for (const std::string& f : folders) {
@@ -614,9 +618,28 @@ void rebuildSelectorList(App& app) {
     }
     for (const auto& p : base)
         if (q.empty() || lowerCopy(baseName(p, false)).find(q) != std::string::npos) sel.files.push_back(p);
+    if (key == "all" && q.empty() && sel.browse.empty()) sel.files.insert(sel.files.begin(), kPatternTile);
     sel.scrollRow = 0;
     sel.focusIdx = 0;
     sel.hoverTile = -1;
+}
+
+// The sidebar: All, Favorites, the wallpaper settings, the folders (when they go there) and the online sources.
+// Keeps the chosen one when it still exists; openSelector then starts from All.
+void selectorCategories(App& app, const std::vector<std::string>& dirs) {
+    Selector& sel = app.sel;
+    const std::string keep = sel.cat >= 0 && sel.cat < static_cast<int>(sel.cats.size()) ? sel.cats[sel.cat].second : "all";
+    sel.cats.clear();
+    sel.cats.push_back({"All", "all"});
+    sel.cats.push_back({"Favorites", "fav"});
+    sel.cats.push_back({"Settings", "settings"});
+    if (app.cfg.selectorFolders == "sidebar")
+        for (const std::string& dir : dirs) sel.cats.push_back({baseName(dir, false), "dir:" + dir});
+    for (const auto& [id, name] : kOnlineProviders) sel.cats.push_back({name, "online:" + id});
+    sel.cat = 0;
+    for (size_t i = 0; i < sel.cats.size(); i++)
+        if (sel.cats[i].second == keep) sel.cat = static_cast<int>(i);
+    sel.navAnim.snap(sel.cat);
 }
 
 struct SelGeom {
@@ -710,7 +733,7 @@ Rect tileDlBtn(const Rect& t, int which) { return {t.x + t.w - 8 - 34 - (which =
 
 struct SelHit { int tile = -1, chip = -1, mode = -1, nav = -1, btn = -1; };
 
-SelHit selectorHit(const Selector& sel, double x, double y) {
+SelHit selectorHit(const Selector& sel, double x, double y, bool setTab = false) {
     SelHit h;
     const SelGeom g = selGeom(sel);
     if (!sel.confirmPath.empty()) {
@@ -735,14 +758,15 @@ SelHit selectorHit(const Selector& sel, double x, double y) {
     }
     if (h.btn >= 0) {}
     else if (g.close.contains(x, y)) h.btn = 5;
-    else if (g.pick.contains(x, y)) h.btn = 4;
-    else if (!online && g.shuffle.contains(x, y)) h.btn = 0;
-    else if (!online && g.fav.contains(x, y)) h.btn = 1;
-    else if (!online && g.folder.contains(x, y)) h.btn = 2;
+    else if (!setTab && g.pick.contains(x, y)) h.btn = 4;
+    else if (!setTab && !online && g.shuffle.contains(x, y)) h.btn = 0;
+    else if (!setTab && !online && g.fav.contains(x, y)) h.btn = 1;
+    else if (!setTab && !online && g.folder.contains(x, y)) h.btn = 2;
     for (size_t i = 0; i < g.nav.size(); i++)
         if (g.nav[i].contains(x, y) && y >= g.navTop && y <= g.navBottom) h.nav = static_cast<int>(i);
     for (size_t i = 0; i < sel.chipRects.size(); i++)
         if (sel.chipRects[i].contains(x, y)) h.chip = static_cast<int>(i);
+    if (!setTab)
     for (int r = 0; r < kVisRows; r++)
         for (int c = 0; c < kCols; c++) {
             const int idx = (sel.scrollRow + r) * kCols + c;
@@ -750,7 +774,7 @@ SelHit selectorHit(const Selector& sel, double x, double y) {
             const Rect t = tileRect(sel, r, c);
             if (!t.contains(x, y)) continue;
             h.tile = idx;
-            if (isFolderTile(sel.files[idx])) {}
+            if (isPatternTile(sel.files[idx]) || isFolderTile(sel.files[idx])) {}
             else if (isOnlineTile(sel.files[idx])) {
                 if (tileDlBtn(t, 0).contains(x, y)) h.btn = 11;
                 else if (tileDlBtn(t, 1).contains(x, y)) h.btn = 12;
@@ -770,6 +794,386 @@ void refreshWallpaperTargets(App& app) {
     if (std::find(sel.wallpaperTargets.begin(), sel.wallpaperTargets.end(), sel.wallpaperTarget) == sel.wallpaperTargets.end())
         sel.wallpaperTarget.clear();
     if (sel.wallpaperTargets.empty()) sel.wallpaperMenuOpen = false;
+}
+
+double selText(cairo_t* cr, PangoLayout* layout, const std::string& t, const char* fontName, double x, double y, const Color& c, double a = 1.0, double maxW = -1) {
+    PangoFontDescription* fdesc = pango_font_description_from_string(fontName);
+    pango_layout_set_font_description(layout, fdesc);
+    pango_layout_set_width(layout, maxW > 0 ? static_cast<int>(maxW * PANGO_SCALE) : -1);
+    pango_layout_set_ellipsize(layout, maxW > 0 ? PANGO_ELLIPSIZE_END : PANGO_ELLIPSIZE_NONE);
+    pango_layout_set_text(layout, t.c_str(), -1);
+    int w = 0, h = 0;
+    pango_layout_get_pixel_size(layout, &w, &h);
+    setSource(cr, c, a);
+    cairo_move_to(cr, x, y);
+    pango_cairo_show_layout(cr, layout);
+    pango_font_description_free(fdesc);
+    return w;
+}
+std::pair<int, int> selTextW(PangoLayout* layout, const std::string& t, const char* fontName) {
+    PangoFontDescription* fdesc = pango_font_description_from_string(fontName);
+    pango_layout_set_font_description(layout, fdesc);
+    pango_layout_set_width(layout, -1);
+    pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
+    pango_layout_set_text(layout, t.c_str(), -1);
+    int w = 0, h = 0;
+    pango_layout_get_pixel_size(layout, &w, &h);
+    pango_font_description_free(fdesc);
+    return {w, h};
+}
+
+void applySelectorSetting(App& app, const std::string& key, const std::string& value) {
+    const std::string err = setConfig(app, key, value);
+    if (!err.empty()) { app.sel.onlineError = "Could not change " + key + ": " + err; return; }
+    if (key == "selectorFolders") selectorCategories(app, wallpaperFolders(expandHome(app.cfg.wallpaperDir)));  // the sidebar follows at once
+    if (key.rfind("pattern", 0) == 0) redrawWallpapers(app);  // the wallpaper follows the click at once, not on the next tick
+}
+
+void pickWallpaperFolder(App& app) {
+    const std::string files = filesProgram();
+    if (files.empty()) return;
+    closeSelector(app);
+    const std::string cmd = "p=$(" + shellQuote(files) + " --pick --dir --title='Wallpaper folder' -- " + shellQuote(expandHome(app.cfg.wallpaperDir)) +
+                            ") && [ -n \"$p\" ] && rei set wallpaperDir \"$p\"; rei selector open";
+    runDetached({"bash", "-c", cmd.c_str()});
+}
+
+void drawPatternTile(App& app, cairo_t* cr, const Rect& r, int hot) {
+    const Color bg = app.color(app.cfg.patternBackground.c_str()), fg = app.color(app.cfg.patternColor.c_str());
+    cairo_save(cr);
+    roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
+    cairo_clip(cr);
+    const double sw = r.w / 3.0;
+    for (int i = 0; i < 3; i++) {
+        cairo_save(cr);
+        cairo_rectangle(cr, r.x + i * sw, r.y, sw, r.h);
+        cairo_clip(cr);
+        setSource(cr, bg);
+        cairo_paint(cr);
+        if (i > 0) pattern::paint(cr, r.x + i * sw, r.y, sw, r.h, pattern::kStyles[i], 18, std::max(2, app.cfg.patternSize), fg.r, fg.g, fg.b, 0.55);
+        if (i == hot) { setSource(cr, Color{1, 1, 1}, 0.12); cairo_paint(cr); }
+        cairo_restore(cr);
+    }
+    if (app.cfg.patternWallpaper) {  // the style in use (a picture wallpaper clears the pattern)
+        int cur = 0;
+        for (int i = 0; i < 3; i++) if (app.cfg.patternStyle == pattern::kStyles[i]) cur = i;
+        roundedRect(cr, r.x + cur * sw + 2, r.y + 2, sw - 4, r.h - 4, uimetric::kControl - 3);
+        setSource(cr, app.color("primary"));
+        cairo_set_line_width(cr, 2.5);
+        cairo_stroke(cr);
+    }
+    cairo_restore(cr);
+}
+
+// ---- The Settings tab: the wallpaper settings of the Settings app, whole, in the selector itself. ----
+
+enum SelSetKind { SelSetToggle, SelSetChoice, SelSetSlider, SelSetSwatch, SelSetFolder, SelSetPreview };
+
+constexpr double kSetSwatch = 46, kSetSwatchGap = 12;  // the circled swatches, the size of the Themes & colors ones
+
+struct SelSetSpec {
+    const char* key;
+    const char* label;
+    SelSetKind kind;
+    std::vector<std::pair<std::string, std::string>> opts;
+    int min = 0, max = 100, step = 1;
+    const char* unit = "";
+};
+
+const std::vector<SelSetSpec>& selSetSpecs() {
+    static const std::vector<SelSetSpec> specs = [] {
+        using O = std::vector<std::pair<std::string, std::string>>;
+        const O transitions = {{"none", "None"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"},
+                               {"diamond", "Diamond"}, {"split", "Split"}, {"ripple", "Ripple"}, {"dissolve", "Dissolve"}, {"glitch", "Glitch"}, {"random", "Random"}};
+        const O backgrounds = {{"surface", "Surface"}, {"surface_container_low", "Layer 1"}, {"surface_container", "Layer 2"}, {"surface_container_high", "Layer 3"},
+                               {"surface_container_highest", "Layer 4"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}};
+        const O colors = {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"on_surface", "Text"}, {"on_surface_variant", "Text variant"},
+                          {"outline", "Outline"}, {"on_primary_container", "On primary container"}};
+        return std::vector<SelSetSpec>{
+            {"wallpaperTransition", "Wallpaper transition", SelSetChoice, transitions},
+            {"wallpaperTransitionMs", "Transition length", SelSetSlider, {}, 100, 1500, 50, "ms"},
+            {"wallpaperDir", "Wallpaper folder", SelSetFolder, {}},
+            {"selectorFolders", "Show folders", SelSetChoice, {{"sidebar", "In the sidebar"}, {"first", "Tiles, first"}, {"last", "Tiles, last"}}},
+            {"perMonitorWallpapers", "Per-monitor wallpapers", SelSetToggle, {}},
+            {"wallpaperAuto", "Change automatically", SelSetToggle, {}},
+            {"wallpaperAutoFavs", "Only favorites", SelSetToggle, {}},
+            {"wallpaperAutoMin", "Change every", SelSetSlider, {}, 1, 180, 1, "min"},
+            {"patternWallpaper", "Pattern wallpaper", SelSetToggle, {}},
+            {"patternPreview", "", SelSetPreview, {}},
+            {"patternStyle", "Pattern", SelSetChoice, {{"solid", "Solid Color"}, {"dots", "Dots"}, {"hexagons", "Honeycomb"}}},
+            {"patternBackground", "Background", SelSetSwatch, backgrounds},
+            {"patternColor", "Pattern color", SelSetSwatch, colors},
+            {"patternOpacity", "Opacity", SelSetSlider, {}, 0, 100, 1, "%"},
+            {"patternSpacing", "Spacing", SelSetSlider, {}, 8, 96, 2, "px"},
+            {"patternSize", "Size", SelSetSlider, {}, 1, 32, 1, "px"},
+        };
+    }();
+    return specs;
+}
+
+bool selSetActive(const Selector& sel) {
+    return sel.cat >= 0 && sel.cat < static_cast<int>(sel.cats.size()) && sel.cats[sel.cat].second == "settings";
+}
+
+// The rows the page shows now: the same conditions as the Settings page had.
+bool selSetShown(const App& app, const std::string& key) {
+    if (key == "perMonitorWallpapers") return app.outputs.size() > 1;
+    if (key == "wallpaperAutoFavs" || key == "wallpaperAutoMin") return app.cfg.wallpaperAuto != 0;
+    if (key != "patternWallpaper" && key.rfind("pattern", 0) == 0) return app.cfg.patternWallpaper != 0;
+    return true;
+}
+
+std::string selSetValue(const App& app, const std::string& key) {
+    const Config& c = app.cfg;
+    if (key == "wallpaperTransition") return c.wallpaperTransition;
+    if (key == "wallpaperTransitionMs") return std::to_string(c.wallpaperTransitionMs);
+    if (key == "wallpaperDir") return c.wallpaperDir;
+    if (key == "selectorFolders") return c.selectorFolders;
+    if (key == "perMonitorWallpapers") return std::to_string(c.perMonitorWallpapers);
+    if (key == "wallpaperAuto") return std::to_string(c.wallpaperAuto);
+    if (key == "wallpaperAutoFavs") return std::to_string(c.wallpaperAutoFavs);
+    if (key == "wallpaperAutoMin") return std::to_string(c.wallpaperAutoMin);
+    if (key == "patternWallpaper") return std::to_string(c.patternWallpaper);
+    if (key == "patternStyle") return c.patternStyle;
+    if (key == "patternBackground") return c.patternBackground;
+    if (key == "patternColor") return c.patternColor;
+    if (key == "patternOpacity") return std::to_string(c.patternOpacity);
+    if (key == "patternSpacing") return std::to_string(c.patternSpacing);
+    if (key == "patternSize") return std::to_string(c.patternSize);
+    return {};
+}
+
+void drawPatternPreview(App& app, cairo_t* cr, const Rect& r) {
+    cairo_save(cr);
+    roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
+    cairo_clip(cr);
+    setSource(cr, app.color(app.cfg.patternBackground.c_str()));
+    cairo_paint(cr);
+    const Color fg = app.color(app.cfg.patternColor.c_str());
+    pattern::paint(cr, r.x, r.y, r.w, r.h, app.cfg.patternStyle, app.cfg.patternSpacing, app.cfg.patternSize, fg.r, fg.g, fg.b, app.cfg.patternOpacity / 100.0);
+    cairo_restore(cr);
+}
+
+struct SelSetRow {
+    const SelSetSpec* spec = nullptr;
+    int index = 0;
+    Rect row, ctrl, track;
+    std::vector<Rect> chips;  // the options of a choice, or the swatches
+    double swatchY = 0;
+};
+
+std::vector<SelSetRow> selSetRows(const App& app, double scroll) {
+    std::vector<SelSetRow> rows;
+    double y = kHeroY + 4.0 - scroll;
+    const double x = kMainX + 24, w = kMainW - 48, textW = w * 0.44;  // a margin so the controls keep off the window edge
+    for (const SelSetSpec& s : selSetSpecs()) {
+        if (!selSetShown(app, s.key)) continue;
+        SelSetRow r;
+        r.spec = &s;
+        r.index = static_cast<int>(rows.size());
+        double h = 64;
+        if (s.kind == SelSetPreview) h = 126;
+        else if (s.kind == SelSetSwatch) h = 104;
+        else if (s.kind == SelSetChoice) {
+            double cx = 0, cy = 0;
+            const double ctrlX = x + textW + 24, ctrlW = x + w - ctrlX;
+            for (const auto& o : s.opts) {
+                const double cw = 30 + 7.4 * o.second.size();
+                if (cx > 0 && cx + cw > ctrlW) { cx = 0; cy += 48; }
+                r.chips.push_back({ctrlX + cx, y + 12 + cy, cw, 40});
+                cx += cw + 8;
+            }
+            h = std::max(64.0, 12 + cy + 40 + 12);
+        }
+        r.row = {x, y, w, h};
+        const double right = x + w;
+        if (s.kind == SelSetToggle) r.ctrl = {right - 52, y + (h - 32) / 2, 52, 32};
+        else if (s.kind == SelSetFolder) r.ctrl = {right - 240, y + (h - 38) / 2, 240, 38};
+        else if (s.kind == SelSetSlider) {
+            r.track = {right - 460, y + h / 2 - 3, 380, 6};
+            r.ctrl = {r.track.x - 8, y + h / 2 - 16, r.track.w + 16, 32};
+        } else if (s.kind == SelSetSwatch) {
+            r.swatchY = y + 46;
+            for (size_t i = 0; i < s.opts.size(); i++) r.chips.push_back({x + i * (kSetSwatch + kSetSwatchGap), r.swatchY, kSetSwatch, kSetSwatch});
+        }
+        y += h;
+        rows.push_back(r);
+    }
+    return rows;
+}
+
+double selSetMaxScroll(const App& app) {
+    const auto rows = selSetRows(app, 0);
+    if (rows.empty()) return 0;
+    const double content = rows.back().row.y + rows.back().row.h + 16 - (kHeroY + 4);
+    return std::max(0.0, content - (kSelH - 24 - (kHeroY + 4)));
+}
+
+struct SelSetHit { int row = -1, section = -1; };
+
+SelSetHit selSetHitAt(const App& app, double x, double y) {
+    SelSetHit hit;
+    for (const SelSetRow& r : selSetRows(app, app.sel.setScroll)) {
+        if (!r.row.contains(x, y)) continue;
+        if (r.ctrl.contains(x, y)) hit.row = r.index;
+        if (r.spec->kind == SelSetChoice || r.spec->kind == SelSetSwatch)
+            for (size_t i = 0; i < r.chips.size(); i++)
+                if (r.chips[i].contains(x, y)) { hit.row = r.index; hit.section = static_cast<int>(i); break; }
+        break;
+    }
+    return hit;
+}
+
+void selSetDrag(App& app, const SelSetRow& r, double x) {  // the sliders change the value in memory while dragged (saved on release)
+    const SelSetSpec& s = *r.spec;
+    const double f = std::clamp((x - r.track.x) / r.track.w, 0.0, 1.0);
+    const int v = std::clamp(s.min + static_cast<int>(std::lround(f * (s.max - s.min) / s.step)) * s.step, s.min, s.max);
+    const std::string key = s.key;
+    if (key == "wallpaperTransitionMs") app.cfg.wallpaperTransitionMs = v;
+    else if (key == "wallpaperAutoMin") app.cfg.wallpaperAutoMin = v;
+    else if (key == "patternOpacity") app.cfg.patternOpacity = v;
+    else if (key == "patternSpacing") app.cfg.patternSpacing = v;
+    else if (key == "patternSize") app.cfg.patternSize = v;
+}
+
+void selSetRelease(App& app) {
+    Selector& sel = app.sel;
+    if (sel.setDrag < 0) return;
+    const auto rows = selSetRows(app, sel.setScroll);
+    const int i = sel.setDrag;
+    sel.setDrag = -1;
+    if (i >= 0 && i < static_cast<int>(rows.size())) applySelectorSetting(app, rows[i].spec->key, selSetValue(app, rows[i].spec->key));
+    if (sel.open()) drawSelector(app);
+}
+
+void selSetActivate(App& app, int index, int section) {
+    const auto rows = selSetRows(app, app.sel.setScroll);
+    if (index < 0 || index >= static_cast<int>(rows.size())) return;
+    const SelSetRow& r = rows[index];
+    const SelSetSpec& s = *r.spec;
+    if (s.kind == SelSetToggle) applySelectorSetting(app, s.key, selSetValue(app, s.key) == "1" ? "0" : "1");
+    else if (s.kind == SelSetChoice) {
+        if (section >= 0 && section < static_cast<int>(s.opts.size())) applySelectorSetting(app, s.key, s.opts[section].first);
+    } else if (s.kind == SelSetSlider) {
+        app.sel.setDrag = index;
+        selSetDrag(app, r, app.pointerX);
+    } else if (s.kind == SelSetSwatch) {
+        if (section >= 0 && section < static_cast<int>(s.opts.size())) applySelectorSetting(app, s.key, s.opts[section].first);
+    } else if (s.kind == SelSetFolder) pickWallpaperFolder(app);
+}
+
+void selSetDraw(App& app, cairo_t* cr, PangoLayout* layout) {
+    Selector& sel = app.sel;
+    sel.setScroll = std::clamp(sel.setScroll, 0.0, selSetMaxScroll(app));  // a switch can make the page shorter
+    const Color onSurf = app.color("on_surface"), variant = app.color("on_surface_variant"), primary = app.color("primary");
+    const Color onPrimary = app.color("on_primary"), tonal = app.color("secondary_container"), onTonal = app.color("on_secondary_container");
+    const auto rows = selSetRows(app, sel.setScroll);
+    bool first = true;
+    for (const SelSetRow& r : rows) {
+        const SelSetSpec& s = *r.spec;
+        const bool hot = sel.setHover == r.index;
+        if (!first) {
+            setSource(cr, app.color("outline_variant"), 0.3);
+            cairo_rectangle(cr, r.row.x, r.row.y, r.row.w, 1);
+            cairo_fill(cr);
+        }
+        first = false;
+        const std::string value = selSetValue(app, s.key);
+        if (s.kind == SelSetPreview) { drawPatternPreview(app, cr, {r.row.x, r.row.y + 8, r.row.w, 110}); continue; }
+        const double titleY = (s.kind == SelSetSwatch || s.kind == SelSetChoice) ? r.row.y + 16 : r.row.y + (r.row.h - 17) / 2.0;
+        selText(cr, layout, s.label, "Sans 13", r.row.x, titleY, onSurf);
+        if (s.kind == SelSetToggle) {
+            const bool on = value == "1";
+            roundedRect(cr, r.ctrl.x, r.ctrl.y, r.ctrl.w, r.ctrl.h, r.ctrl.h / 2);
+            setSource(cr, on ? primary : app.color("surface_container_highest"));
+            cairo_fill(cr);
+            if (!on) {
+                roundedRect(cr, r.ctrl.x + 1, r.ctrl.y + 1, r.ctrl.w - 2, r.ctrl.h - 2, r.ctrl.h / 2 - 1);
+                setSource(cr, app.color("outline"));
+                cairo_set_line_width(cr, 2);
+                cairo_stroke(cr);
+            }
+            if (hot) {
+                cairo_arc(cr, r.ctrl.x + (on ? 36 : 16), r.ctrl.y + r.ctrl.h / 2, 18, 0, 2 * M_PI);
+                setSource(cr, on ? primary : onSurf, 0.10);
+                cairo_fill(cr);
+            }
+            cairo_arc(cr, r.ctrl.x + (on ? 36 : 16), r.ctrl.y + r.ctrl.h / 2, on ? 12 : 9, 0, 2 * M_PI);
+            setSource(cr, on ? onPrimary : app.color("outline"));
+            cairo_fill(cr);
+        } else if (s.kind == SelSetChoice) {
+            for (size_t i = 0; i < s.opts.size() && i < r.chips.size(); i++) {
+                const Rect& c = r.chips[i];
+                const bool on = s.opts[i].first == value, hotChip = hot && sel.setHoverSection == static_cast<int>(i);
+                roundedRect(cr, c.x, c.y, c.w, c.h, uimetric::kControl);
+                setSource(cr, on ? primary : tonal);
+                cairo_fill(cr);
+                if (hotChip) { roundedRect(cr, c.x, c.y, c.w, c.h, uimetric::kControl); setSource(cr, on ? onPrimary : onTonal, 0.08); cairo_fill(cr); }
+                const auto [tw, th] = selTextW(layout, s.opts[i].second, "Sans 11");
+                selText(cr, layout, s.opts[i].second, "Sans 11", c.x + (c.w - tw) / 2.0, c.y + (c.h - th) / 2.0, on ? onPrimary : onTonal);
+            }
+        } else if (s.kind == SelSetSlider) {
+            const int v = std::atoi(value.c_str());
+            const double f = s.max > s.min ? std::clamp((v - s.min) / static_cast<double>(s.max - s.min), 0.0, 1.0) : 0.0;
+            const double mid = r.track.y + 3, hx = r.track.x + f * r.track.w;
+            const bool drag = sel.setDrag == r.index, big = drag || hot;
+            roundedRect(cr, r.track.x, mid - 3, std::max(0.0, hx - r.track.x), 6, 3);
+            setSource(cr, primary);
+            cairo_fill(cr);
+            roundedRect(cr, hx, mid - 3, std::max(0.0, r.track.x + r.track.w - hx), 6, 3);
+            setSource(cr, app.color("secondary_container"));
+            cairo_fill(cr);
+            roundedRect(cr, hx - (big ? 2 : 1.75), mid - (big ? 14 : 12), big ? 4 : 3.5, big ? 28 : 24, big ? 2 : 1.75);
+            setSource(cr, primary);
+            cairo_fill(cr);
+            const std::string unit = s.unit;
+            const std::string label = std::to_string(v) + (unit == "%" ? "%" : unit.empty() ? "" : " " + unit);
+            const auto [lw, lh] = selTextW(layout, label, "Sans 10");
+            selText(cr, layout, label, "Sans 10", r.row.x + r.row.w - lw, mid - lh / 2.0, variant);
+        } else if (s.kind == SelSetSwatch) {
+            std::string shown;
+            for (size_t i = 0; i < s.opts.size() && i < r.chips.size(); i++) {
+                const Rect& c = r.chips[i];
+                const bool on = s.opts[i].first == value, hotChip = hot && sel.setHoverSection == static_cast<int>(i);
+                if (on) shown = s.opts[i].second;
+                cairo_arc(cr, c.x + c.w / 2, c.y + c.h / 2, c.w / 2 - (hotChip && !on ? 0 : 2), 0, 2 * M_PI);
+                setSource(cr, app.color(s.opts[i].first.c_str()));
+                cairo_fill(cr);
+                if (on) {
+                    const Color col = app.color(s.opts[i].first.c_str());
+                    drawIcon(cr, "check-circle", c.x + c.w / 2 - 11, c.y + c.h / 2 - 11, 22,
+                             col.r * 0.3 + col.g * 0.6 + col.b * 0.1 > 0.55 ? Color{0.08, 0.08, 0.08} : Color{1, 1, 1}, true);
+                }
+                if (on || hotChip) {
+                    cairo_arc(cr, c.x + c.w / 2, c.y + c.h / 2, c.w / 2 - 0.5, 0, 2 * M_PI);
+                    setSource(cr, on ? primary : onSurf, on ? 1 : 0.35);
+                    cairo_set_line_width(cr, 2.5);
+                    cairo_stroke(cr);
+                }
+            }
+            if (value.size() == 7 && value[0] == '#') {  // a color of your own (the pipette)
+                const Rect c{r.row.x + s.opts.size() * (kSetSwatch + kSetSwatchGap), r.swatchY, kSetSwatch, kSetSwatch};
+                cairo_arc(cr, c.x + c.w / 2, c.y + c.h / 2, c.w / 2 - 2, 0, 2 * M_PI);
+                setSource(cr, app.color(value.c_str()));
+                cairo_fill(cr);
+                cairo_arc(cr, c.x + c.w / 2, c.y + c.h / 2, c.w / 2, 0, 2 * M_PI);
+                setSource(cr, primary);
+                cairo_set_line_width(cr, 2.5);
+                cairo_stroke(cr);
+            }
+            if (!shown.empty()) {
+                const auto [sw, sh] = selTextW(layout, shown, "Sans 10");
+                selText(cr, layout, shown, "Sans 10", r.row.x + r.row.w - sw, r.row.y + 16, variant);
+                (void)sh;
+            }
+        } else if (s.kind == SelSetFolder) {
+            roundedRect(cr, r.ctrl.x, r.ctrl.y, r.ctrl.w, r.ctrl.h, uimetric::kControl);
+            setSource(cr, app.color(hot ? "surface_container_highest" : "surface_container_high"));
+            cairo_fill(cr);
+            drawIcon(cr, "folder_open", r.ctrl.x + 12, r.ctrl.y + (r.ctrl.h - 18) / 2, 18, variant);
+            selText(cr, layout, baseName(expandHome(value), false), "Sans 11", r.ctrl.x + 38, r.ctrl.y + 10, onSurf, 1, r.ctrl.w - 50);
+        }
+    }
 }
 
 void drawSelector(App& app) {
@@ -799,6 +1203,7 @@ void drawSelector(App& app) {
     const auto& wallpaper = selectorWallpaper(app);
     const SelGeom G = selGeom(sel);
     const Color white{1, 1, 1};
+    const bool setTab = selSetActive(sel);
 
     roundedRect(cr, 0, 0, W, H, kSelRadius);
     setSource(cr, app.color("surface"), app.cfg.barOpacity / 100.0);
@@ -810,30 +1215,9 @@ void drawSelector(App& app) {
 
     PangoLayout* layout = pango_cairo_create_layout(cr);
     auto text = [&](const std::string& t, const char* fontName, double x, double y, const Color& c, double a = 1.0, double maxW = -1) {
-        PangoFontDescription* fdesc = pango_font_description_from_string(fontName);
-        pango_layout_set_font_description(layout, fdesc);
-        pango_layout_set_width(layout, maxW > 0 ? static_cast<int>(maxW * PANGO_SCALE) : -1);
-        pango_layout_set_ellipsize(layout, maxW > 0 ? PANGO_ELLIPSIZE_END : PANGO_ELLIPSIZE_NONE);
-        pango_layout_set_text(layout, t.c_str(), -1);
-        int w = 0, h = 0;
-        pango_layout_get_pixel_size(layout, &w, &h);
-        setSource(cr, c, a);
-        cairo_move_to(cr, x, y);
-        pango_cairo_show_layout(cr, layout);
-        pango_font_description_free(fdesc);
-        return w;
+        return selText(cr, layout, t, fontName, x, y, c, a, maxW);
     };
-    auto textW = [&](const std::string& t, const char* fontName) {
-        PangoFontDescription* fdesc = pango_font_description_from_string(fontName);
-        pango_layout_set_font_description(layout, fdesc);
-        pango_layout_set_width(layout, -1);
-        pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
-        pango_layout_set_text(layout, t.c_str(), -1);
-        int w = 0, h = 0;
-        pango_layout_get_pixel_size(layout, &w, &h);
-        pango_font_description_free(fdesc);
-        return std::pair<int, int>(w, h);
-    };
+    auto textW = [&](const std::string& t, const char* fontName) { return selTextW(layout, t, fontName); };
     auto cover = [&](cairo_surface_t* img, double x, double y, double w, double h) {
         const double iw = cairo_image_surface_get_width(img), ih = cairo_image_surface_get_height(img), sc = std::max(w / iw, h / ih);
         cairo_save(cr);
@@ -885,7 +1269,7 @@ void drawSelector(App& app) {
             cairo_fill(cr);
         }
         const Color ink = app.color(on ? "on_secondary_container" : "on_surface_variant");
-        const char* ic = kind == "all" ? "gallery" : kind == "fav" ? "star" : kind == "recent" ? "history" : kind.rfind("online:", 0) == 0 ? "global" : "folder";
+        const char* ic = kind == "all" ? "gallery" : kind == "fav" ? "star" : kind == "settings" ? "settings" : kind.rfind("online:", 0) == 0 ? "global" : "folder";
         drawIcon(cr, ic, r.x + 14, r.y + 10, 20, ink, on);
         text(sel.cats[i].first, "Sans 10", r.x + 46, r.y + 11, app.color(on ? "on_secondary_container" : "on_surface"), 1.0, r.w - 58);
     }
@@ -918,13 +1302,14 @@ void drawSelector(App& app) {
         cairo_rectangle(cr, tx0 + 1 + xAt(qf.caret), G.search.y + 11, 1.5, 22);
         cairo_fill(cr);
     }
-    {
-        const std::string cnt = sel.onlineProvider.empty() || sel.onlineState != 1 ? std::to_string(sel.files.size() - std::count_if(sel.files.begin(), sel.files.end(), isFolderTile)) + (sel.files.size() - std::count_if(sel.files.begin(), sel.files.end(), isFolderTile) == 1 ? " result" : " results") : "Loading…";
+    if (!setTab) {
+        const int shown = static_cast<int>(std::count_if(sel.files.begin(), sel.files.end(), [](const std::string& p) { return !isFolderTile(p) && !isPatternTile(p); }));
+        const std::string cnt = sel.onlineProvider.empty() || sel.onlineState != 1 ? std::to_string(shown) + (shown == 1 ? " result" : " results") : "Loading…";
         const auto [cw, ch] = textW(cnt, kSelSmallFont);
         text(cnt, kSelSmallFont, (G.targetButton.w > 0 ? G.targetButton.x : G.search.x + G.search.w) - 18 - cw, G.search.y + (G.search.h - ch) / 2.0, app.color("on_surface_variant"));
     }
 
-    {
+    if (!setTab) {
         const Rect& h = G.hero;
         const bool hasOverrides = defaultPreviewHasOverrides(app);
         // The layers (base, picture, shade) go into a group and the rounded shape cuts it once: clipping every layer to the curve
@@ -935,13 +1320,18 @@ void drawSelector(App& app) {
         cairo_push_group(cr);
         setSource(cr, app.color("surface_container_highest"));
         cairo_paint(cr);
-        cairo_surface_t* big = heroFor(app);
+        cairo_surface_t* big = app.cfg.patternWallpaper ? nullptr : heroFor(app);
         if (hasOverrides) big = blurredSelectorHero(sel, big);
         else if (!big) {
             const auto it = sel.thumbs.find(wallpaper);
             big = it != sel.thumbs.end() ? it->second : nullptr;
         }
-        if (big) cover(big, h.x, h.y, h.w, h.h);
+        if (app.cfg.patternWallpaper) {
+            cairo_save(cr);
+            cairo_translate(cr, h.x, h.y);
+            patternPaint(cr, static_cast<int>(h.w), static_cast<int>(h.h), patternParams(app));
+            cairo_restore(cr);
+        } else if (big) cover(big, h.x, h.y, h.w, h.h);
         cairo_pattern_t* shade = cairo_pattern_create_linear(h.x, 0, h.x + h.w * 0.7, 0);
         cairo_pattern_add_color_stop_rgba(shade, 0, 0, 0, 0, 0.78);
         cairo_pattern_add_color_stop_rgba(shade, 0.55, 0, 0, 0, 0.38);
@@ -964,11 +1354,17 @@ void drawSelector(App& app) {
         setSource(cr, app.color("primary"));
         cairo_fill(cr);
         text(badge, "Sans Bold 9", tx + 28, h.y + 32, white, 0.95);
-        const std::string title = wallpaper.empty() ? "No wallpaper" : baseName(wallpaper, true);
+        const bool patOn = app.cfg.patternWallpaper != 0;
+        const std::string title = patOn ? "Pattern wallpaper" : wallpaper.empty() ? "No wallpaper" : baseName(wallpaper, true);
         text(title, "Sans Bold 26", tx, h.y + 72, white, 1.0, h.w - 56);
         std::string detail;
-        if (sel.heroW > 0) detail = std::to_string(sel.heroW) + " × " + std::to_string(sel.heroH);
-        if (!wallpaper.empty()) detail += (detail.empty() ? "" : "  ·  ") + baseName(dirName(wallpaper), false);
+        if (patOn) {
+            const std::string style = app.cfg.patternStyle == "hexagons" ? "Honeycomb" : app.cfg.patternStyle == "solid" ? "Solid color" : "Dots";
+            detail = style + "  ·  " + std::to_string(app.cfg.patternSpacing) + " px spacing";
+        } else {
+            if (sel.heroW > 0) detail = std::to_string(sel.heroW) + " × " + std::to_string(sel.heroH);
+            if (!wallpaper.empty()) detail += (detail.empty() ? "" : "  ·  ") + baseName(dirName(wallpaper), false);
+        }
         text(detail, "Sans 10", tx, h.y + 112, white, 0.78, h.w - 56);
         if (hasOverrides) {
             text("Some connected monitors use their own wallpaper.", "Sans Bold 11", tx, h.y + 145, white, 1, h.w - 56);
@@ -1060,11 +1456,11 @@ void drawSelector(App& app) {
     const bool onlineList = !sel.onlineProvider.empty();
     {
         const std::string& kind = sel.cats[std::clamp(sel.cat, 0, static_cast<int>(sel.cats.size()) - 1)].second;
-        const std::string name = kind == "all" ? "All wallpapers" : kind == "fav" ? "Favorites" : kind == "recent" ? "Recently used" : sel.cats[sel.cat].first;
+        const std::string name = kind == "all" ? "All wallpapers" : kind == "fav" ? "Favorites" : kind == "settings" ? "Wallpaper settings" : sel.cats[sel.cat].first;
         const std::string shown = sel.browse.empty() ? name : baseName(sel.browse, false);
-        text(shown, "Sans Bold 13", kMainX + 4, kHeadY + 2, app.color("on_surface"));
+        if (!setTab) text(shown, "Sans Bold 13", kMainX + 4, kHeadY + 2, app.color("on_surface"));
         {
-            const bool isErr = !sel.onlineError.empty() && !sel.files.empty();
+            const bool isErr = !sel.onlineError.empty() && (!sel.files.empty() || setTab);
             const std::string msg = isErr ? sel.onlineError : sel.onlineNote;
             if (msg != sel.msgShown) { sel.msgShown = msg; sel.msgAt = std::chrono::steady_clock::now(); }
             const double age = std::chrono::duration<double>(std::chrono::steady_clock::now() - sel.msgAt).count();
@@ -1073,7 +1469,7 @@ void drawSelector(App& app) {
                 const double alpha = std::clamp((4.0 - age) / 0.5, 0.0, 1.0);
                 const double right = kMainX + kMainW - 4;
                 const auto [mw, mh] = textW(msg, "Sans 10");
-                const double bw = std::min<double>(mw + 28, right - kMainX - 200), bx = right - bw, by = kHeadY - 8;
+                const double bw = std::min<double>(mw + 28, right - kMainX - 200), bx = right - bw, by = setTab ? kSelH - 76.0 : kHeadY - 8;
                 roundedRect(cr, bx, by, bw, 32, uimetric::kControl);
                 setSource(cr, isErr ? app.color("error_container") : app.color("secondary_container"), alpha);
                 cairo_fill(cr);
@@ -1081,11 +1477,10 @@ void drawSelector(App& app) {
             }
         }
     }
-    if (sel.files.empty()) {
+    if (sel.files.empty() && !setTab) {
         const std::string& kind = sel.cats[std::clamp(sel.cat, 0, static_cast<int>(sel.cats.size()) - 1)].second;
         std::string msg = !sel.query.empty() && !onlineList ? "Nothing matches “" + sel.query + "”"
                         : kind == "fav" ? "No favorites yet: the star on a wallpaper adds it here."
-                        : kind == "recent" ? "Wallpapers you apply show up here."
                         : onlineList ? (sel.onlineState == 1 ? "Looking for wallpapers…" : sel.onlineState == 2 ? sel.onlineError : "Nothing found. Try another search.")
                         : "No wallpapers in " + app.cfg.wallpaperDir;
         text(msg, "Sans 11", kMainX + 4, sel.gridY + 24, app.color(onlineList && sel.onlineState == 2 ? "error" : "on_surface_variant"));
@@ -1097,6 +1492,7 @@ void drawSelector(App& app) {
             text("Try again", "Sans Bold 10", G.retry.x + (G.retry.w - rw) / 2.0, G.retry.y + (G.retry.h - rh) / 2.0, app.color("on_secondary_container"));
         }
     }
+    if (!setTab)
     for (int r = 0; r < kVisRows; r++)
         for (int c = 0; c < kCols; c++) {
             const int idx = (sel.scrollRow + r) * kCols + c;
@@ -1106,8 +1502,11 @@ void drawSelector(App& app) {
             cairo_rectangle(cr, t.x, t.y, t.w, t.h);
             cairo_clip(cr);
             cairo_push_group(cr);
-            const bool folderTile = isFolderTile(sel.files[idx]);
-            if (folderTile) {
+            const bool folderTile = isFolderTile(sel.files[idx]), patternTile = isPatternTile(sel.files[idx]);
+            const bool hot = sel.hoverTile == idx;
+            if (patternTile) {
+                drawPatternTile(app, cr, t, hot ? std::clamp(static_cast<int>((app.pointerX - t.x) / (t.w / 3.0)), 0, 2) : -1);
+            } else if (folderTile) {
                 const bool up = sel.files[idx].rfind("up:", 0) == 0;
                 setSource(cr, app.color("surface_container_high"));
                 cairo_paint(cr);
@@ -1129,11 +1528,10 @@ void drawSelector(App& app) {
                 cairo_paint(cr);
                 drawIcon(cr, "gallery", t.x + (t.w - 28) / 2.0, t.y + (t.h - 28) / 2.0, 28, app.color("on_surface_variant"));
             }
-            const bool hot = sel.hoverTile == idx;
             if (hot && folderTile) {
                 setSource(cr, app.color("on_surface"), 0.10);
                 cairo_paint(cr);
-            } else if (hot) {
+            } else if (hot && !patternTile) {
                 setSource(cr, app.color("on_surface"), 0.10);
                 cairo_paint(cr);
                 cairo_pattern_t* fade = cairo_pattern_create_linear(0, t.y + t.h - 46, 0, t.y + t.h);
@@ -1178,8 +1576,8 @@ void drawSelector(App& app) {
             roundedRect(cr, t.x, t.y, t.w, t.h, uimetric::kControl);
             cairo_fill(cr);
             cairo_restore(cr);
-            const bool fav = !oit && !folderTile && isFavourite(sel, sel.files[idx]);
-            if (!oit && !folderTile && (hot || fav)) {
+            const bool fav = !oit && !folderTile && !patternTile && isFavourite(sel, sel.files[idx]);
+            if (!oit && !folderTile && !patternTile && (hot || fav)) {
                 const bool starHot = hot && sel.hoverBtn == 3;
                 cairo_arc(cr, t.x + t.w - 23, t.y + 23, 15, 0, 2 * M_PI);
                 setSource(cr, Color{0, 0, 0}, starHot ? 0.62 : 0.42);
@@ -1192,7 +1590,7 @@ void drawSelector(App& app) {
                 cairo_set_line_width(cr, 2.5);
                 cairo_stroke(cr);
             }
-            if (sel.files[idx] == wallpaper) {
+            if (!patternTile && sel.files[idx] == wallpaper) {
                 roundedRect(cr, t.x + 1.5, t.y + 1.5, t.w - 3, t.h - 3, uimetric::kControl - 1);
                 setSource(cr, app.color("primary"));
                 cairo_set_line_width(cr, 3);
@@ -1200,13 +1598,26 @@ void drawSelector(App& app) {
             }
         }
 
-    if (totalRows(sel) > kVisRows && sel.overGrid) {
+    if (!setTab && totalRows(sel) > kVisRows && sel.overGrid) {
         const double trackH = kVisRows * kTileH + (kVisRows - 1) * kTileGap;
         const double thumbH = std::max(24.0, trackH * kVisRows / totalRows(sel));
         const double thumbY = sel.gridY + (trackH - thumbH) * sel.scrollRow / std::max(1, maxScrollRow(sel));
         roundedRect(cr, kSelW - 12, thumbY, 4, thumbH, 2);
         setSource(cr, app.color("outline"), 0.7);
         cairo_fill(cr);
+    }
+
+    if (setTab) {
+        selSetDraw(app, cr, layout);
+        const double maxS = selSetMaxScroll(app);
+        if (maxS > 0) {  // a thin bar says the page goes on
+            const double viewH = kSelH - 24 - (kHeroY + 4), trackH = viewH;
+            const double thumbH = std::max(24.0, trackH * viewH / (viewH + maxS));
+            const double thumbY = kHeroY + 4 + (trackH - thumbH) * sel.setScroll / maxS;
+            roundedRect(cr, kSelW - 12, thumbY, 4, thumbH, 2);
+            setSource(cr, app.color("outline"), 0.7);
+            cairo_fill(cr);
+        }
     }
 
     if (!sel.confirmPath.empty()) {
@@ -1292,15 +1703,25 @@ void drawSelector(App& app) {
     }
 
     {
-        const char* tip = sel.hoverBtn == 4 ? "Pick a color" : sel.hoverBtn == 2 ? "Open the folder" : sel.hoverBtn == 1 ? (!wallpaper.empty() && isFavourite(sel, wallpaper) ? "Remove from favorites" : "Add to favorites")
-                        : sel.hoverBtn == 11 ? "Download" : sel.hoverBtn == 12 ? "Download and use as wallpaper" : sel.hoverBtn == 13 ? "Move to trash" : nullptr;
+        std::string tip = sel.hoverBtn == 4 ? "Pick a color" : sel.hoverBtn == 2 ? "Open the folder" : sel.hoverBtn == 1 ? (!wallpaper.empty() && isFavourite(sel, wallpaper) ? "Remove from favorites" : "Add to favorites")
+                        : sel.hoverBtn == 11 ? "Download" : sel.hoverBtn == 12 ? "Download and use as wallpaper" : sel.hoverBtn == 13 ? "Move to trash" : "";
         Rect tileBtn{};
         if ((sel.hoverBtn == 11 || sel.hoverBtn == 12 || sel.hoverBtn == 13) && sel.hoverTile >= 0) {
             const int rel = sel.hoverTile - sel.scrollRow * kCols;
             tileBtn = tileDlBtn(tileRect(sel, rel / kCols, rel % kCols), sel.hoverBtn == 13 ? 1 : sel.hoverBtn - 11);
         }
-        const Rect* anchor = sel.hoverBtn == 5 ? &G.close : sel.hoverBtn == 4 ? &G.pick : sel.hoverBtn == 2 ? &G.folder : (sel.hoverBtn >= 11 && sel.hoverBtn <= 13) ? &tileBtn : &G.fav;
-        if (tip) bubbleShow(sel.bubble, std::string("btn") + std::to_string(sel.hoverBtn) + tip, tip, anchor->x, anchor->y, anchor->w, anchor->h, kSelW, kSelH);
+        Rect anchor = sel.hoverBtn == 5 ? G.close : sel.hoverBtn == 4 ? G.pick : sel.hoverBtn == 2 ? G.folder : (sel.hoverBtn >= 11 && sel.hoverBtn <= 13) ? tileBtn : G.fav;
+        if (tip.empty() && setTab && sel.setHover >= 0 && sel.setHoverSection >= 0) {  // the name of the color under the pointer
+            const auto rows = selSetRows(app, sel.setScroll);
+            if (sel.setHover < static_cast<int>(rows.size())) {
+                const SelSetRow& r = rows[sel.setHover];
+                if (sel.setHoverSection < static_cast<int>(r.chips.size()) && sel.setHoverSection < static_cast<int>(r.spec->opts.size())) {
+                    tip = r.spec->opts[sel.setHoverSection].second;
+                    anchor = r.chips[sel.setHoverSection];
+                }
+            }
+        }
+        if (!tip.empty()) bubbleShow(sel.bubble, tip, tip, anchor.x, anchor.y, anchor.w, anchor.h, kSelW, kSelH);
         else bubbleHide(sel.bubble);
         const Color bg = app.color("inverse_surface"), fg = app.color("inverse_on_surface");
         sel.bubbleMoving = bubbleDraw(cr, sel.bubble, {bg.r, bg.g, bg.b}, {fg.r, fg.g, fg.b});
@@ -1357,6 +1778,8 @@ void closeSelector(App& app) {
     ++sel.onlineGen;
     sel.confirmPath.clear();
     sel.hoverTile = sel.hoverChip = sel.hoverMode = sel.hoverNav = sel.hoverBtn = -1;
+    sel.setHover = sel.setHoverSection = sel.setDrag = -1;
+    sel.setScroll = 0;
     sel.kbFocus = false;
     app.repeatKey = 0;
     app.onSelector = false;
@@ -1381,20 +1804,18 @@ void openSelector(App& app, const std::string& connector = {}) {
     closeNotifPanel(app);
     const std::string root = expandHome(app.cfg.wallpaperDir);
     sel.allFiles = collectWallpapers(root);
-    sel.cats.clear();
-    sel.cats.push_back({"All", "all"});
-    sel.cats.push_back({"Favorites", "fav"});
-    sel.cats.push_back({"Recent", "recent"});
-    for (const std::string& dir : wallpaperFolders(root)) {
+    const std::vector<std::string> dirs = wallpaperFolders(root);
+    for (const std::string& dir : dirs)
         for (const auto& f : collectWallpapersDeep(dir)) sel.allFiles.push_back(f);
-        if (app.cfg.selectorFolders == "sidebar") sel.cats.push_back({baseName(dir, false), "dir:" + dir});
-    }
-    for (const auto& [id, name] : kOnlineProviders) sel.cats.push_back({name, "online:" + id});
     sortNewestFirst(sel.allFiles);
+    sel.cats.clear();
+    sel.cat = 0;
+    selectorCategories(app, dirs);
     sel.favs = readPathList(wpListFile("wallpaper-favorites.txt"));
     sel.recents = readPathList(wpListFile("wallpaper-recent.txt"));
-    sel.cat = 0;
     sel.wallpaperMenuOpen = false;
+    sel.setHover = sel.setHoverSection = sel.setDrag = -1;
+    sel.setScroll = 0;
     sel.wallpaperTarget.clear();
     refreshWallpaperTargets(app);
     if (std::find(sel.wallpaperTargets.begin(), sel.wallpaperTargets.end(), connector) != sel.wallpaperTargets.end())
@@ -1439,6 +1860,7 @@ void retractSelector(App& app) {
     if (!sel.configured) { closeSelector(app); return; }
     popRetract(sel.anim, std::chrono::steady_clock::now());
     sel.hoverTile = sel.hoverChip = sel.hoverMode = sel.hoverNav = sel.hoverBtn = -1;
+    sel.setHover = sel.setHoverSection = sel.setDrag = -1;
     sel.overGrid = false;
     drawSelector(app);
 }
@@ -1456,7 +1878,6 @@ void selectorMotion(App& app);
 void tickSelector(App& app, std::chrono::steady_clock::time_point now) {
     Selector& sel = app.sel;
     if (!sel.open() || !sel.configured) return;
-    if (sel.anim.phase != kPopGone && sel.rendering.waiting()) return;
     const int before = sel.anim.phase;
     bool moving = false;
     if (popTick(sel.anim, now, moving)) { closeSelector(app); return; }
@@ -1589,6 +2010,7 @@ void selectCategory(App& app, int idx) {
     if (idx < 0 || idx >= static_cast<int>(sel.cats.size())) return;
     if (idx != sel.cat) sel.navAnim.select(idx);
     sel.cat = idx;
+    sel.setScroll = 0;
     sel.browse.clear();
     sel.onlineError.clear();
     sel.onlineNote.clear();
@@ -1611,7 +2033,10 @@ void chooseSelectorWallpaper(App& app, const std::string& path) {
     if (app.cfg.perMonitorWallpapers) destination.connector = sel.wallpaperTarget;
     sel.wallpaperMenuOpen = false;
     if (const auto* online = onlineItemFor(sel, path)) onlineDownload(app, *online, true, std::move(destination));
-    else if (!isOnlineTile(path)) applyWallpaperDestination(app, path, destination);
+    else if (!isOnlineTile(path)) {
+        if (app.cfg.patternWallpaper) applySelectorSetting(app, "patternWallpaper", "0");  // a picture replaces the pattern, no mode switch
+        applyWallpaperDestination(app, path, destination);
+    }
 }
 
 void chooseWallpaperTarget(App& app, int option) {
@@ -1648,7 +2073,8 @@ void selectorClick(App& app) {
         drawSelector(app);
         return;
     }
-    const SelHit monitorHit = selectorHit(sel, app.pointerX, app.pointerY);
+    const bool setTab = selSetActive(sel);
+    const SelHit monitorHit = selectorHit(sel, app.pointerX, app.pointerY, setTab);
     if (monitorHit.btn == 39) {
         sel.wallpaperMenuOpen = !sel.wallpaperMenuOpen;
         drawSelector(app);
@@ -1675,6 +2101,14 @@ void selectorClick(App& app) {
             return;
         }
     }
+    if (setTab) {
+        const SelSetHit sh = selSetHitAt(app, app.pointerX, app.pointerY);
+        if (sh.row >= 0) {
+            selSetActivate(app, sh.row, sh.section);
+            drawSelector(app);
+            return;
+        }
+    }
     if (sel.hoverBtn == 13 && sel.hoverTile >= 0) {
         askTrash(app, sel.files[sel.hoverTile]);
     } else if (sel.hoverBtn == 3 && sel.hoverTile >= 0) {
@@ -1684,6 +2118,12 @@ void selectorClick(App& app) {
         else if (const OnlineItem* oi = onlineItemFor(sel, sel.files[sel.hoverTile])) onlineDownload(app, *oi, false);
     } else if (sel.hoverTile >= 0 && isFolderTile(sel.files[sel.hoverTile])) {
         openFolderTile(app, sel.files[sel.hoverTile]);
+    } else if (sel.hoverTile >= 0 && isPatternTile(sel.files[sel.hoverTile])) {
+        const int rel = sel.hoverTile - sel.scrollRow * kCols;
+        const Rect t = tileRect(sel, rel / kCols, rel % kCols);
+        const int i = std::clamp(static_cast<int>((app.pointerX - t.x) / (t.w / 3.0)), 0, 2);
+        applySelectorSetting(app, "patternStyle", pattern::kStyles[i]);
+        if (!app.cfg.patternWallpaper) applySelectorSetting(app, "patternWallpaper", "1");
     } else if (sel.hoverTile >= 0) {
         chooseSelectorWallpaper(app, sel.files[sel.hoverTile]);
     } else if (sel.hoverMode >= 0) {
@@ -1713,18 +2153,12 @@ void selectorClick(App& app) {
         return;
     } else if (sel.hoverBtn == 4) {
         closeSelector(app);
-        pickAccent();
+        pickAccent(true);
         return;
     } else if (sel.hoverBtn == 1) {
         toggleFavourite(app, selectorWallpaper(app));
     } else if (sel.hoverBtn == 2) {
-        const std::string files = filesProgram();
-        if (!files.empty()) {
-            closeSelector(app);  // a layer-shell wallpaper is always above a normal window: get out of the chooser's way
-            const std::string cmd = "p=$(" + shellQuote(files) + " --pick --dir --title='Wallpaper folder' -- " + shellQuote(expandHome(app.cfg.wallpaperDir)) +
-                                    ") && [ -n \"$p\" ] && rei set wallpaperDir \"$p\"; rei selector open";
-            runDetached({"bash", "-c", cmd.c_str()});
-        }
+        pickWallpaperFolder(app);
     }
     drawSelector(app);
 }
@@ -1743,16 +2177,27 @@ void selectorMotion(App& app) {
         drawSelector(app);
         return;
     }
-    const SelHit h = selectorHit(sel, app.pointerX, app.pointerY);
+    if (sel.setDrag >= 0) {  // a slider follows the pointer until the button is released
+        const auto rows = selSetRows(app, sel.setScroll);
+        if (sel.setDrag < static_cast<int>(rows.size())) selSetDrag(app, rows[sel.setDrag], app.pointerX);
+        drawSelector(app);
+        return;
+    }
+    const bool setTab = selSetActive(sel);
+    const SelHit h = selectorHit(sel, app.pointerX, app.pointerY, setTab);
+    const SelSetHit sh = setTab ? selSetHitAt(app, app.pointerX, app.pointerY) : SelSetHit{};
     const double gridH = kVisRows * kTileH + (kVisRows - 1) * kTileGap;
     const bool overGrid = Rect{double(kSelW - 28), double(sel.gridY), 26.0, gridH}.contains(app.pointerX, app.pointerY);
-    if (h.tile == sel.hoverTile && h.chip == sel.hoverChip && h.mode == sel.hoverMode && h.nav == sel.hoverNav && h.btn == sel.hoverBtn && overGrid == sel.overGrid) return;
+    if (h.tile == sel.hoverTile && h.chip == sel.hoverChip && h.mode == sel.hoverMode && h.nav == sel.hoverNav && h.btn == sel.hoverBtn &&
+        sh.row == sel.setHover && sh.section == sel.setHoverSection && overGrid == sel.overGrid) return;
     sel.overGrid = overGrid;
     sel.hoverTile = h.tile;
     sel.hoverChip = h.chip;
     sel.hoverMode = h.mode;
     sel.hoverNav = h.nav;
     sel.hoverBtn = h.btn;
+    sel.setHover = sh.row;
+    sel.setHoverSection = sh.section;
     sel.kbFocus = false;
     drawSelector(app);
     updateCursor(app);
@@ -1766,6 +2211,11 @@ void selectorScroll(App& app, int rows) {
     if (app.pointerX < kMainX - 8 && app.pointerY >= sg.navTop && app.pointerY <= sg.navBottom) {  // over the sidebar: scrolls its list
         const double next = std::clamp(sel.navScroll + rows * 44.0, 0.0, sg.navMax);
         if (next != sel.navScroll) { sel.navScroll = next; selectorMotion(app); drawSelector(app); }
+        return;
+    }
+    if (selSetActive(sel)) {  // the Settings page is taller than the window: scrolls
+        const double next = std::clamp(sel.setScroll + rows * 64.0, 0.0, selSetMaxScroll(app));
+        if (next != sel.setScroll) { sel.setScroll = next; selectorMotion(app); drawSelector(app); }
         return;
     }
     const int next = std::clamp(sel.scrollRow + rows, 0, maxScrollRow(sel));

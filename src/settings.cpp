@@ -330,6 +330,13 @@ std::vector<Page> makePages() {
         {Slider, "resWarnCpu", "CPU warning", "It turns red at this load.", {}, 50, 100, 5, "%"},
         {Slider, "resWarnMem", "RAM warning", "It turns red at this use.", {}, 50, 100, 5, "%"},
         {Slider, "resWarnSwap", "Swap warning", "It turns red at this use.", {}, 50, 100, 5, "%"},
+        {Choice, "clock24", "Clock format", "24-hour or 12-hour with am/pm, in the bar and on the lock screen.", {{"1", "24-hour"}, {"0", "12-hour"}}},
+        {Toggle, "clockDate", "Show the date", "The date next to the time in a horizontal bar."},
+        {Toggle, "clockWorld", "Show World tab", "The World tab of the clock popup, with the clocks of other cities."},
+        {Toggle, "clockPomodoro", "Show Pomodoro tab", "The Pomodoro tab of the clock popup. With World also off, the tabs row is hidden and the calendar fills the popup."},
+        {Text, "worldClocks", "World clocks", "Time zones for the World tab of the clock popup, separated by commas: Europe/Madrid, Asia/Tokyo. Type - for none. The names are in /usr/share/zoneinfo."},
+        {Split, "sys:timezone", "Time zone", "The time zone of the computer, for every app. It asks for your password. Type to search the list.", {}},
+        {Toggle, "sys:ntp", "Set the time automatically", "Keeps the clock right from the internet (NTP). It asks for your password.", {}},
     }});
     p.push_back({"Interface", "layers-minimalistic", {
         {Toggle, "animEnabled", "Animations", "Popups, menus, the launcher and the wallpaper picker grow and settle with a motion. Off: they appear and go at once.", {}},
@@ -426,11 +433,6 @@ std::vector<Page> makePages() {
     }});
     p.push_back({"General", "settings", {
         {Text, "preferredPlayer", "Preferred player", "The music player the bar and the player card follow first."},
-        {Choice, "clock24", "Clock format", "24-hour or 12-hour with am/pm, in the bar and on the lock screen.", {{"1", "24-hour"}, {"0", "12-hour"}}},
-        {Toggle, "clockDate", "Show the date", "The date next to the time in a horizontal bar."},
-        {Text, "worldClocks", "World clocks", "Time zones for the World tab of the clock popup, separated by commas: Europe/Madrid, Asia/Tokyo. Type - for none. The names are in /usr/share/zoneinfo."},
-        {Split, "sys:timezone", "Time zone", "The time zone of the computer, for every app. It asks for your password. Type to search the list.", {}},
-        {Toggle, "sys:ntp", "Set the time automatically", "Keeps the clock right from the internet (NTP). It asks for your password.", {}},
         {Slider, "volumeMax", "Volume limit", "The loudest the volume can be set by shell controls and volume shortcuts. Above 100% the sound can distort and hurt your ears.", {}, 30, 150, 5, "%"},
         {Slider, "volumeStep", "Volume step", "How much the volume changes per key press or wheel notch.", {}, 1, 10, 1, "%"},
         {Slider, "safeEarphoneVolume", "Safe earphone volume", "Caps connected wired earphones and Bluetooth audio devices at this volume. 0 turns it off.", {}, 0, 50, 1, "%"},
@@ -444,24 +446,6 @@ std::vector<Page> makePages() {
         {Split, "sys:power", "Power profile", "Performance uses more energy, power saver stretches the battery.", {}},
     }});
     p.push_back({"Desktop", "monitor", {
-        {Choice, "wallpaperTransition", "Wallpaper transition", "How a new wallpaper replaces the old one.",
-         {{"none", "None"}, {"fade", "Fade"}, {"wipe", "Wipe"}, {"circle", "Circle"}, {"slide", "Slide"}, {"blinds", "Blinds"}, {"diamond", "Diamond"}, {"split", "Split"}, {"ripple", "Ripple"}, {"dissolve", "Dissolve"}, {"glitch", "Glitch"}, {"random", "Random"}}},
-        {Slider, "wallpaperTransitionMs", "Transition length", "How long the transition lasts.", {}, 100, 1500, 50, "ms"},
-        {Text, "wallpaperDir", "Wallpaper folder", "Where the wallpaper selector looks for images."},
-        {Choice, "selectorFolders", "Show folders", "Where the wallpaper selector shows the folders inside the wallpaper folder: in its sidebar, or as tiles of the grid that open when clicked.",
-         {{"sidebar", "In the sidebar"}, {"first", "Tiles, first"}, {"last", "Tiles, last"}}},
-        {Toggle, "perMonitorWallpapers", "Per-monitor wallpapers", "Choose a different desktop image for each monitor. Turning this off keeps your assignments for later."},
-        {Toggle, "wallpaperAuto", "Change automatically", "The wallpaper changes by itself to a random one of the folder, with the transition above."},
-        {Toggle, "wallpaperAutoFavs", "Only favorites", "Pick only from your favorite wallpapers. With none (or none left in the folder) it picks from all of them."},
-        {Slider, "wallpaperAutoMin", "Change every", "How long a wallpaper stays before the next one.", {}, 1, 180, 1, "min"},
-        {Toggle, "patternWallpaper", "Pattern wallpaper", "A generated full-screen wallpaper: a solid background with a subtle repeating pattern, instead of a picture."},
-        {PatternPreview, "patternPreview", "", ""},
-        {Choice, "patternStyle", "Pattern", "The repeating shape drawn on the background.", {{"solid", "Solid Color"}, {"dots", "Dots"}, {"hexagons", "Honeycomb"}}},
-        {Swatch, "patternBackground", "Background", "The solid color behind the pattern.", {{"surface", "Surface"}, {"surface_container_low", "Layer 1"}, {"surface_container", "Layer 2"}, {"surface_container_high", "Layer 3"}, {"surface_container_highest", "Layer 4"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}}},
-        {Swatch, "patternColor", "Pattern color", "The color of the pattern.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"on_surface", "Text"}, {"on_surface_variant", "Text variant"}, {"outline", "Outline"}, {"on_primary_container", "On primary container"}}},
-        {Slider, "patternOpacity", "Opacity", "How strongly the pattern shows. Low values stay subtle.", {}, 0, 100, 1, "%"},
-        {Slider, "patternSpacing", "Spacing", "The distance between two repeats of the pattern.", {}, 8, 96, 2, "px"},
-        {Slider, "patternSize", "Size", "The size of one mark: a dot's diameter, a line's thickness.", {}, 1, 32, 1, "px"},
         {WCards, "wcards", "Widgets", "The widgets of the desktop. Click one to show or hide it; right click the wallpaper for the same.", {{"todo", "To-Do"}, {"weather", "Weather"}, {"player", "Player"}, {"resources", "Resources"}, {"calendar", "Calendar"}, {"clock", "Clock"}, {"usercard", "User card"}, {"image", "Image"}, {"visualizer", "Visualizer"}, {"text", "Text"}}},
         {Choice, "widgetScreen", "Widgets on screen", "The screen where the desktop widgets (clock, calendar, weather...) live.", {}},
         {Toggle, "widgetsLocked", "Lock widgets", "Keeps the desktop widgets where they are: they cannot be resized or moved while this is on."},
@@ -506,11 +490,11 @@ std::vector<Page> makePages() {
         {Action, "avatarReset", "Default avatar", "Go back to the picture of your Quickshell config, or ~/.face.", {}, 0, 100, 1, "Reset"},
     }, false, true});
     for (auto& pg : p) {
-        if (pg.name == "General") sections(pg, {{"preferredPlayer", "Apps"}, {"clock24", "Time"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
+        if (pg.name == "General") sections(pg, {{"preferredPlayer", "Apps"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
-        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"barAutoHide", "Position & Style"}, {"barHidden", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}});
+        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"barAutoHide", "Position & Style"}, {"barHidden", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"clock24", "Time"}});
         else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"rule:add", "Rules"}, {"mangoImport", "Config"}});
-        else if (pg.name == "Desktop") sections(pg, {{"wallpaperTransition", "Wallpaper"}, {"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
+        else if (pg.name == "Desktop") sections(pg, {{"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}});
@@ -583,7 +567,6 @@ struct App {
     wp_cursor_shape_manager_v1* cursorMgr = nullptr;
     wp_cursor_shape_device_v1* cursorDev = nullptr;
     wl_surface* surface = nullptr;
-    wl_callback* frameCallback = nullptr;  // one draw per compositor frame: a timer alone lands between vsyncs and judders
     hidpi::SurfaceScale scale;
     xdg_surface* xsurface = nullptr;
     xdg_toplevel* toplevel = nullptr;
@@ -594,7 +577,7 @@ struct App {
     int refreshHz = 0;  // fastest panel's rate (wl_output modes): animation ticks aim at it, not at a flat 16 ms
     int width = kDefaultW, height = kDefaultH;
 
-    std::map<std::string, Color> colors;
+    std::map<std::string, Color, std::less<>> colors;  // transparent lookup: no temporary string
     std::map<std::string, std::string> val;
     std::vector<Page> pages = makePages();
     int page = 0, prevPage = 0;
@@ -644,6 +627,10 @@ struct App {
     Clock::time_point repeatAt;
 
     Color color(const char* n) const {
+        if (n && n[0] == '#') {  // a color of your own, like #1e1e2e
+            const unsigned v = static_cast<unsigned>(std::strtoul(n + 1, nullptr, 16));
+            return {((v >> 16) & 255) / 255.0, ((v >> 8) & 255) / 255.0, (v & 255) / 255.0};
+        }
         auto it = colors.find(n);
         return it == colors.end() ? Color{} : it->second;
     }
@@ -694,7 +681,7 @@ void loadConfig() {
     const std::string t = readFile(configPath());
     g.val["hotCornerActions"].clear();
     jsonValue(t, "hotCornerActions", g.val["hotCornerActions"]);
-    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"templateFoot", "0"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"workspaceApps", "0"}, {"hideEmptyWorkspaces", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
+    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"templateFoot", "0"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"clockWorld", "1"}, {"clockPomodoro", "1"}, {"workspaceApps", "0"}, {"hideEmptyWorkspaces", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
         g.val.insert(d);
     if (const std::string zoom = ipc("magnifier get"); !zoom.empty() && std::isdigit(static_cast<unsigned char>(zoom[0]))) g.val["magnifier"] = zoom.substr(0, 3);
     g.val.insert({"mediaAlways", "0"});
@@ -1390,7 +1377,7 @@ void sysSend(const std::string& key, const std::string& value) {
             const std::string out = runCapture(cmd);
             std::string prog = out;
             while (!prog.empty() && (prog.back() == '\n' || prog.back() == '\r' || prog.back() == ' ' || prog.back() == '\t')) prog.pop_back();
-            if (!prog.empty()) g.val["terminal"] = prog;
+            if (!prog.empty()) { g.val["terminal"] = prog; ipc("set terminal " + prog); }
             g.dirty = true;
             return;
         }
@@ -1954,11 +1941,16 @@ double springValue(const std::string& key, double target) {
 bool stepSprings(double dt) {
     constexpr double kStiffness = 900, kDamping = 46;
     dt = std::min(dt, 1.0 / 30);
+    // Large Euler steps can make the highlight oscillate instead of settling.
+    const int steps = std::max(1, static_cast<int>(std::ceil(dt * 120)));
+    const double step = dt / steps;
     bool moving = false;
     for (auto& [key, a] : g_springs) {
         if (std::fabs(a.target - a.x) < 0.0008 && std::fabs(a.v) < 0.01) { a.x = a.target; a.v = 0; continue; }
-        a.v += (kStiffness * (a.target - a.x) - kDamping * a.v) * dt;
-        a.x += a.v * dt;
+        for (int i = 0; i < steps; ++i) {
+            a.v += (kStiffness * (a.target - a.x) - kDamping * a.v) * step;
+            a.x += a.v * step;
+        }
         moving = true;
     }
     g_springsMoving = moving;
@@ -2677,10 +2669,9 @@ bool rowAvailable(const Row& r) {
     if (r.key == "sideBarSpacing") return g.val["layoutFor"] == "v";
     if (r.key == "animStyle" || r.key == "animSpeed") return g.val["animEnabled"] == "1";
     if (r.key == "lockAnimationPace") return g.val["animEnabled"] == "1" && g.val["lockAnimation"] != "none";
-    if (r.key == "wallpaperAutoMin" || r.key == "wallpaperAutoFavs") return g.val["wallpaperAuto"] == "1";
     if (r.key == "wallpaperPrimaryMonitor") return g_screens.size() > 1 && g.val["perMonitorWallpapers"] == "1";
     if (r.key == "hotCornerScreen") return g_screens.size() > 1 && g.val["hotCorners"] == "1";
-    if (r.key == "barScreens" || r.key == "widgetScreen" || r.key == "lockScreens" || r.key == "perMonitorWallpapers") return g_screens.size() > 1;
+    if (r.key == "barScreens" || r.key == "widgetScreen" || r.key == "lockScreens") return g_screens.size() > 1;
     if (r.key == "themePrimary" || r.key == "themeSecondary" || r.key == "themeTertiary") return !g.val["theme"].empty();
     if (r.key == "uiBackground") return (g.val["colorMode"] == "light") == (r.opts.size() == 2 && r.opts[1].first == "white");  // (OLED in the dark mode, White in the light one)
     if (r.key == "colorScheme" || r.key == "accent") return g.val["theme"].empty();
@@ -2695,8 +2686,6 @@ bool rowAvailable(const Row& r) {
     if (r.key == "sys:power") return g_sysHasPower;
     if (r.key == "sys:greeter") return g_sysHasGreeter;
     if (r.key == "sys:timezone" || r.key == "sys:ntp") return g_sysHasTime;
-    if (r.key == "patternPreview") return true;
-    if (r.key.compare(0, 7, "pattern") == 0 && r.key != "patternWallpaper") return g.val["patternWallpaper"] == "1";
     if (r.key == "frameColor" || r.key == "barFollowsFrame") return g.val["frame"] != "0";
     if (r.key == "fakeRoundingSize") return g.val["fakeRounding"] != "0";
     if (r.key == "notchWidth") return g.val["barStyle"] == "notch";
@@ -4655,16 +4644,19 @@ void drawSearchPill(cairo_t* cr) {
 }
 
 void motion();
-void onFrameDone(void*, wl_callback* cb, uint32_t) { wl_callback_destroy(cb); g.frameCallback = nullptr; }
-const wl_callback_listener kFrameListener = {onFrameDone};
 
+hidpi::FrameSlot g_settingsFrames[3];
+Clock::time_point g_frameStart{};
 void render() {
-    if (!g.configured || !g.surface || g.frameCallback) return;
+    if (!g.configured || !g.surface) return;
+    g_frameStart = Clock::now();
     g_galMade = 0;
     syncTabAnims();
     const int W = g.width, H = g.height;
-    hidpi::Frame hf;
-    if (!hidpi::begin(hf, W, H, g.scale.factor(), "rei-settings")) return;
+    hidpi::FrameSlot* slot = hidpi::acquire(g_settingsFrames, g.shm, W, H, g.scale.factor(), "rei-settings");
+    hidpi::Frame temporary;
+    hidpi::Frame& hf = slot ? slot->frame : temporary;
+    if (!slot && !hidpi::begin(hf, W, H, g.scale.factor(), "rei-settings")) return;
     cairo_surface_t* surf = hf.surface;
     cairo_t* cr = mkcr(surf);
 
@@ -4817,11 +4809,16 @@ void render() {
     }
     drawSearchPill(cr);
     cairo_destroy(cr);
-    wl_buffer* buf = hidpi::buffer(hf, g.shm);
-    if (!buf) return;
-    wl_buffer_add_listener(buf, &kBufferListener, nullptr);
-    g.frameCallback = wl_surface_frame(g.surface);
-    if (g.frameCallback) wl_callback_add_listener(g.frameCallback, &kFrameListener, nullptr);
+    wl_buffer* buf = nullptr;
+    if (slot) {
+        cairo_surface_flush(hf.surface);
+        slot->busy = true;
+        buf = slot->output;
+    } else {
+        buf = hidpi::buffer(hf, g.shm);
+        if (!buf) return;
+        wl_buffer_add_listener(buf, &kBufferListener, nullptr);
+    }
     hidpi::present(g.surface, buf, hf, g.scale);
     g.dirty = false;
     if (!g.drag.on && g.dragHit < 0 && g.animT >= 1) motion();
@@ -5717,7 +5714,13 @@ int main() {
 
         const auto before = Clock::now();
         int timeout = 1000;
-        if (!g.frameCallback && (g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1))) timeout = g.refreshHz > 16 ? std::max(1, 1000 / g.refreshHz) : 16;  // (a pending frame callback is the tick: it arrives at vsync)
+        const bool animating = g.animT < 1 || g.dragHit >= 0 || g_bubbleMoving || g_springsMoving || searchFlashing() || g.secAnim.moving() || g.sideAnim.moving() || g.pillA != g.pillTarget || g.selDrag || g_scrollEl.over != 0 || g_searchEl.over != 0 || (!g_splitOpen.empty() && g_splitT < 1);
+        if (animating) {
+            // Budget the next frame from the start of the previous draw, not from its end.
+            const int stepMs = g.refreshHz > 16 ? std::max(1, 1000 / g.refreshHz) : 16;
+            const auto nextFrame = g_frameStart + std::chrono::milliseconds(stepMs);
+            timeout = std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(nextFrame - before).count(), 0, stepMs);
+        }
         else if (g.focusRow >= 0 || g.createPid > 0 || g.updChecking) timeout = 200;
         if (g_sysFuture.valid()) timeout = std::min(timeout, 50);  // the About page fills in when its background read is done
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
@@ -5750,13 +5753,13 @@ int main() {
             g.dragTick = now;
             dragScrollTick();
         }
+        static Clock::time_point lastPill = before;
         if (g.pillA != g.pillTarget) {
-            static Clock::time_point lastPill = before;
             const double step = std::min(0.1, std::chrono::duration<double>(before - lastPill).count()) / 0.2;
-            lastPill = before;
-            g.pillA = g.pillA < g.pillTarget ? std::min(g.pillTarget, g.pillA + std::max(step, 0.016 / 0.2)) : std::max(g.pillTarget, g.pillA - std::max(step, 0.016 / 0.2));
+            g.pillA = g.pillA < g.pillTarget ? std::min(g.pillTarget, g.pillA + step) : std::max(g.pillTarget, g.pillA - step);
             g.dirty = true;
         }
+        lastPill = before;
         if (g.secAnim.moving() || g.sideAnim.moving()) {
             g.secAnim.stepNow(before);
             g.sideAnim.stepNow(before);
@@ -5788,34 +5791,38 @@ int main() {
             if (flashing || wasFlashing) g.dirty = true;  // (once more when it ends, so the last frame is clean)
             wasFlashing = flashing;
         }
-        if (mtimeOf(colorsPath()) != g.colorsStamp) { loadColors(); g.dirty = true; }
-        if (g.pages[g.page].name == "Appearance") {
-            if (mtimeOf(themesDir()) != g_themesStamp || g.val["colorMode"] != g_themesMode) loadThemes();
-            else if (g.val["theme"] != g_accFor) loadThemeAccents();
-        }
-        if (g.focusRow < 0 && g.dragHit < 0 && !g.drag.on && mtimeOf(configPath()) != g.configStamp) { loadConfig(); g.dirty = true; }
-        if (g_sysLoaded) {
-            const time_t stamp = mtimeOf(dataHome() + "/rei/file-defaults.txt");
-            if (stamp != g_fileDefaultsStamp) {
-                g_fileDefaultsStamp = stamp;
-                g_fileDefaultsBundle = runCapture(sysCmd("file_defaults.py", "list"));
-                rebuildFileDefaultRows(g_fileDefaultsBundle);
+        static Clock::time_point lastPoll = Clock::time_point{};
+        if (lastPoll == Clock::time_point{} || now - lastPoll >= std::chrono::milliseconds(animating ? 500 : 250)) {
+            lastPoll = now;
+            if (mtimeOf(colorsPath()) != g.colorsStamp) { loadColors(); g.dirty = true; }
+            if (g.pages[g.page].name == "Appearance") {
+                if (mtimeOf(themesDir()) != g_themesStamp || g.val["colorMode"] != g_themesMode) loadThemes();
+                else if (g.val["theme"] != g_accFor) loadThemeAccents();
             }
+            if (g.focusRow < 0 && g.dragHit < 0 && !g.drag.on && mtimeOf(configPath()) != g.configStamp) { loadConfig(); g.dirty = true; }
+            if (g_sysLoaded) {
+                const time_t stamp = mtimeOf(dataHome() + "/rei/file-defaults.txt");
+                if (stamp != g_fileDefaultsStamp) {
+                    g_fileDefaultsStamp = stamp;
+                    g_fileDefaultsBundle = runCapture(sysCmd("file_defaults.py", "list"));
+                    rebuildFileDefaultRows(g_fileDefaultsBundle);
+                }
+            }
+            if (loadWidgetStates()) g.dirty = true;
+            if (refreshUptime()) g.dirty = true;
+            if (refreshHostname()) g.dirty = true;
+            if (pollSysInfo()) g.dirty = true;
+            if (g.pages[g.page].about && g_sys.loaded && now - g_sys.stamp > std::chrono::seconds(3)) { refreshSysLive(); g.dirty = true; }
+            if (mtimeOf(updatesPath()) != g.updStamp) { loadUpdates(); g.dirty = true; }
+            if (g.pages[g.page].name == "Mango" && mangoPoll()) g.dirty = true;
+            {
+                std::string accent = g.val.count("accent") ? g.val["accent"] : "";
+                ensureSchemes(g.val.count("colorMode") ? g.val["colorMode"] : "dark", accent);
+                const time_t m = mtimeOf(schemesFile());
+                if (m != g_schemesStamp) { g_schemesStamp = m; loadSchemes(); g.dirty = true; }
+            }
+            { static time_t ps = -1; const time_t m = mtimeOf(cachePath() + "/peripherals.txt"); if (m != ps) { ps = m; loadPeripherals(); g.dirty = true; } }
         }
-        if (loadWidgetStates()) g.dirty = true;
-        if (refreshUptime()) g.dirty = true;
-        if (refreshHostname()) g.dirty = true;
-        if (pollSysInfo()) g.dirty = true;
-        if (g.pages[g.page].about && g_sys.loaded && now - g_sys.stamp > std::chrono::seconds(3)) { refreshSysLive(); g.dirty = true; }
-        if (mtimeOf(updatesPath()) != g.updStamp) { loadUpdates(); g.dirty = true; }
-        if (g.pages[g.page].name == "Mango" && mangoPoll()) g.dirty = true;
-        {
-            std::string accent = g.val.count("accent") ? g.val["accent"] : "";
-            ensureSchemes(g.val.count("colorMode") ? g.val["colorMode"] : "dark", accent);
-            const time_t m = mtimeOf(schemesFile());
-            if (m != g_schemesStamp) { g_schemesStamp = m; loadSchemes(); g.dirty = true; }
-        }
-        { static time_t ps = -1; const time_t m = mtimeOf(cachePath() + "/peripherals.txt"); if (m != ps) { ps = m; loadPeripherals(); g.dirty = true; } }
         if (g.updChecking && now - g.updCheckStart > std::chrono::seconds(120)) { g.updChecking = false; g.dirty = true; }
         for (int st; !g.webPids.empty();) {
             const pid_t p = waitpid(-1, &st, WNOHANG);
@@ -5831,7 +5838,7 @@ int main() {
     }
 
     if (g.focusRow >= 0) commitText();
-    if (g.frameCallback) wl_callback_destroy(g.frameCallback);
+    for (auto& frame : g_settingsFrames) frame.clear();
     wl_display_disconnect(g.display);
     return 0;
 }

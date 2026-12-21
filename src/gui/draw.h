@@ -47,7 +47,7 @@ bool jsonValue(const std::string& text, const std::string& key, std::string& out
     return jsonmini::field(text, key.c_str(), out);
 }
 
-std::map<std::string, Color> g_colors;
+std::map<std::string, Color, std::less<>> g_colors;  // transparent lookup: no temporary string
 std::string g_iconStyle = "filled-color";
 int g_iconScale = 100;  // % of the size every icon is drawn at (Settings > Appearance > Font & Icons of the shell)
 time_t g_colorsStamp = 0;

@@ -678,7 +678,8 @@ void deskGlideTick(App& app, std::chrono::steady_clock::time_point now, int& tim
     for (DeskWidget* d : deskList(app)) {
         if (!d->glide.on) continue;
         if (!d->open()) { d->glide.on = false; continue; }
-        timeoutMs = timeoutMs < 0 ? 16 : std::min(timeoutMs, 16);
+        const int stepMs = frameStepMs(app);
+        timeoutMs = timeoutMs < 0 ? stepMs : std::min(timeoutMs, stepMs);
         if (!d->fullReady) continue;
         if (d->busy && now - d->busySince < std::chrono::milliseconds(100)) continue;  // (the compositor has not shown the last picture yet)
         deskGlideStep(app, *d, now);

@@ -243,7 +243,7 @@ struct App {
     bool running = true, configured = false, dirty = true;
     int width = kWinW, height = kWinH;
 
-    std::map<std::string, Color> colors;
+    std::map<std::string, Color, std::less<>> colors;  // transparent lookup: no temporary string
     time_t colorsStamp = 0;
     std::string iconStyle = "filled-color";
     std::string hiddenToolsTabs;

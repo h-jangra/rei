@@ -191,7 +191,9 @@ FrameSlot* acquire(FrameSlot (&slots)[Count], wl_shm* shm, int w, int h, double 
     return spare;
 }
 
-inline bool g_deferQueueMode = false;
+// Defer wl_callback.done paints until tick*() has advanced animation progress for the current
+// frame, preventing one-frame-stale reveals (especially the near-zero frame after configure).
+inline bool g_deferToTick = false;
 
 // Keep one outstanding compositor frame request per popup. Multiple redraw
 // requests between callbacks collapse into a single paint of the latest state.
@@ -200,6 +202,18 @@ struct PopupRender {
     wl_callback* callback = nullptr;
     std::function<void()> pending;
     bool ready = false;
+    cairo_surface_t* animCache = nullptr;
+    int animCacheW = 0, animCacheH = 0;
+    double animCacheScale = 0;
+    bool animCacheDirty = true;
+
+    void invalidateCache() { animCacheDirty = true; }
+    void releaseCache() {
+        if (animCache) { cairo_surface_destroy(animCache); animCache = nullptr; }
+        animCacheW = animCacheH = 0;
+        animCacheScale = 0;
+        animCacheDirty = true;
+    }
 
     bool waiting() const { return callback != nullptr; }
 
@@ -209,7 +223,7 @@ struct PopupRender {
         return true;
     }
 
-    void flush() {
+    void flushPending() {
         if (!ready || callback) return;
         ready = false;
         auto paint = std::move(pending);
@@ -222,7 +236,7 @@ struct PopupRender {
             auto& popup = *static_cast<PopupRender*>(data);
             wl_callback_destroy(cb);
             popup.callback = nullptr;
-            if (g_deferQueueMode) {
+            if (g_deferToTick) {
                 popup.ready = (popup.pending != nullptr);
                 return;
             }
@@ -238,6 +252,7 @@ struct PopupRender {
     void clear() {
         pending = {};
         ready = false;
+        releaseCache();
         if (callback) wl_callback_destroy(callback);
         callback = nullptr;
         for (auto& slot : slots) slot.clear();

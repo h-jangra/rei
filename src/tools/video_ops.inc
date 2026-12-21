@@ -44,6 +44,36 @@ bool parseProbe(const std::string& flat, Info& info) {
     return info.dur > 0 && info.video;
 }
 
+// A crop of the frame, as the fraction cut from each side (0..1). Non-destructive: the source and the segments never change, only what is exported.
+struct Crop {
+    double l = 0, t = 0, r = 0, b = 0;
+    bool active() const { return l > 1e-4 || t > 1e-4 || r > 1e-4 || b > 1e-4; }
+    void reset() { l = t = r = b = 0; }
+};
+struct CropRect { int x = 0, y = 0, w = 0, h = 0; };
+
+// The crop in pixels of the source frame, clamped to it and even (what most video encoders need).
+CropRect cropPixels(const Crop& c, const Info& info) {
+    if (info.w < 2 || info.h < 2) return {};
+    const int W = info.w, H = info.h;
+    const int x = std::clamp(static_cast<int>(std::lround(c.l * W)), 0, W - 2) & ~1;
+    const int y = std::clamp(static_cast<int>(std::lround(c.t * H)), 0, H - 2) & ~1;
+    const int w = std::clamp(static_cast<int>(std::lround((1 - c.l - c.r) * W)), 2, W - x) & ~1;
+    const int h = std::clamp(static_cast<int>(std::lround((1 - c.t - c.b) * H)), 2, H - y) & ~1;
+    return {x, y, std::max(2, w), std::max(2, h)};
+}
+std::string cropFilter(const Crop& c, const Info& info) {
+    const CropRect r = cropPixels(c, info);
+    return r.w > 0 ? "crop=" + std::to_string(r.w) + ":" + std::to_string(r.h) + ":" + std::to_string(r.x) + ":" + std::to_string(r.y) : "";
+}
+// The largest box of that aspect centred in the frame (what an aspect preset picks).
+Crop cropCentered(double aspect, int w, int h) {
+    if (aspect <= 0 || w <= 0 || h <= 0) return {};
+    const double cw = std::min<double>(w, h * aspect), ch = cw / aspect;
+    const double l = (w - cw) / 2 / w, t = (h - ch) / 2 / h;
+    return {l, t, l, t};
+}
+
 enum Op { kTrim, kConvert, kAudio, kGif, kCompress, kMute, kOpCount };
 
 const char* const kConvExt[] = {"mp4", "webm", "mkv", "mp4"};
@@ -52,14 +82,15 @@ const int kGifWidth[] = {320, 480, 640};
 const int kCrf[] = {28, 23, 18};
 const int kMaxHeight[] = {0, 1080, 720, 480};
 
-std::string outExt(Op op, const int* sel, const std::string& srcExt) {
+std::string outExt(Op op, const int* sel, const std::string& srcExt, const Crop* crop = nullptr) {
+    const bool reencode = crop && crop->active() && op != kAudio;  // a crop re-encodes: the source container may not take H.264
     switch (op) {
-        case kTrim: return sel[0] == 1 && !srcExt.empty() ? srcExt : "mp4";
+        case kTrim: return sel[0] == 1 && !srcExt.empty() && !reencode ? srcExt : "mp4";
         case kConvert: return kConvExt[sel[0]];
         case kAudio: return kAudExt[sel[0]];
         case kGif: return "gif";
         case kCompress: return "mp4";
-        case kMute: return srcExt.empty() ? "mp4" : srcExt;
+        case kMute: return srcExt.empty() || reencode ? "mp4" : srcExt;
         default: return "mp4";
     }
 }
@@ -84,44 +115,49 @@ void audioArgs(std::vector<std::string>& a, int fmt, const Info& info) {
     else if (info.acodec == "aac") add(a, {"-c:a", "copy"});
     else add(a, {"-c:a", "aac", "-b:a", "192k"});
 }
-void gifArgs(std::vector<std::string>& a, int width) {
+void gifArgs(std::vector<std::string>& a, int width, const std::string& pre = {}) {
     add(a, {"-an", "-vf"});
-    a.push_back("fps=10,scale=" + std::to_string(width) + ":-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse");
+    a.push_back((pre.empty() ? "" : pre + ",") + "fps=10,scale=" + std::to_string(width) + ":-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse");
 }
-void compressArgs(std::vector<std::string>& a, const int* sel) {
+void compressArgs(std::vector<std::string>& a, const int* sel, const std::string& pre = {}) {
     add(a, {"-c:v", "libx264", "-preset", "medium"});
     a.push_back("-crf");
     a.push_back(std::to_string(kCrf[sel[0]]));
+    std::string vf = pre;
     if (kMaxHeight[sel[1]] > 0) {
-        a.push_back("-vf");
-        a.push_back("scale=-2:'min(" + std::to_string(kMaxHeight[sel[1]]) + ",ih)'");
+        if (!vf.empty()) vf += ",";
+        vf += "scale=-2:'min(" + std::to_string(kMaxHeight[sel[1]]) + ",ih)'";
     }
+    if (!vf.empty()) { a.push_back("-vf"); a.push_back(vf); }
     add(a, {"-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart"});
 }
 
-std::vector<std::string> ffmpegArgs(Op op, const int* sel, const Info& info, const std::string& in, const std::string& out, bool partial, double start, double len) {
+std::vector<std::string> ffmpegArgs(Op op, const int* sel, const Info& info, const std::string& in, const std::string& out, bool partial, double start, double len, const Crop* crop = nullptr) {
     std::vector<std::string> a = {"ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-progress", "pipe:1", "-nostats"};
     if (partial) { a.push_back("-ss"); a.push_back(fmtSec(start)); a.push_back("-t"); a.push_back(fmtSec(len)); }
     a.push_back("-i");
     a.push_back(in);
+    const bool hasCrop = crop && crop->active() && op != kAudio && info.w > 0 && info.h > 0;
+    const std::string cf = hasCrop ? cropFilter(*crop, info) : "";
     switch (op) {
         case kTrim:
-            if (sel[0] == 1) add(a, {"-c", "copy", "-avoid_negative_ts", "make_zero"});
+            if (sel[0] == 1 && !hasCrop) add(a, {"-c", "copy", "-avoid_negative_ts", "make_zero"});
             else {
                 add(a, {"-c:v", "libx264", "-crf", "20"});
                 if (info.audio) add(a, {"-af", "aresample=async=1:first_pts=0", "-c:a", "aac"});
             }
             break;
-        case kConvert: convertArgs(a, sel[0]); break;
+        case kConvert: convertArgs(a, hasCrop && sel[0] == 2 ? 0 : sel[0]); break;
         case kAudio: audioArgs(a, sel[0], info); break;
-        case kGif: gifArgs(a, kGifWidth[sel[0]]); break;
-        case kCompress: compressArgs(a, sel); break;
+        case kGif: gifArgs(a, kGifWidth[sel[0]], cf); break;
+        case kCompress: compressArgs(a, sel, cf); break;
         case kMute:
-            if (partial) add(a, {"-c:v", "libx264", "-crf", "20", "-an"});
+            if (partial || hasCrop) add(a, {"-c:v", "libx264", "-crf", "20", "-an"});
             else add(a, {"-c", "copy", "-an"});
             break;
         default: break;
     }
+    if (hasCrop && !cf.empty() && (op == kTrim || op == kConvert || op == kMute)) { a.push_back("-vf"); a.push_back(cf); }
     a.push_back(out);
     return a;
 }
@@ -129,6 +165,7 @@ std::vector<std::string> ffmpegArgs(Op op, const int* sel, const Info& info, con
 struct Segment {
     double start = 0;
     double end = 0;
+    double pos = 0;  // where the clip sits on the timeline
     double len() const { return std::max(0.0, end - start); }
 };
 constexpr double kMinSegLen = 0.1;
@@ -143,7 +180,8 @@ bool isFullSingle(const std::vector<Segment>& segs, double dur) {
     return segs.size() == 1 && segs[0].start <= 0.001 && segs[0].end >= dur - 0.001;
 }
 
-bool exportNeedsReencode(Op op, const int* sel, const std::vector<Segment>& segs) {
+bool exportNeedsReencode(Op op, const int* sel, const std::vector<Segment>& segs, const Crop* crop = nullptr) {
+    if (crop && crop->active() && op != kAudio) return true;
     return segs.size() > 1 && ((op == kTrim && sel[0] == 1) || (op == kConvert && sel[0] == 2));
 }
 
@@ -160,7 +198,7 @@ int splitSegmentByIndex(std::vector<Segment>& segs, int idx, double t) {
     const Segment cur = segs[static_cast<size_t>(idx)];
     if (t < cur.start + kMinSegLen || t > cur.end - kMinSegLen) return -1;
     segs[static_cast<size_t>(idx)].end = t;
-    segs.insert(segs.begin() + idx + 1, {t, cur.end});
+    segs.insert(segs.begin() + idx + 1, {t, cur.end, cur.pos + (t - cur.start)});
     return idx + 1;
 }
 
@@ -199,7 +237,7 @@ double outputPosFor(const std::vector<Segment>& segs, int segIdx, double srcPos)
     return out + std::clamp(srcPos - cur.start, 0.0, cur.len());
 }
 
-bool sourcePosFor(const std::vector<Segment>& segs, double outPos, int& segIdx, double& srcPos) {
+[[maybe_unused]] bool sourcePosFor(const std::vector<Segment>& segs, double outPos, int& segIdx, double& srcPos) {
     if (segs.empty()) return false;
     const double total = totalDuration(segs);
     double rem = std::clamp(outPos, 0.0, total);
@@ -217,11 +255,11 @@ bool sourcePosFor(const std::vector<Segment>& segs, double outPos, int& segIdx, 
 }
 
 // Output-order timeline args: single segment reuses ffmpegArgs() verbatim (preserving fast copy); multiple segments concat via filter_complex.
-std::vector<std::string> ffmpegSegmentsArgs(Op op, const int* sel, const Info& info, const std::string& in, const std::string& out, const std::vector<Segment>& segs) {
+std::vector<std::string> ffmpegSegmentsArgs(Op op, const int* sel, const Info& info, const std::string& in, const std::string& out, const std::vector<Segment>& segs, const Crop* crop = nullptr) {
     if (segs.empty()) return {};
     if (op == kAudio && !info.audio) return {};
     if (segs.size() == 1)
-        return ffmpegArgs(op, sel, info, in, out, !isFullSingle(segs, info.dur), segs[0].start, segs[0].len());
+        return ffmpegArgs(op, sel, info, in, out, !isFullSingle(segs, info.dur), segs[0].start, segs[0].len(), crop);
 
     const int n = static_cast<int>(segs.size());
     const bool wantVideo = op != kAudio;
@@ -244,11 +282,15 @@ std::vector<std::string> ffmpegSegmentsArgs(Op op, const int* sel, const Info& i
     if (wantAudio) fc += "[aout]";
 
     std::string vmap = "[vout]";
+    if (wantVideo && crop && crop->active() && info.w > 0 && info.h > 0) {
+        fc += ";[vout]" + cropFilter(*crop, info) + "[vcrop]";
+        vmap = "[vcrop]";
+    }
     if (op == kGif) {
-        fc += ";[vout]fps=10,scale=" + std::to_string(kGifWidth[sel[0]]) + ":-1:flags=lanczos,split[ga][gb];[ga]palettegen[gp];[gb][gp]paletteuse[gout]";
+        fc += ";" + vmap + "fps=10,scale=" + std::to_string(kGifWidth[sel[0]]) + ":-1:flags=lanczos,split[ga][gb];[ga]palettegen[gp];[gb][gp]paletteuse[gout]";
         vmap = "[gout]";
     } else if (op == kCompress && kMaxHeight[sel[1]] > 0) {
-        fc += ";[vout]scale=-2:'min(" + std::to_string(kMaxHeight[sel[1]]) + ",ih)'[vscaled]";
+        fc += ";" + vmap + "scale=-2:'min(" + std::to_string(kMaxHeight[sel[1]]) + ",ih)'[vscaled]";
         vmap = "[vscaled]";
     }
 

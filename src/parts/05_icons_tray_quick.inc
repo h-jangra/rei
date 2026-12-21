@@ -987,9 +987,10 @@ void applyBorders(const App& app, bool force = false) {
     else runDetached({"python3", mscript.c_str(), "--reset", "borderActive", "borderInactive"});
 }
 
-void pickAccent() {
+void pickAccent(bool asPatternBackground = false) {
     const std::string script = assetsDir() + "/../scripts/pickaccent.sh";
-    runDetached({script.c_str()});
+    if (asPatternBackground) runDetached({script.c_str(), "--pattern"});
+    else runDetached({script.c_str()});
 }
 
 std::string readPerfProfile() {

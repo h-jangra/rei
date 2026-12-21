@@ -31,7 +31,7 @@ void onBlurCapabilities(void* d, ext_background_effect_manager_v1*, uint32_t fla
 // `rei 'popuptab next|prev'` for good; this ignores the command while no popup with tabs is open, so the bind never takes Ctrl + Tab from an app.
 bool popupHasTabs(const App& app) {
     const ClockPanel& P = app.clockP;
-    if (P.open() && P.phase < 2 && !(P.kind == 4 || P.kind == 5)) return true;
+    if (P.open() && P.phase < 2 && !(P.kind == 4 || P.kind == 5) && !(P.kind == 0 && clkClockTabs(app).size() < 2)) return true;
     return app.amenu.open() && app.amenu.configured;
 }
 void popupTabStep(App& app, int dir) {
@@ -39,8 +39,13 @@ void popupTabStep(App& app, int dir) {
     ClockPanel& P = app.clockP;
     const bool clockTabs = P.open() && P.phase < 2 && !(P.kind == 4 || P.kind == 5);
     if (clockTabs) {
-        const int count = P.kind == 0 ? 3 : P.kind == 3 ? 4 : 2;
-        clkSelectTab(P, (P.tab + dir + count) % count);
+        if (P.kind == 0) {
+            const int count = static_cast<int>(clkClockTabs(app).size());
+            clkSelectTab(app, P, clkTabAtSlot(app, (clkTabSlot(app, P.tab) + dir + count) % count));
+        } else {
+            const int count = P.kind == 3 ? 4 : 2;
+            clkSelectTab(app, P, (P.tab + dir + count) % count);
+        }
         P.adding = false;
         P.query.clear();
         drawClockPanel(app);

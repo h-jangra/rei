@@ -292,7 +292,6 @@ int runUpdate(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     mallopt(M_ARENA_MAX, 1);
-    mallopt(M_TRIM_THRESHOLD, 64 * 1024);
     std::srand(static_cast<unsigned>(std::time(nullptr) ^ (getpid() << 16)));
     signal(SIGPIPE, SIG_IGN);
     if (argc > 1) {
@@ -517,24 +516,12 @@ int main(int argc, char** argv) {
         {-1, POLLPRI, 0},          // mount table changes
         {wmClientsFd, POLLIN, 0},   // MangoWC's client watch (the special workspace state)
     };
-    auto barAnyWaiting = [&] {
-        for (const auto& b : app.bars) if (b->rendering.waiting()) return true;
-        return false;
-    };
-    auto flushReadyRenders = [&] {
-        for (auto& b : app.bars) b->rendering.flush();
-        app.sel.rendering.flush();
-        app.panel.rendering.flush();
-        app.media.rendering.flush();
-        app.clockP.rendering.flush();
-        app.amenu.rendering.flush();
-        app.power.rendering.flush();
-        app.dmenu.rendering.flush();
-        app.np.rendering.flush();
-        app.ic.rendering.flush();
-    };
-    auto stepBarAnims = [&](std::chrono::steady_clock::time_point now) -> bool {
-        const bool waiting = barAnyWaiting();
+    // Advances the bar's springs. Painting is the caller's business, and so is when to step: the
+    // loop steps once per turn (after the events) with the whole elapsed frame time, never twice
+    // with a split delta.
+    struct BarAnimStep { bool moved = false, more = false; };
+    auto stepBarAnims = [&](std::chrono::steady_clock::time_point now) -> BarAnimStep {
+        BarAnimStep step;
         bool active = false;
         const bool want[4] = {app.recording, app.muted, app.netKind == "none", app.batPresent || lowPeripheral(app) != nullptr};
         for (int i = 0; i < 4; i++) {
@@ -574,9 +561,9 @@ int main(int argc, char** argv) {
             app.islandLast = {};
             app.trayLast = {};
             app.quickGrowLast = {};
-            return false;
+            return step;
         }
-        if (waiting) return true;
+        step.more = true;
         bool drew = false;
         if (active) {
             const double dt = app.statusLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(now - app.statusLast).count());
@@ -628,11 +615,27 @@ int main(int argc, char** argv) {
                 } else { b.wsPill = target; b.wsPillLast = {}; }
             }
         }
-        if (drew) drawAll(app);
-        return active || recActive || musicActive || trayActive || quickActive || wsActive;
+        step.moved = drew;
+        return step;
     };
     auto lastTick = std::chrono::steady_clock::now();
-    hidpi::g_deferQueueMode = true;
+    auto flushPendingPopups = [&] {
+        app.sel.rendering.flushPending();
+        app.panel.rendering.flushPending();
+        app.media.rendering.flushPending();
+        app.clockP.rendering.flushPending();
+        app.amenu.rendering.flushPending();
+        app.btMenu.rendering.flushPending();
+        app.drivesMenu.rendering.flushPending();
+        app.power.rendering.flushPending();
+        app.pk.rendering.flushPending();
+        app.dmenu.rendering.flushPending();
+        app.osd.rendering.flushPending();
+        app.np.rendering.flushPending();
+        app.ic.rendering.flushPending();
+    };
+    bool barAnimMore = false;   // a spring is still not settled: wake for the next frame
+    hidpi::g_deferToTick = false;
 
     while (app.running) {
         while (wl_display_prepare_read(app.display) != 0) wl_display_dispatch_pending(app.display);
@@ -761,8 +764,8 @@ int main(int argc, char** argv) {
             else wakeIn(L.trDue);
         }
         if ((app.cfg.keepAwake != 0) != (app.idler != nullptr)) setKeepAwake(app, app.cfg.keepAwake != 0);
-        if (stepBarAnims(before)) {
-            wakeIn(before + std::chrono::milliseconds(barAnyWaiting() ? 100 : frameStepMs(app)));
+        if (barAnimMore) {
+            wakeIn(before + std::chrono::milliseconds(frameStepMs(app)));
         } else if (islandActive(app) && islandShowsRec(app)) {
             static long lastSec = -1;
             const long sec = static_cast<long>(std::chrono::duration<double>(before - g_recStartAt).count());
@@ -779,7 +782,7 @@ int main(int argc, char** argv) {
             timeoutMs = timeoutMs < 0 ? 1000 : std::min(timeoutMs, 1000);
             if (C.ticking) {
                 if (!C.frameCallback) drawControlCenter(app);
-                const int ms = C.frameCallback ? 100 : frameStepMs(app);
+                const int ms = frameStepMs(app);
                 timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
             }
         }
@@ -804,11 +807,12 @@ int main(int argc, char** argv) {
         }
         if (app.brightDirty && app.brightFd < 0) wakeIn(app.brightSetAt);
         for (const auto& b : app.bars)
-            if (b->animTo) wakeIn(std::min(b->animNext, b->animStart + std::chrono::milliseconds(b->animMs)));
+            if (b->animTo) wakeIn(b->wpFramePending ? b->wpFrameAt + std::chrono::milliseconds(100)
+                                                    : std::min(b->animNext, b->animStart + std::chrono::milliseconds(b->animMs)));
         for (const auto& n : app.notifs)
             if (n.popup && !n.sticky && !n.leaving) wakeIn(n.hideAt);
         if (app.np.open() && notifPopupAnimating(app, before)) {
-            const int ms = app.np.rendering.waiting() ? 100 : frameStepMs(app);
+            const int ms = frameStepMs(app);
             timeoutMs = timeoutMs < 0 ? ms : std::min(timeoutMs, ms);
         }
         if (app.repeatKey) {
@@ -883,7 +887,6 @@ int main(int argc, char** argv) {
             app.wallpaperScaleChanged = false;
             redrawWallpapers(app);
         }
-        flushReadyRenders();  // paint the deferred frames right at the callback (vsync), not after the whole loop body: the commit must reach the compositor before the next frame
 
         if (fds[1].revents & POLLIN) {
             uint64_t expirations;
@@ -1060,6 +1063,7 @@ int main(int argc, char** argv) {
             tickDrivesMenu(app, now);
             tickIslandCard(app, now);
             tickDesktopMenu(app, now);
+            flushPendingPopups();
             btTick(app, now);
             drivesTick(app, now);
             if (fds[27].revents & (POLLIN | POLLHUP | POLLERR)) privacyRead(app);
@@ -1077,11 +1081,22 @@ int main(int argc, char** argv) {
                 app.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, app.kbRate)));
             }
             if (app.osd.open() && std::abs(app.osd.shown - app.osd.target) > 0.003) {
-                app.osd.shown += (app.osd.target - app.osd.shown) * std::min(1.0, dt * 14);
+                const double osdDt = app.osd.smoothLast == std::chrono::steady_clock::time_point{}
+                    ? std::min(0.05, dt)
+                    : std::min(0.05, std::chrono::duration<double>(now - app.osd.smoothLast).count());
+                app.osd.smoothLast = now;
+                const double k = 1.0 - std::exp(-osdDt * 14.0);
+                app.osd.shown += (app.osd.target - app.osd.shown) * k;
                 if (std::abs(app.osd.shown - app.osd.target) <= 0.003) app.osd.shown = app.osd.target;
                 drawOsd(app);
+            } else {
+                app.osd.smoothLast = {};
             }
-            stepBarAnims(now);
+            const BarAnimStep barStep = stepBarAnims(now);
+            barAnimMore = barStep.more;
+            // Paint immediately after advancing the springs so the compositor receives the fresh
+            // frame right on the vsync wake rather than waiting another full loop pass.
+            if (barStep.moved) drawAll(app);
         }
         if (fds[19].revents & POLLIN) onlineDrain(app);
         if (fds[21].revents & (POLLIN | POLLHUP | POLLERR)) pkRead(app);
@@ -1202,7 +1217,7 @@ int main(int argc, char** argv) {
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
     }
 
-    hidpi::g_deferQueueMode = false;
+    hidpi::g_deferToTick = false;
     if (app.recording) stopRecording(app);
     closeControlCenter(app);
     closeLauncher(app);

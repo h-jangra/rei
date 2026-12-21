@@ -149,6 +149,15 @@ void updateBlurRegionCached(App& app, wl_surface* surface, BlurSurface& blur, co
     blur.lastSig = sig;
 }
 
+// Fast path for full-rectangle blur masks (e.g. full-screen scrims): avoids allocating and scanning an A8 mask.
+void updateBlurRegionRect(App& app, wl_surface* surface, BlurSurface& blur, const std::string& sig, bool active, int x, int y, int w, int h) {
+    if (!blurAvailable(app) || surface == nullptr || w <= 0 || h <= 0) return;
+    if (!sig.empty() && sig == blur.lastSig) return;
+    const std::vector<BlurRect> rects = active ? std::vector<BlurRect>{{x, y, w, h}} : std::vector<BlurRect>{};
+    if (rects != blur.sent) sendBlurRegion(app, surface, blur, rects);
+    blur.lastSig = sig;
+}
+
 // Destroys the blur object of a surface. Call it before the surface's wl_surface is destroyed (the protocol forbids the other order).
 void releaseBlurSurface(BlurSurface& blur) {
     if (blur.object) ext_background_effect_surface_v1_destroy(blur.object);

@@ -21,11 +21,11 @@ rei "set fakeRounding 1"
 rei config
 ```
 
-Wallpapers are read from `~/Pictures/Wallpapers` by default (Settings > Desktop). The Mango page of Settings writes its own settings to `~/.config/mango/rei.toml`, which `config.toml` sources (validated with `mango -c -d -p`, then reloaded).
+Wallpapers are read from `~/Pictures/Wallpapers` by default (the wallpaper selector's Settings tab). The Mango page of Settings writes its own settings to `~/.config/mango/rei.toml`, which `config.toml` sources (validated with `mango -c -d -p`, then reloaded).
 
 ### Pattern wallpaper
 
-Settings → Desktop → **Pattern wallpaper** generates the wallpaper instead of showing a picture: a solid background color with one of three styles, **Solid Color** (the background alone), **Dots** (a precise grid of softly varied dots) or **Honeycomb** (the same rounded-hexagon lattice as the lock screen). Opacity, spacing and mark size are adjustable, and the preview in the page follows the controls live. The same pattern is painted on the desktop, on the lock screen, and during wallpaper transitions.
+**Pattern wallpaper** in the wallpaper selector's Settings generates the wallpaper instead of showing a picture: a solid background color with one of three styles, **Solid Color** (the background alone), **Dots** (a precise grid of softly varied dots) or **Honeycomb** (the same rounded-hexagon lattice as the lock screen). Opacity, spacing and mark size are adjustable, and the preview in the page follows the controls live. The same pattern is painted on the desktop, on the lock screen, and during wallpaper transitions.
 
 ### Score (Tools)
 

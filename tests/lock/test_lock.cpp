@@ -25,15 +25,22 @@ static void testLayout1080p() {
     CHECK(near(l.hexR, 44.0));
     CHECK(near(l.hexW, 88.0));
     CHECK(near(l.gap, 6.0));
-    CHECK(near(l.dateTimeH, 34.0));
     CHECK(near(l.cx, 960.0));
     CHECK(near(l.cy, 540.0));
     CHECK(near(l.tileCenter(kTileOrder[0]).x, 960.0) && near(l.tileCenter(kTileOrder[0]).y, 540.0));
-    CHECK(near(l.sleepBtn.x, 14.0) && near(l.sleepBtn.w, l.hexW) && near(l.sleepBtn.h, l.hexH));
-    CHECK(near(l.powerBtn.x + l.powerBtn.w, 1906.0) && near(l.powerBtn.w, l.hexW) && near(l.powerBtn.h, l.hexH));
-    CHECK(near(l.hostHex.x, l.cx) && l.hostHex.y > 0.0 && l.hostHex.y < 0.15 * l.H);
-    CHECK(l.leftSpanEnd > l.leftSpanStart);
-    CHECK(l.rightSpanEnd > l.rightSpanStart);
+    const auto onLattice = [&](double x, double y) {
+        const double q = (x - l.cx) / l.dx, hy = (y - l.cy) / (0.5 * l.dy);
+        return near(q, std::round(q)) && near(hy, std::round(hy)) &&
+               (static_cast<int>(std::round(q)) + static_cast<int>(std::round(hy))) % 2 == 0;
+    };
+    CHECK(near(l.sleepBtn.w, l.hexW) && near(l.sleepBtn.h, l.hexH));
+    CHECK(near(l.sleepBtn.y, l.powerBtn.y));
+    CHECK(onLattice(l.hostHex.x, l.hostHex.y));
+    CHECK(onLattice(l.sleepBtn.x + l.sleepBtn.w / 2, l.cy));  // the hexagons are drawn at the rect's x center, l.cy
+    CHECK(onLattice(l.powerBtn.x + l.powerBtn.w / 2, l.cy));
+    CHECK(near(l.cx - (l.sleepBtn.x + l.sleepBtn.w / 2), (l.powerBtn.x + l.powerBtn.w / 2) - l.cx));
+    CHECK(l.sleepBtn.x < 0.2 * l.W && l.powerBtn.x + l.powerBtn.w > 0.8 * l.W);
+    CHECK(l.hostHex.y > 0.0 && l.hostHex.y < 0.15 * l.H);
 
     // 9 hexagons, symmetric about both axes, with the top and bottom tips gone.
     int maxHy = 0, maxQ = 0;

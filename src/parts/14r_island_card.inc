@@ -229,7 +229,7 @@ void islandContentPaint(App& app, cairo_t* cr) {
         const double sc = kIcImg / cairo_image_surface_get_width(art);
         cairo_scale(cr, sc, sc);
         cairo_set_source_surface(cr, art, 0, 0);
-        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
+        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
         cairo_paint(cr);
         cairo_restore(cr);
     } else {
@@ -420,7 +420,7 @@ void islandTrackPaint(App& app, cairo_t* cr) {
         const double sc = kIcTrackCover / cairo_image_surface_get_width(app.musicArt);
         cairo_scale(cr, sc, sc);
         cairo_set_source_surface(cr, app.musicArt, 0, 0);
-        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
+        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
         cairo_paint(cr);
     } else {
         setSource(cr, app.color("surface_container_high"));
@@ -860,7 +860,6 @@ void islandHoverCheck(App& app) {
 void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
     IslandCard& C = app.ic;
     if (!C.open() || !C.configured) return;
-    if (C.anim.phase != kPopGone && C.rendering.waiting()) return;
     bool moving = false;
     if (popTick(C.anim, now, moving)) { closeIslandCard(app); return; }
     if (!popIsOut(C.anim)) {
@@ -886,7 +885,13 @@ void tickIslandCard(App& app, std::chrono::steady_clock::time_point now) {
     const long nowSec = static_cast<long>(std::chrono::duration<double>(now - g_recStartAt).count());
     if (islandShowsRec(app) && !g_icPowerMode && !g_icLive.active && !islandNotifShown(app) && nowSec != recSec) { recSec = nowSec; drawIslandCard(app); }
     if (moving || (g_icPowerMode && g_icPMoving) || g_icSizeMoving || g_icSwitching) drawIslandCard(app);
-    else if (!g_icPowerMode && (app.musicStatus == "Playing" || g_icTicking) && now >= C.nextFrame) { C.nextFrame = now + std::chrono::milliseconds(33); drawIslandCard(app); }
+    else if (!g_icPowerMode && (app.musicStatus == "Playing" || g_icTicking) && now >= C.nextFrame) {
+        const auto step = std::chrono::milliseconds(frameStepMs(app));
+        C.nextFrame = (C.nextFrame == std::chrono::steady_clock::time_point{} || now - C.nextFrame > step * 2)
+            ? now + step
+            : C.nextFrame + step;
+        drawIslandCard(app);
+    }
 }
 std::chrono::steady_clock::time_point islandCardWake(const App& app) {
     const IslandCard& C = app.ic;
@@ -897,7 +902,7 @@ std::chrono::steady_clock::time_point islandCardWake(const App& app) {
         const auto aw = popupAnimWake(C.rendering, C.anim.phase, C.anim.settleAt, smooth, app, now);
         if (aw != std::chrono::steady_clock::time_point::max()) return aw;
     }
-    return now + std::chrono::milliseconds(C.rendering.waiting() ? 100 : (app.musicStatus == "Playing" || g_icTicking ? 33 : 100));
+    return now + std::chrono::milliseconds(app.musicStatus == "Playing" || g_icTicking ? frameStepMs(app) : 100);
 }
 
 // A click or a drag on the progress bar of the track card seeks the player (the same message the Player panel sends).

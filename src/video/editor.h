@@ -14,8 +14,6 @@ void openPath(const std::string& given);
 enum EdHit {
     EdPreview = 100,
     EdTimeline,
-    EdStart,
-    EdEnd,
     EdSplit,
     EdMoveL,
     EdMoveR,
@@ -26,17 +24,24 @@ enum EdHit {
     EdDismiss,
     EdFolder,
     EdPlayOut,
+    EdCropToggle = 115,
+    EdCropReset,
     EdOpBase = 120,
     EdOptBase = 140,
+    EdCropHandleBase = 160,
+    EdCropAspectBase = 168,
     EdSegBase = 200
 };
+
+// The eight grabbable places of the crop box, clockwise from the top left.
+enum CropZone { CropNW, CropN, CropNE, CropE, CropSE, CropS, CropSW, CropW, CropZones };
 
 struct EditorState {
     enum class Stage { Empty, Probing, Ready };
     enum class Run { Idle, Running, Done, Failed };
-    enum Drag { NoDrag, DragStart, DragEnd, DragHead, DragSeg };
+    enum Drag { NoDrag, DragStart, DragEnd, DragHead, DragSeg, DragMove, DragCrop };
 
-    static constexpr double kGap = 10, kHandleGrab = 14;
+    static constexpr double kGap = 8, kHandleGrab = 14;
 
     bool active = false;
     Stage stage = Stage::Empty;
@@ -49,12 +54,14 @@ struct EditorState {
     std::vector<vid::Segment> segs;
     int selSeg = 0, playSeg = 0;
     int dragSegFrom = -1, dragSegOver = -1;
-    int editingTime = -1;  // 0: start, 1: end
-    std::string editBuf;
-    bool editFresh = false;
 
     vid::Op op = vid::kTrim;
     int sel[vid::kOpCount][2] = {{0, 0}, {0, 0}, {0, 0}, {1, 0}, {1, 0}, {0, 0}};
+
+    // Crop (project-wide, kept out of the file until export: it can be changed or reset at any time).
+    bool cropMode = false;
+    vid::Crop crop, dragCrop;
+    int cropAspect = 0, cropHandle = -1;
 
     vid::Media media;  // filmstrip thumbnails only; live preview comes from libmpv
     vid::Proc probe, exporter;
@@ -63,11 +70,12 @@ struct EditorState {
     double progress = 0, runLen = 0;
     long long outSize = 0;
     double scrubPos = 0, scrubOutPos = 0;
-    double dragOrigX = 0, dragOrigEdge = 0, dragPxPerSec = 1;
+    double dragOrigX = 0, dragOrigY = 0, dragOrigEdge = 0, dragPxPerSec = 1, dragLen = 0, dragSrc = 0;
+    bool dragMoved = false;
     Clock::time_point seekLockUntil{};
 
-    Rect previewRect, strip;
-    std::vector<Rect> segRects, labelRects;
+    Rect previewRect, strip, videoRect;
+    std::vector<Rect> segRects;
 } g_ed;
 
 bool edActive() { return g_ed.active; }
@@ -80,8 +88,8 @@ void edSetMsg(const std::string& m, bool isErr = false) {
 }
 
 bool edTimeLocked() {
-    return g_ed.drag == EditorState::DragStart || g_ed.drag == EditorState::DragEnd ||
-           g_ed.drag == EditorState::DragHead || Clock::now() < g_ed.seekLockUntil;
+    return g_ed.drag == EditorState::DragStart || g_ed.drag == EditorState::DragEnd || g_ed.drag == EditorState::DragHead ||
+           g_ed.drag == EditorState::DragMove || Clock::now() < g_ed.seekLockUntil;
 }
 double edPlayheadPos() { return edTimeLocked() ? g_ed.scrubPos : g.pos; }
 double edPlayheadOutPos() {
@@ -125,6 +133,147 @@ void edResetTimeline() {
     g.dirty = true;
 }
 
+// ---- crop -------------------------------------------------------------------------------------------------------------------------------
+constexpr int kCropPresets = 5;
+const double kCropAspect[] = {0.0, 16.0 / 9.0, 9.0 / 16.0, 1.0, 4.0 / 3.0};
+const char* const kCropAspectName[] = {"Free", "16:9", "9:16", "1:1", "4:3"};
+
+void edCropReset() {
+    g_ed.crop.reset();
+    g_ed.cropAspect = 0;
+    g.dirty = true;
+}
+
+// Centres the largest box of that aspect inside the frame; Free only unlocks the aspect and keeps the box.
+void edCropPreset(int idx) {
+    auto& e = g_ed;
+    if (idx < 0 || idx >= kCropPresets) return;
+    e.cropAspect = idx;
+    if (idx > 0) e.crop = vid::cropCentered(kCropAspect[idx], e.info.w, e.info.h);
+    g.dirty = true;
+}
+
+// Keeps the locked aspect after a handle moved: the opposite edges stay put and the box shrinks to fit the frame.
+void edCropFit(vid::Crop& c, int handle, double aspect, bool driveWidth) {
+    const auto& e = g_ed;
+    const double W = e.info.w, H = e.info.h;
+    if (W <= 0 || H <= 0 || aspect <= 0) return;
+    double x0 = c.l * W, x1 = (1 - c.r) * W, y0 = c.t * H, y1 = (1 - c.b) * H;
+    const bool left = handle == CropNW || handle == CropW || handle == CropSW;
+    const bool right = handle == CropNE || handle == CropE || handle == CropSE;
+    const bool top = handle == CropNW || handle == CropN || handle == CropNE;
+    const bool bottom = handle == CropSW || handle == CropS || handle == CropSE;
+    double cw = std::max(4.0, x1 - x0), ch = std::max(4.0, y1 - y0);
+    if (driveWidth) ch = cw / aspect;
+    else cw = ch * aspect;
+    const double ax = left ? x1 : right ? x0 : (x0 + x1) / 2;
+    const double ay = top ? y1 : bottom ? y0 : (y0 + y1) / 2;
+    const double maxW = left ? ax : right ? W - ax : 2 * std::min(ax, W - ax);
+    const double maxH = top ? ay : bottom ? H - ay : 2 * std::min(ay, H - ay);
+    const double k = std::min({1.0, maxW / cw, maxH / ch});
+    cw = std::max(2.0, cw * k);
+    ch = std::max(2.0, ch * k);
+    if (left) { x1 = ax; x0 = ax - cw; } else if (right) { x0 = ax; x1 = ax + cw; } else { x0 = ax - cw / 2; x1 = ax + cw / 2; }
+    if (top) { y1 = ay; y0 = ay - ch; } else if (bottom) { y0 = ay; y1 = ay + ch; } else { y0 = ay - ch / 2; y1 = ay + ch / 2; }
+    c = {std::clamp(x0 / W, 0.0, 0.98), std::clamp(y0 / H, 0.0, 0.98), std::clamp((W - x1) / W, 0.0, 0.98), std::clamp((H - y1) / H, 0.0, 0.98)};
+}
+
+void edCropDrag(double x, double y) {
+    auto& e = g_ed;
+    if (e.cropHandle < 0 || e.videoRect.w <= 0 || e.videoRect.h <= 0) return;
+    const double dx = (x - e.dragOrigX) / e.videoRect.w;
+    const double dy = (y - e.dragOrigY) / e.videoRect.h;
+    vid::Crop c = e.dragCrop;
+    const int h = e.cropHandle;
+    const double minX = std::min(0.45, 24.0 / std::max(1, e.info.w));
+    const double minY = std::min(0.45, 24.0 / std::max(1, e.info.h));
+    const bool left = h == CropNW || h == CropW || h == CropSW;
+    const bool right = h == CropNE || h == CropE || h == CropSE;
+    const bool top = h == CropNW || h == CropN || h == CropNE;
+    const bool bottom = h == CropSW || h == CropS || h == CropSE;
+    if (left) c.l = std::clamp(c.l + dx, 0.0, std::max(0.0, 1.0 - c.r - minX));
+    if (right) c.r = std::clamp(c.r - dx, 0.0, std::max(0.0, 1.0 - c.l - minX));
+    if (top) c.t = std::clamp(c.t + dy, 0.0, std::max(0.0, 1.0 - c.b - minY));
+    if (bottom) c.b = std::clamp(c.b - dy, 0.0, std::max(0.0, 1.0 - c.t - minY));
+    if (e.cropAspect > 0) {
+        bool driveWidth = h != CropN && h != CropS;
+        if ((left || right) && (top || bottom)) {  // a corner: follow the axis that moved most, relatively
+            const double W = std::max(1, e.info.w), H = std::max(1, e.info.h);
+            const double baseW = std::max(1.0, (1 - e.dragCrop.l - e.dragCrop.r) * W);
+            const double baseH = std::max(1.0, (1 - e.dragCrop.t - e.dragCrop.b) * H);
+            const double relW = std::abs((1 - c.l - c.r) * W - baseW) / baseW;
+            const double relH = std::abs((1 - c.t - c.b) * H - baseH) / baseH;
+            driveWidth = relW >= relH;
+        }
+        edCropFit(c, h, kCropAspect[e.cropAspect], driveWidth);
+    }
+    e.crop = c;
+    g.dirty = true;
+}
+
+// Where the source frame is drawn: mpv fits it into the stage keeping its aspect ratio.
+// shortcut: uses the coded size, so a rotation matrix or non-square pixels can offset the box; upgrade when probe reports display dimensions.
+Rect edVideoRect(const Rect& stage) {
+    const auto& e = g_ed;
+    if (e.info.w <= 0 || e.info.h <= 0 || stage.w <= 0 || stage.h <= 0) return stage;
+    const double ar = static_cast<double>(e.info.w) / e.info.h;
+    double w = stage.w, h = w / ar;
+    if (h > stage.h) { h = stage.h; w = h * ar; }
+    return {stage.x + (stage.w - w) / 2, stage.y + (stage.h - h) / 2, w, h};
+}
+Rect edCropBox(const Rect& vr) {
+    const auto& c = g_ed.crop;
+    return {vr.x + c.l * vr.w, vr.y + c.t * vr.h, std::max(1.0, (1 - c.l - c.r) * vr.w), std::max(1.0, (1 - c.t - c.b) * vr.h)};
+}
+
+void edDrawCrop(cairo_t* cr, const Rect& vr) {
+    auto& e = g_ed;
+    if (vr.w < 4 || vr.h < 4) return;
+    const Rect c = edCropBox(vr);
+    src(cr, Color{0, 0, 0}, 0.55);  // what is cut is dimmed
+    cairo_rectangle(cr, vr.x, vr.y, vr.w, c.y - vr.y);
+    cairo_rectangle(cr, vr.x, c.y + c.h, vr.w, vr.y + vr.h - (c.y + c.h));
+    cairo_rectangle(cr, vr.x, c.y, c.x - vr.x, c.h);
+    cairo_rectangle(cr, c.x + c.w, c.y, vr.x + vr.w - (c.x + c.w), c.h);
+    cairo_fill(cr);
+    src(cr, Color{1, 1, 1}, 0.28);  // thirds
+    cairo_set_line_width(cr, 1);
+    for (int i = 1; i < 3; i++) {
+        cairo_move_to(cr, c.x + c.w * i / 3, c.y);
+        cairo_line_to(cr, c.x + c.w * i / 3, c.y + c.h);
+        cairo_move_to(cr, c.x, c.y + c.h * i / 3);
+        cairo_line_to(cr, c.x + c.w, c.y + c.h * i / 3);
+    }
+    cairo_stroke(cr);
+    src(cr, color("primary"));
+    cairo_set_line_width(cr, 2);
+    cairo_rectangle(cr, c.x + 1, c.y + 1, std::max(1.0, c.w - 2), std::max(1.0, c.h - 2));
+    cairo_stroke(cr);
+    static const double hx[CropZones] = {0, 0.5, 1, 1, 1, 0.5, 0, 0};
+    static const double hy[CropZones] = {0, 0, 0, 0.5, 1, 1, 1, 0.5};
+    for (int i = 0; i < CropZones; i++) {
+        const double hs = 10, x = c.x + hx[i] * c.w - hs / 2, y = c.y + hy[i] * c.h - hs / 2;
+        src(cr, color("primary"));
+        rrect(cr, x, y, hs, hs, 3);
+        cairo_fill(cr);
+        src(cr, color("on_primary"), 0.9);
+        rrect(cr, x + 3, y + 3, hs - 6, hs - 6, 1.5);
+        cairo_fill(cr);
+        hot({x - 6, y - 6, hs + 12, hs + 12}, EdCropHandleBase + i);
+    }
+    const vid::CropRect p = vid::cropPixels(e.crop, e.info);
+    if (p.w > 0) {
+        const std::string dim = std::to_string(p.w) + "×" + std::to_string(p.h);
+        const double tw = vid::textWidth(dim, 11, true) + 14;
+        const double tx = std::clamp(c.x + c.w - tw - 8, vr.x + 6, vr.x + vr.w - tw - 6);
+        const double ty = std::clamp(c.y + c.h - 26, vr.y + 6, vr.y + vr.h - 26);
+        src(cr, Color{0, 0, 0}, 0.65);
+        rrect(cr, tx, ty, tw, 20, 6);
+        cairo_fill(cr);
+        vid::label(cr, dim, tx + 7, ty + 10, 11, true, Color{1, 1, 1});
+    }
+}
+
 void edEnsureProbed() {
     auto& e = g_ed;
     if (!g.loaded || g.path.empty()) { e.stage = EditorState::Stage::Empty; return; }
@@ -134,7 +283,9 @@ void edEnsureProbed() {
     e.stage = EditorState::Stage::Probing;
     e.message.clear();
     e.segs.clear();
-    e.editingTime = -1;
+    e.crop.reset();
+    e.cropAspect = 0;
+    e.cropMode = false;
     if (e.run != EditorState::Run::Running) e.run = EditorState::Run::Idle;
     if (!e.probe.start(vid::probeArgs(g.path), true)) {
         e.stage = EditorState::Stage::Empty;
@@ -168,13 +319,15 @@ void edStartExport() {
     auto& e = g_ed;
     if (e.stage != EditorState::Stage::Ready || e.run == EditorState::Run::Running || e.segs.empty()) return;
     if (e.op == vid::kAudio && !e.info.audio) { edSetMsg("This video has no audio", true); return; }
-    const std::string ext = vid::outExt(e.op, e.sel[e.op], vid::extOf(e.probedPath));
+    const std::string ext = vid::outExt(e.op, e.sel[e.op], vid::extOf(e.probedPath), &e.crop);
     e.outPath = vid::uniquePath(vid::dirName(e.probedPath), vid::stemOf(e.probedPath), ext);
     e.runLen = vid::totalDuration(e.segs);
     e.errLine.clear();
     e.progress = 0;
     e.message.clear();
-    const auto argv = vid::ffmpegSegmentsArgs(e.op, e.sel[e.op], e.info, e.probedPath, e.outPath, e.segs);
+    std::vector<vid::Segment> ordered = e.segs;
+    std::stable_sort(ordered.begin(), ordered.end(), [](const vid::Segment& a, const vid::Segment& b) { return a.pos < b.pos; });
+    const auto argv = vid::ffmpegSegmentsArgs(e.op, e.sel[e.op], e.info, e.probedPath, e.outPath, ordered, &e.crop);
     if (argv.empty() || !e.exporter.start(argv, true)) {
         e.run = EditorState::Run::Failed;
         e.errLine = argv.empty() ? "Nothing to export" : "Could not start ffmpeg";
@@ -238,9 +391,23 @@ void edTogglePlay() {
     if (!g.loaded || e.segs.empty()) { togglePause(); return; }
     if (!g.paused) { setFlag("pause", true); touch(); return; }
     edClampSel();
+    int at = -1;
+    for (int i = 0; i < static_cast<int>(e.segs.size()); i++) {
+        const vid::Segment& s = e.segs[static_cast<size_t>(i)];
+        if (g.pos >= s.start && g.pos < s.end) { at = i; break; }
+    }
+    if (at < 0) {
+        double bestD = 1e18;
+        for (int i = 0; i < static_cast<int>(e.segs.size()); i++) {
+            const vid::Segment& s = e.segs[static_cast<size_t>(i)];
+            const double d = g.pos < s.start ? s.start - g.pos : g.pos - s.end;
+            if (d < bestD) { bestD = d; at = i; }
+        }
+    }
+    if (at >= 0) e.playSeg = at;
     const auto& cur = e.segs[static_cast<size_t>(e.playSeg)];
     if (g.ended || g.pos < cur.start - 0.05 || g.pos >= cur.end - 0.05) {
-        if (g.ended || (e.playSeg == static_cast<int>(e.segs.size()) - 1 && g.pos >= cur.end - 0.05)) e.playSeg = 0;
+        if (g.ended) e.playSeg = 0;
         e.selSeg = e.playSeg;
         edSeekSec(e.segs[static_cast<size_t>(e.playSeg)].start, true);
     }
@@ -298,7 +465,6 @@ bool edBusy() {
 void toggleEditor() {
     if (!g.loaded && !g_ed.active) return;
     g_ed.active = !g_ed.active;
-    g_ed.editingTime = -1;
     g_ed.drag = EditorState::NoDrag;
     if (g_ed.active) {
         if (g.fullscreen) toggleFullscreen();
@@ -311,28 +477,86 @@ void toggleEditor() {
 
 // ---- timeline math & actions -----------------------------------------------------------------------------------------------------------
 double edDur() { return std::max(g_ed.info.dur, 0.001); }
-double edTotal() { return std::max(vid::totalDuration(g_ed.segs), 0.001); }
+
+double edPxPerSec() { return std::max(1.0, g_ed.strip.w / edDur()); }
+double edTimelineAt(double x) { return std::clamp((x - g_ed.strip.x) / edPxPerSec(), 0.0, edDur()); }
 
 void edLayoutSegs(Rect s) {
     auto& e = g_ed;
     e.segRects.clear();
     if (e.segs.empty() || s.w <= 0) return;
-    const double total = edTotal();
-    const int n = static_cast<int>(e.segs.size());
-    double x = s.x;
-    for (int i = 0; i < n; i++) {
-        const double l = e.segs[static_cast<size_t>(i)].len();
-        const double w = i == n - 1 ? std::max(0.0, s.x + s.w - x) : std::max(0.0, (l / total) * s.w);
-        e.segRects.push_back({x, s.y, w, s.h});
-        x += w;
+    const double pxPerSec = s.w / edDur();
+    for (const vid::Segment& seg : e.segs)
+        e.segRects.push_back({s.x + seg.pos * pxPerSec, s.y, std::max(0.0, seg.len() * pxPerSec), s.h});
+}
+
+double edPlayheadX() {
+    const double px = edPxPerSec(), t = edPlayheadPos();
+    double bestX = g_ed.strip.x, bestD = 1e18;
+    for (int i = 0; i < static_cast<int>(g_ed.segs.size()) && i < static_cast<int>(g_ed.segRects.size()); i++) {
+        const vid::Segment& s = g_ed.segs[static_cast<size_t>(i)];
+        const double ct = std::clamp(t, s.start, s.end), d = std::abs(t - ct);
+        if (d < bestD) { bestD = d; bestX = g_ed.segRects[static_cast<size_t>(i)].x + (ct - s.start) * px; }
+    }
+    return bestX;
+}
+
+void edResizeSegment(int idx, bool isStart, double t) {
+    auto& e = g_ed;
+    const vid::Segment& cur = e.segs[static_cast<size_t>(idx)];
+    double left = 0, right = edDur(), srcLo = 0, srcHi = edDur();
+    for (int i = 0; i < static_cast<int>(e.segs.size()); i++) {
+        if (i == idx) continue;
+        const vid::Segment& o = e.segs[static_cast<size_t>(i)];
+        if (o.pos + o.len() <= cur.pos + 1e-6) left = std::max(left, o.pos + o.len());
+        else if (o.pos >= cur.pos + cur.len() - 1e-6) right = std::min(right, o.pos);
+        if (o.end <= cur.start + 1e-6) srcLo = std::max(srcLo, o.end);
+        else if (o.start >= cur.end - 1e-6) srcHi = std::min(srcHi, o.start);
+    }
+    if (isStart) {
+        const double lo = std::max({0.0, srcLo, cur.start - (cur.pos - left)});
+        const double ns = std::clamp(t, lo, std::max(lo, cur.end - vid::kMinSegLen));
+        const double d = ns - cur.start;
+        vid::resizeSegment(e.segs, idx, true, ns, e.info.dur);
+        e.segs[static_cast<size_t>(idx)].pos += d;
+    } else {
+        const double hi = std::max(cur.start + vid::kMinSegLen,
+                                   std::min({edDur(), srcHi, cur.start + (right - cur.pos)}));
+        vid::resizeSegment(e.segs, idx, false, std::min(t, hi), e.info.dur);
     }
 }
 
-double edOutTimeAt(double x) {
-    return std::clamp((x - g_ed.strip.x) / std::max(1.0, g_ed.strip.w), 0.0, 1.0) * edTotal();
+void edRealignSlots() {
+    std::vector<double> ps;
+    for (const vid::Segment& s : g_ed.segs) ps.push_back(s.pos);
+    std::sort(ps.begin(), ps.end());
+    for (size_t i = 0; i < g_ed.segs.size(); i++) g_ed.segs[i].pos = ps[i];
 }
-double edOutXAt(double outT) {
-    return g_ed.strip.x + std::clamp(outT / edTotal(), 0.0, 1.0) * g_ed.strip.w;
+
+bool edHasOverlap() {
+    const auto& segs = g_ed.segs;
+    for (int i = 0; i < static_cast<int>(segs.size()); i++)
+        for (int j = i + 1; j < static_cast<int>(segs.size()); j++) {
+            const vid::Segment& a = segs[static_cast<size_t>(i)];
+            const vid::Segment& b = segs[static_cast<size_t>(j)];
+            if (a.pos < b.pos + b.len() - 1e-6 && b.pos < a.pos + a.len() - 1e-6) return true;
+        }
+    return false;
+}
+
+int edSettlePositions(int keep, double wantCenter) {
+    auto& e = g_ed;
+    int target = 0;
+    for (int i = 0; i < static_cast<int>(e.segs.size()); i++)
+        if (i != keep && e.segs[static_cast<size_t>(i)].pos + e.segs[static_cast<size_t>(i)].len() / 2 < wantCenter) target++;
+    const bool moved = target != keep;
+    if (moved && vid::moveSegment(e.segs, keep, target)) keep = target;
+    if (moved) edRealignSlots();
+    if (edHasOverlap()) {
+        double p = 0;
+        for (vid::Segment& s : e.segs) { s.pos = p; p += s.len(); }
+    }
+    return keep;
 }
 
 void edSplit() {
@@ -359,8 +583,9 @@ void edRemoveSeg() {
 
 void edMoveSeg(int delta) {
     auto& e = g_ed;
-    const int to = e.selSeg + delta;
-    if (!vid::moveSegment(e.segs, e.selSeg, to)) return;
+    const int from = e.selSeg, to = from + delta;
+    if (!vid::moveSegment(e.segs, from, to)) return;
+    edRealignSlots();
     e.selSeg = to;
     e.playSeg = to;
     edResetRun();
@@ -371,31 +596,10 @@ void edSetEdge(bool isStart, double t) {
     auto& e = g_ed;
     if (e.segs.empty()) return;
     edClampSel();
-    vid::resizeSegment(e.segs, e.selSeg, isStart, t, e.info.dur);
+    edResizeSegment(e.selSeg, isStart, t);
     const auto& s = e.segs[static_cast<size_t>(e.selSeg)];
     edSeekSec(isStart ? s.start : s.end, false);
     edResetRun();
-    g.dirty = true;
-}
-
-void edStartTimeEdit(int which) {
-    auto& e = g_ed;
-    if (e.segs.empty()) return;
-    edClampSel();
-    const auto& s = e.segs[static_cast<size_t>(e.selSeg)];
-    e.editingTime = which;
-    e.editBuf = vid::fmtClock(which == 0 ? s.start : s.end);
-    e.editFresh = true;
-    g.dirty = true;
-}
-
-void edCommitTimeEdit() {
-    auto& e = g_ed;
-    if (e.editingTime < 0) return;
-    double t = 0;
-    if (vid::parseClock(e.editBuf, t)) edSetEdge(e.editingTime == 0, t);
-    else edSetMsg("Use hh:mm:ss.ms", true);
-    e.editingTime = -1;
     g.dirty = true;
 }
 
@@ -418,50 +622,80 @@ EditorState::Drag edGrab(double x) {
         // Freeze time-to-pixel scale while dragging a handle so trimming never fights the cursor.
         e.dragOrigX = x;
         e.dragOrigEdge = h == 1 ? s.start : s.end;
-        e.dragPxPerSec = std::max(1.0, e.strip.w / edTotal());
+        e.dragPxPerSec = edPxPerSec();
         return h == 1 ? EditorState::DragStart : EditorState::DragEnd;
     }
-    int segIdx = e.selSeg;
-    double srcPos = 0;
-    if (vid::sourcePosFor(e.segs, edOutTimeAt(x), segIdx, srcPos)) {
-        e.selSeg = segIdx;
-        e.playSeg = segIdx;
+    const double tl = edTimelineAt(x);
+    for (int i = 0; i < static_cast<int>(e.segs.size()); i++) {
+        const vid::Segment& s = e.segs[static_cast<size_t>(i)];
+        if (tl >= s.pos && tl <= s.pos + s.len()) {
+            e.selSeg = i;
+            e.playSeg = i;
+            e.dragOrigX = x;
+            e.dragOrigEdge = s.pos;
+            e.dragLen = s.len();
+            e.dragSrc = s.start + (tl - s.pos);
+            e.dragPxPerSec = edPxPerSec();
+            e.dragMoved = false;
+            return EditorState::DragMove;
+        }
     }
     return EditorState::DragHead;
 }
 
 void edDragTo(double x) {
     auto& e = g_ed;
+    if (e.drag == EditorState::DragCrop) { edCropDrag(x, g.py); return; }
     if (e.drag == EditorState::DragSeg) {
         int over = e.dragSegFrom;
-        for (int i = 0; i < static_cast<int>(e.labelRects.size()); i++) {
-            const Rect& r = e.labelRects[static_cast<size_t>(i)];
+        for (int i = 0; i < static_cast<int>(e.segRects.size()); i++) {
+            const Rect& r = e.segRects[static_cast<size_t>(i)];
             if (x >= r.x && x < r.x + r.w) { over = i; break; }
         }
         if (over != e.dragSegOver) { e.dragSegOver = over; g.dirty = true; }
         return;
     }
-    double t = 0, outT = 0;
+    double srcT = 0, outT = 0;
     if (e.drag == EditorState::DragStart || e.drag == EditorState::DragEnd) {
         const bool isStart = e.drag == EditorState::DragStart;
-        const double nextEdge = e.dragOrigEdge + (x - e.dragOrigX) / std::max(1.0, e.dragPxPerSec);
-        vid::resizeSegment(e.segs, e.selSeg, isStart, nextEdge, e.info.dur);
-        const auto& s = e.segs[static_cast<size_t>(e.selSeg)];
-        t = isStart ? s.start : s.end;
-        outT = vid::outputPosFor(e.segs, e.selSeg, t);
+        const double edge = e.dragOrigEdge + (x - e.dragOrigX) / std::max(1.0, e.dragPxPerSec);
+        edResizeSegment(e.selSeg, isStart, edge);
+        const vid::Segment& s = e.segs[static_cast<size_t>(e.selSeg)];
+        srcT = isStart ? s.start : s.end;
+        outT = vid::outputPosFor(e.segs, e.selSeg, srcT);
         edResetRun();
+    } else if (e.drag == EditorState::DragMove) {
+        const double delta = (x - e.dragOrigX) / std::max(1.0, e.dragPxPerSec);
+        if (!e.dragMoved && std::abs(x - e.dragOrigX) < 4) {
+            srcT = e.dragSrc;
+        } else {
+            e.dragMoved = true;
+            vid::Segment& s = e.segs[static_cast<size_t>(e.selSeg)];
+            s.pos = std::clamp(e.dragOrigEdge + delta, 0.0, std::max(0.0, edDur() - e.dragLen));
+            srcT = e.dragSrc;
+            edResetRun();
+        }
+        outT = vid::outputPosFor(e.segs, e.selSeg, srcT);
     } else {
-        outT = edOutTimeAt(x);
-        int segIdx = e.selSeg;
-        if (vid::sourcePosFor(e.segs, outT, segIdx, t)) { e.selSeg = segIdx; e.playSeg = segIdx; }
+        const double tl = edTimelineAt(x);
+        int idx = -1;
+        double t = 0, bestD = 1e18;
+        for (int i = 0; i < static_cast<int>(e.segs.size()); i++) {
+            const vid::Segment& s = e.segs[static_cast<size_t>(i)];
+            const double ct = std::clamp(tl, s.pos, s.pos + s.len()), d = std::abs(tl - ct);
+            if (d < bestD) { bestD = d; idx = i; t = s.start + (ct - s.pos); }
+        }
+        if (idx >= 0) { e.selSeg = idx; e.playSeg = idx; }
+        srcT = idx >= 0 ? t : 0;
+        outT = vid::outputPosFor(e.segs, e.selSeg, srcT);
     }
     // Keep scrubPos/scrubOutPos locked to the pointer so mpv keyframe seeks never snap the playhead back.
-    e.scrubPos = t;
+    e.scrubPos = srcT;
     e.scrubOutPos = outT;
-    g.pos = t;
+    g.pos = srcT;
     const auto now = Clock::now();
     if (now - g.lastSeek > std::chrono::milliseconds(75)) {
-        edSeekSec(t, false);
+        edSeekSec(srcT, false);
         e.scrubOutPos = outT;
         g.lastSeek = now;
     }
@@ -471,9 +705,12 @@ void edDragTo(double x) {
 void edRelease() {
     auto& e = g_ed;
     if (e.drag == EditorState::NoDrag) return;
-    if (e.drag == EditorState::DragSeg) {
+    if (e.drag == EditorState::DragCrop) {
+        e.cropHandle = -1;
+    } else if (e.drag == EditorState::DragSeg) {
         if (e.dragSegFrom >= 0 && e.dragSegOver >= 0 && e.dragSegOver != e.dragSegFrom) {
             if (vid::moveSegment(e.segs, e.dragSegFrom, e.dragSegOver)) {
+                edRealignSlots();
                 e.selSeg = e.dragSegOver;
                 e.playSeg = e.dragSegOver;
                 edResetRun();
@@ -483,6 +720,14 @@ void edRelease() {
             edSeekSec(e.segs[static_cast<size_t>(e.dragSegFrom)].start, true);
         }
         e.dragSegFrom = e.dragSegOver = -1;
+    } else if (e.drag == EditorState::DragMove) {
+        if (e.dragMoved) {
+            const double want = e.dragOrigEdge + (g.px - e.dragOrigX) / std::max(1.0, e.dragPxPerSec);
+            e.selSeg = e.playSeg = edSettlePositions(e.selSeg, want + e.dragLen / 2);
+            edSeekSec(e.segs[static_cast<size_t>(e.selSeg)].start, true);
+            edResetRun();
+        }
+        e.dragMoved = false;
     } else {
         const double target = e.drag == EditorState::DragStart ? e.segs[static_cast<size_t>(e.selSeg)].start
                             : e.drag == EditorState::DragEnd ? e.segs[static_cast<size_t>(e.selSeg)].end : e.scrubPos;
@@ -494,6 +739,20 @@ void edRelease() {
 
 bool edHandleClick(int id, double x) {
     auto& e = g_ed;
+    if (id >= EdCropHandleBase && id < EdCropHandleBase + CropZones) {
+        e.drag = EditorState::DragCrop;
+        e.cropHandle = id - EdCropHandleBase;
+        e.dragCrop = e.crop;
+        e.dragOrigX = g.px;
+        e.dragOrigY = g.py;
+        if (!g.paused) { setFlag("pause", true); g.paused = true; }
+        g.dirty = true;
+        return true;
+    }
+    if (id >= EdCropAspectBase && id < EdCropAspectBase + kCropPresets) {
+        edCropPreset(id - EdCropAspectBase);
+        return true;
+    }
     if (id >= EdSegBase && id < EdSegBase + static_cast<int>(e.segs.size())) {
         const int idx = id - EdSegBase;
         e.selSeg = idx;
@@ -509,7 +768,7 @@ bool edHandleClick(int id, double x) {
         g.dirty = true;
         return true;
     }
-    if (id >= EdOptBase && id < EdSegBase) {
+    if (id >= EdOptBase && id < EdCropHandleBase) {
         e.sel[e.op][(id - EdOptBase) / 10] = (id - EdOptBase) % 10;
         edResetRun();
         g.dirty = true;
@@ -518,13 +777,17 @@ bool edHandleClick(int id, double x) {
     switch (id) {
         case EdPreview: edTogglePlay(); return true;
         case EdTimeline: e.drag = edGrab(x); edDragTo(x); return true;
-        case EdStart: edStartTimeEdit(0); return true;
-        case EdEnd: edStartTimeEdit(1); return true;
         case EdSplit: edSplit(); return true;
         case EdMoveL: edMoveSeg(-1); return true;
         case EdMoveR: edMoveSeg(1); return true;
         case EdRemove: edRemoveSeg(); return true;
         case EdReset: edResetTimeline(); return true;
+        case EdCropToggle:
+            e.cropMode = !e.cropMode;
+            if (e.cropMode) { setFlag("pause", true); g.paused = true; }
+            g.dirty = true;
+            return true;
+        case EdCropReset: edCropReset(); return true;
         case EdRun: edStartExport(); return true;
         case EdCancel: edCancelExport(); return true;
         case EdDismiss: e.run = EditorState::Run::Idle; g.dirty = true; return true;
@@ -539,27 +802,7 @@ bool edHandleClick(int id, double x) {
     }
 }
 
-bool edHandleKey(xkb_keysym_t sym, bool shift, uint32_t key) {
-    auto& e = g_ed;
-    if (e.editingTime >= 0) {
-        if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) edCommitTimeEdit();
-        else if (sym == XKB_KEY_Escape) e.editingTime = -1;
-        else if (sym == XKB_KEY_BackSpace) {
-            if (e.editFresh) e.editBuf.clear();
-            else if (!e.editBuf.empty()) e.editBuf.pop_back();
-            e.editFresh = false;
-        } else if (g.xkbState) {
-            char buf[16] = {};
-            const int n = xkb_state_key_get_utf8(g.xkbState, key + 8, buf, sizeof buf - 1);
-            if (n > 0 && std::string(buf).find_first_not_of("0123456789:.") == std::string::npos) {
-                if (e.editFresh) e.editBuf.clear();
-                if (e.editBuf.size() < 12) e.editBuf += buf;
-                e.editFresh = false;
-            }
-        }
-        g.dirty = true;
-        return false;
-    }
+bool edHandleKey(xkb_keysym_t sym, bool shift, uint32_t) {
     const double step = shift ? 0.1 : 1.0;
     switch (sym) {
         case XKB_KEY_space: edTogglePlay(); return false;
@@ -571,8 +814,17 @@ bool edHandleKey(xkb_keysym_t sym, bool shift, uint32_t key) {
         case XKB_KEY_Delete: case XKB_KEY_BackSpace: edRemoveSeg(); return false;
         case XKB_KEY_m: case XKB_KEY_M: toggleMute(); return false;
         case XKB_KEY_e: case XKB_KEY_E: toggleEditor(); return false;
+        case XKB_KEY_c: case XKB_KEY_C:
+            g_ed.cropMode = !g_ed.cropMode;
+            if (g_ed.cropMode) { setFlag("pause", true); g.paused = true; }
+            g.dirty = true;
+            return false;
+        case XKB_KEY_r: case XKB_KEY_R:
+            if (g_ed.cropMode) edCropReset();
+            return false;
         case XKB_KEY_Escape:
-            if (e.run == EditorState::Run::Running) edCancelExport();
+            if (g_ed.cropMode) { g_ed.cropMode = false; g.dirty = true; }
+            else if (g_ed.run == EditorState::Run::Running) edCancelExport();
             else toggleEditor();
             return false;
         case XKB_KEY_Return: case XKB_KEY_KP_Enter: edStartExport(); return false;
@@ -593,11 +845,13 @@ std::vector<EdOptGroup> edGroups(vid::Op op) {
     }
 }
 
+constexpr double kEdPad = 14, kEdTransportH = 42;
+
 Rect edComputeLayout(int W, int H) {
-    const double pad = kPad, topH = 60;
-    const double body = std::max(280.0, H - topH - pad - 2 * EditorState::kGap);
-    const double hO = std::clamp(H * 0.24, std::min(144.0, body * 0.36), 168.0);
-    const double hT = std::clamp(H * 0.25, std::min(148.0, body * 0.36), 182.0);
+    const double pad = kEdPad, topH = 54;
+    const double body = std::max(260.0, H - topH - pad - 2 * EditorState::kGap);
+    const double hT = std::clamp(H * 0.20, 104.0, 140.0);
+    const double hO = std::clamp(H * 0.15, 100.0, 116.0);
     const double availH = std::max(80.0, body - hT - hO);
     g_ed.previewRect = {pad, topH, W - 2 * pad, availH};
     return {pad, topH + availH + EditorState::kGap, W - 2 * pad, hT};
@@ -606,15 +860,14 @@ Rect edComputeLayout(int W, int H) {
 void edStageSize(int W, int H, double& sw, double& sh) {
     edComputeLayout(W, H);
     sw = std::max(1.0, g_ed.previewRect.w);
-    sh = std::max(40.0, g_ed.previewRect.h - 52.0);
+    sh = std::max(40.0, g_ed.previewRect.h - kEdTransportH);
 }
 
 void drawEdPreview(cairo_t* cr, Rect r, cairo_surface_t* video) {
-    vid::card(cr, r, color("surface_container_lowest"));
-    const double barH = 52;
-    const Rect stage = {r.x, r.y, r.w, std::max(40.0, r.h - barH)};
+    vid::card(cr, r, color("surface_container_lowest"), uimetric::kControl);
+    const Rect stage = {r.x, r.y, r.w, std::max(40.0, r.h - kEdTransportH)};
     cairo_save(cr);
-    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
+    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
     cairo_clip(cr);
     cairo_rectangle(cr, stage.x, stage.y, stage.w, stage.h);
     cairo_clip(cr);
@@ -625,46 +878,53 @@ void drawEdPreview(cairo_t* cr, Rect r, cairo_surface_t* video) {
         icon(cr, g_ed.stage == EditorState::Stage::Probing ? "clock-circle" : "video-frame",
              stage.x + stage.w / 2 - 28, stage.y + stage.h / 2 - 28, 56, color("on_surface_variant"));
     }
+    if (g_ed.stage == EditorState::Stage::Ready) {
+        g_ed.videoRect = edVideoRect(stage);
+        if (g_ed.cropMode) edDrawCrop(cr, g_ed.videoRect);
+        else if (g_ed.crop.active()) {  // a quiet outline when the editor is not in crop mode
+            const Rect c = edCropBox(g_ed.videoRect);
+            src(cr, color("primary"), 0.8);
+            cairo_set_line_width(cr, 1.5);
+            cairo_rectangle(cr, c.x, c.y, c.w, c.h);
+            cairo_stroke(cr);
+        }
+    }
     cairo_restore(cr);
-    hot(stage, EdPreview);
+    if (!g_ed.cropMode) hot(stage, EdPreview);
 
-    // Compact transport strip anchored cleanly inside the preview card.
-    const double cy = r.y + r.h - barH / 2;
-    const Rect pb = {r.x + 12, cy - 20, 40, 40};
+    const double cy = r.y + r.h - kEdTransportH / 2;
+    src(cr, color("surface_container_highest"), 0.6);
+    cairo_rectangle(cr, r.x, r.y + r.h - kEdTransportH, r.w, 1);
+    cairo_fill(cr);
+
+    const Rect pb = {r.x + 10, cy - 17, 34, 34};
     const bool phov = hot(pb, BtnPlay);
     src(cr, color("primary"));
     shapePath(cr, g.paused ? "Cookie9Sided" : "Circle", pb.x, pb.y, pb.w);
     cairo_fill(cr);
     if (phov) { src(cr, color("on_primary"), 0.14); shapePath(cr, g.paused ? "Cookie9Sided" : "Circle", pb.x, pb.y, pb.w); cairo_fill(cr); }
-    icon(cr, g.paused ? "play" : "pause", pb.x + 10, pb.y + 10, 20, color("on_primary"));
+    icon(cr, g.paused ? "play" : "pause", pb.x + 8, pb.y + 8, 18, color("on_primary"));
 
-    const Rect mb = {pb.x + pb.w + 6, cy - 18, 36, 36};
-    flatButton(cr, mb, BtnMute, g.muted || g.volume <= 0 ? "volume-cross" : "volume-loud", color("on_surface"), true, 20);
+    const Rect mb = {pb.x + pb.w + 4, cy - 15, 30, 30};
+    flatButton(cr, mb, BtnMute, g.muted || g.volume <= 0 ? "volume-cross" : "volume-loud", color("on_surface"), true, 18);
 
-    const Rect sb = {mb.x + mb.w + 2, cy - 18, 36, 36};
-    flatButton(cr, sb, BtnShot, "camera", color("on_surface"), g.loaded && g.hasVideo, 20);
+    const Rect sb = {mb.x + mb.w + 2, cy - 15, 30, 30};
+    flatButton(cr, sb, BtnShot, "camera", color("on_surface"), g.loaded && g.hasVideo, 18);
 
     const double total = g_ed.segs.empty() ? (g_ed.info.dur > 0 ? g_ed.info.dur : g.dur) : vid::totalDuration(g_ed.segs);
     const std::string timeStr = vid::fmtClock(edPlayheadOutPos()) + "  /  " + vid::fmtShort(total);
-    vid::label(cr, timeStr, sb.x + sb.w + 8, cy, 14, true, color("on_surface"));
+    const double timeX = sb.x + sb.w + 8;
+    const double timeW = vid::label(cr, timeStr, timeX, cy, 13, true, color("on_surface"));
 
-    if (g_ed.stage == EditorState::Stage::Ready && !g_ed.segs.empty()) {
-        const auto& seg = g_ed.segs[static_cast<size_t>(g_ed.selSeg)];
+    const vid::Segment* sel = nullptr;
+    if (g_ed.stage == EditorState::Stage::Ready && !g_ed.segs.empty()) { edClampSel(); sel = &g_ed.segs[static_cast<size_t>(g_ed.selSeg)]; }
+    if (sel) {
         const std::string badge = "Clip " + std::to_string(g_ed.selSeg + 1) + "/" + std::to_string(g_ed.segs.size()) +
-                                  "  ·  " + vid::fmtShort(seg.len()) + "  ·  " + std::to_string(g_ed.info.w) + "×" + std::to_string(g_ed.info.h);
-        const double bw = vid::textWidth(badge, 13, true);
-        vid::label(cr, badge, r.x + r.w - 16 - bw, cy, 13, true, color("on_surface_variant"));
+                                  "  ·  " + vid::fmtShort(sel->len()) + "  ·  " + std::to_string(g_ed.info.w) + "×" + std::to_string(g_ed.info.h);
+        const double avail = r.x + r.w - 12 - timeX - timeW - 16;
+        const double bw = std::min(vid::textWidth(badge, 12, true), avail);
+        if (bw > 0) vid::label(cr, badge, r.x + r.w - 12 - bw, cy, 12, true, color("on_surface_variant"), bw);
     }
-}
-
-void drawEdHandle(cairo_t* cr, double x, const Rect& strip, bool isHot) {
-    const double w = 12;
-    rrect(cr, x - w / 2, strip.y - 5, w, strip.h + 10, 6);
-    src(cr, isHot ? mix(color("on_primary"), color("primary"), 0.2) : color("primary"));
-    cairo_fill(cr);
-    rrect(cr, x - 1, strip.y + strip.h / 2 - 9, 2, 18, 1);
-    src(cr, color("on_primary"));
-    cairo_fill(cr);
 }
 
 // Draws filmstrip thumbnails for time range mapped across `fullW` starting at `originX`, clipped to `clip`.
@@ -677,13 +937,16 @@ void drawFilmstripSlice(cairo_t* cr, const Rect& clip, double originX, double fu
         if (tx + cw <= clip.x || tx >= clip.x + clip.w) continue;
         const double iw = cairo_image_surface_get_width(t), ih = cairo_image_surface_get_height(t);
         if (iw <= 0 || ih <= 0) continue;
-        const double k = std::max(cw / iw, clip.h / ih);
+        const vid::Crop& c = g_ed.crop;  // the strip shows the crop too
+        const double sx = c.l * iw, sy = c.t * ih;
+        const double sw = std::max(1.0, (1 - c.l - c.r) * iw), sh = std::max(1.0, (1 - c.t - c.b) * ih);
+        const double k = std::max(cw / sw, clip.h / sh);
         cairo_save(cr);
         cairo_rectangle(cr, tx, clip.y, cw + 0.5, clip.h);
         cairo_clip(cr);
-        cairo_translate(cr, tx + (cw - iw * k) / 2, clip.y + (clip.h - ih * k) / 2);
+        cairo_translate(cr, tx + (cw - sw * k) / 2, clip.y + (clip.h - sh * k) / 2);
         cairo_scale(cr, k, k);
-        cairo_set_source_surface(cr, t, 0, 0);
+        cairo_set_source_surface(cr, t, -sx, -sy);
         cairo_paint(cr);
         cairo_restore(cr);
     }
@@ -692,226 +955,175 @@ void drawFilmstripSlice(cairo_t* cr, const Rect& clip, double originX, double fu
 void drawEdStrip(cairo_t* cr, Rect s) {
     auto& e = g_ed;
     edLayoutSegs(s);
-    const double pxPerSec = s.w / edTotal();
-    const double fullW = edDur() * pxPerSec;
+    const double pxPerSec = s.w / edDur();
 
-    // Single unified gapless timeline: each retained clip renders its exact source frames flush edge-to-edge.
     cairo_save(cr);
-    rrect(cr, s.x, s.y, s.w, s.h, 12);
+    rrect(cr, s.x, s.y, s.w, s.h, 10);
     cairo_clip(cr);
-    src(cr, color("surface_container_highest"));
+    src(cr, color("surface_container_lowest"));
     cairo_paint(cr);
     for (int i = 0; i < static_cast<int>(e.segs.size()); i++) {
-        const auto& seg = e.segs[static_cast<size_t>(i)];
+        const vid::Segment& seg = e.segs[static_cast<size_t>(i)];
         const Rect& sr = e.segRects[static_cast<size_t>(i)];
         if (sr.w <= 0.5) continue;
         cairo_save(cr);
         cairo_rectangle(cr, sr.x, sr.y, sr.w, sr.h);
         cairo_clip(cr);
-        drawFilmstripSlice(cr, sr, sr.x - seg.start * pxPerSec, fullW);
-        if (i != e.selSeg) { src(cr, color("secondary"), 0.20); cairo_paint(cr); }
+        drawFilmstripSlice(cr, sr, sr.x - seg.start * pxPerSec, s.w);
+        if (i != e.selSeg) { src(cr, color("secondary"), 0.18); cairo_paint(cr); }
         cairo_restore(cr);
     }
     cairo_restore(cr);
 
-    // Flush clip borders, top-left index badge, and selected clip outline on top.
-    for (int pass = 0; pass < 2; pass++) {
-        for (int i = 0; i < static_cast<int>(e.segs.size()); i++) {
-            const bool isSel = i == e.selSeg;
-            if ((pass == 0) == isSel) continue;
-            const Rect& sr = e.segRects[static_cast<size_t>(i)];
-            if (sr.w <= 1.0) continue;
-            const bool isDrop = e.drag == EditorState::DragSeg && e.dragSegOver == i && e.dragSegFrom != i;
-            if (isSel || isDrop) {
-                src(cr, color("primary"));
-                cairo_set_line_width(cr, 3.0);
-                rrect(cr, sr.x + 1, sr.y + 1, std::max(1.0, sr.w - 2), std::max(1.0, sr.h - 2), 6);
-                cairo_stroke(cr);
-            } else if (i > 0) {
-                src(cr, color("surface_container"), 0.95);
-                cairo_rectangle(cr, sr.x, sr.y, 1.5, sr.h);
-                cairo_fill(cr);
-            }
-            if (sr.w > 28) {
-                const std::string num = std::to_string(i + 1);
-                rrect(cr, sr.x + 5, sr.y + 5, 20, 18, 6);
-                src(cr, isSel ? color("primary") : Color{0, 0, 0}, isSel ? 0.95 : 0.65);
-                cairo_fill(cr);
-                vid::label(cr, num, sr.x + 15 - vid::textWidth(num, 11, true) / 2, sr.y + 14, 11, true, isSel ? color("on_primary") : Color{1, 1, 1});
-            }
-        }
-    }
-    if (!e.segs.empty()) {
-        const Rect& sel = e.segRects[static_cast<size_t>(e.selSeg)];
-        drawEdHandle(cr, sel.x, s, e.drag == EditorState::DragStart);
-        drawEdHandle(cr, sel.x + sel.w, s, e.drag == EditorState::DragEnd);
-    }
-    const double hx = std::clamp(edOutXAt(edPlayheadOutPos()), s.x, s.x + s.w);
-    src(cr, color("tertiary"));
-    cairo_rectangle(cr, hx - 1, s.y - 7, 2, s.h + 11);
-    cairo_fill(cr);
-    cairo_new_sub_path(cr);
-    cairo_arc(cr, hx, s.y - 7, 5.5, 0, 2 * M_PI);
-    cairo_fill(cr);
-}
-
-// Inline per-clip timestamp/duration labels aligned right beneath each clip's thumbnails (draggable to reorder).
-void drawEdClipLabels(cairo_t* cr, Rect r) {
-    auto& e = g_ed;
-    e.labelRects.clear();
-    if (e.segs.empty() || e.segRects.size() != e.segs.size()) return;
-    cairo_save(cr);
-    cairo_rectangle(cr, r.x, r.y, r.w, r.h);
-    cairo_clip(cr);
     for (int i = 0; i < static_cast<int>(e.segs.size()); i++) {
-        const auto& seg = e.segs[static_cast<size_t>(i)];
         const Rect& sr = e.segRects[static_cast<size_t>(i)];
-        const Rect lr = {sr.x, r.y, sr.w, r.h};
-        e.labelRects.push_back(lr);
-        if (lr.w < 12) continue;
-        const bool isSel = i == e.selSeg, isHov = hot(lr, EdSegBase + i);
+        if (sr.w <= 1.0) continue;
+        const bool isSel = i == e.selSeg;
         const bool isDrop = e.drag == EditorState::DragSeg && e.dragSegOver == i && e.dragSegFrom != i;
-        if (isSel || isHov || isDrop) {
-            rrect(cr, lr.x + 1, lr.y, std::max(1.0, lr.w - 2), lr.h, 6);
-            src(cr, isDrop ? color("primary") : isSel ? color("primary_container") : color("surface_container_highest"), isDrop ? 0.35 : 0.9);
+        if (isDrop) {
+            src(cr, color("primary"), 0.14);
+            rrect(cr, sr.x, sr.y, sr.w, sr.h, 4);
             cairo_fill(cr);
         }
-        const std::string cap = lr.w > 120 ? vid::fmtShort(seg.start) + "–" + vid::fmtShort(seg.end) + " (" + vid::fmtShort(seg.len()) + ")"
-                              : lr.w > 66 ? vid::fmtShort(seg.start) + "–" + vid::fmtShort(seg.end)
-                              : vid::fmtShort(seg.len());
-        const double tw = vid::textWidth(cap, 11.5, isSel);
-        const Color fg = isSel ? color("on_primary_container") : color("on_surface_variant");
-        vid::label(cr, cap, lr.x + std::max(4.0, (lr.w - tw) / 2), lr.y + lr.h / 2, 11.5, isSel, fg, std::max(4.0, lr.w - 8));
-    }
-    cairo_restore(cr);
-}
-
-void drawEdTimeField(cairo_t* cr, Rect f, const char* key, int which, const std::string& val) {
-    const bool edit = which >= 0 && g_ed.editingTime == which;
-    const bool isHov = which >= 0 && hot(f, which == 0 ? EdStart : EdEnd);
-    src(cr, isHov ? color("surface_bright") : color("surface_container_highest"));
-    rrect(cr, f.x, f.y, f.w, f.h, uimetric::kControl);
-    cairo_fill(cr);
-    if (edit) {
-        rrect(cr, f.x + 1, f.y + 1, f.w - 2, f.h - 2, uimetric::kControl);
-        src(cr, color("primary"));
-        cairo_set_line_width(cr, 2);
+        const double lw = isSel || isDrop ? 1.5 : 1.0;
+        src(cr, isSel || isDrop ? color("primary") : color("on_surface_variant"), isSel || isDrop ? 0.9 : 0.35);
+        cairo_set_line_width(cr, lw);
+        rrect(cr, sr.x + lw / 2, sr.y + lw / 2, std::max(1.0, sr.w - lw), std::max(1.0, sr.h - lw), 4);
         cairo_stroke(cr);
+        if (sr.w > 26) {
+            const std::string num = std::to_string(i + 1);
+            const double tw = vid::textWidth(num, 10, true);
+            rrect(cr, sr.x + 5, sr.y + 5, tw + 8, 14, 4);
+            src(cr, Color{0, 0, 0}, 0.45);
+            cairo_fill(cr);
+            vid::label(cr, num, sr.x + 9, sr.y + 12, 10, true, Color{1, 1, 1});
+        }
     }
-    const double lw = vid::label(cr, key, f.x + 12, f.y + f.h / 2, 12, false, color("on_surface_variant"));
-    vid::label(cr, edit ? g_ed.editBuf + "|" : val, f.x + 12 + lw + 6, f.y + f.h / 2, 13, true, color("on_surface"));
+
+    const double hx = e.drag == EditorState::DragHead ? std::clamp(g.px, s.x, s.x + s.w) : edPlayheadX();
+    src(cr, color("tertiary"), 0.85);
+    cairo_set_line_width(cr, 1.5);
+    cairo_move_to(cr, hx, s.y);
+    cairo_line_to(cr, hx, s.y + s.h);
+    cairo_stroke(cr);
+    cairo_arc(cr, hx, s.y, 4, 0, 2 * M_PI);
+    cairo_fill(cr);
 }
 
 void drawEdTimeline(cairo_t* cr, Rect r) {
     auto& e = g_ed;
-    vid::card(cr, r, color("surface_container"));
-    cairo_save(cr);
-    rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
-    cairo_clip(cr);
-    const double pad = 16, labelH = 22, toolH = 34;
-    const double stripH = std::max(44.0, r.h - 14 - labelH - toolH - 22);
-    e.strip = {r.x + pad + 6, r.y + 14, std::max(20.0, r.w - 2 * (pad + 6)), stripH};
+    vid::card(cr, r, color("surface_container"), uimetric::kControl);
+    const double pad = 10;
+    e.strip = {r.x + pad, r.y + pad, std::max(20.0, r.w - 2 * pad), std::max(44.0, r.h - 2 * pad)};
     drawEdStrip(cr, e.strip);
     hot({e.strip.x - 12, e.strip.y - 8, e.strip.w + 24, e.strip.h + 16}, EdTimeline);
-
-    drawEdClipLabels(cr, {e.strip.x, e.strip.y + e.strip.h + 5, e.strip.w, labelH});
-
-    const Rect tr = {r.x + pad, r.y + r.h - 10 - toolH, std::max(20.0, r.w - 2 * pad), toolH};
-    double x = tr.x;
-    const double vw = vid::textWidth("00:00:00.000|", 13, true);
-    const auto& seg = e.segs.empty() ? vid::Segment{0, 0} : e.segs[static_cast<size_t>(e.selSeg)];
-    const struct { const char* key; int which; double t; } fields[3] = {
-        {"Start", 0, seg.start}, {"End", 1, seg.end}, {"Total", -1, vid::totalDuration(e.segs)}};
-    const bool canMoveL = e.selSeg > 0, canMoveR = e.selSeg + 1 < static_cast<int>(e.segs.size());
-    const bool canRemove = e.segs.size() > 1, canReset = !vid::isFullSingle(e.segs, e.info.dur);
-    const double rightReserve = (canReset ? 86.0 : 0.0) + 216.0;
-    for (const auto& f : fields) {
-        const double w = 12 + vid::textWidth(f.key, 12, false) + 6 + vw + 10;
-        if (x + w > tr.x + tr.w - rightReserve) break;
-        drawEdTimeField(cr, {x, tr.y, w, tr.h}, f.key, f.which, vid::fmtClock(f.t));
-        x += w + 8;
+    for (int i = 0; i < static_cast<int>(e.segRects.size()); i++) {
+        const Rect& sr = e.segRects[static_cast<size_t>(i)];
+        if (sr.w > 28) hot({sr.x + 5, sr.y + 5, 20, 18}, EdSegBase + i);
     }
+}
 
-    // Right: Split, Move Left, Move Right, Remove, Reset
-    double rx = tr.x + tr.w;
-    auto btn = [&](int id, const char* ic, const char* cap, bool en, bool warn = false) {
-        const double w = vid::pillWidth(ic, cap, tr.h, cap[0] ? 12 : 9);
-        const Rect b = {rx - w, tr.y, w, tr.h};
-        const bool isHov = en && hot(b, id);
-        const Color bg = en ? (warn ? color("error_container") : color("secondary_container")) : color("surface_container_highest");
-        const Color fg = en ? (warn ? color("on_error_container") : color("on_secondary_container")) : color("on_surface_variant");
-        vid::pill(cr, b, ic, cap, {bg, en ? fg : mix(fg, bg, 0.45), isHov});
-        rx = b.x - 6;
-    };
-    if (canReset) btn(EdReset, "undo-left", "Reset", true);
-    btn(EdRemove, "trash-bin-trash", "", canRemove, canRemove);
-    btn(EdMoveR, "arrow-right", "", canMoveR);
-    btn(EdMoveL, "arrow-left", "", canMoveL);
-    btn(EdSplit, "scissors", "Split", !e.segs.empty());
-    cairo_restore(cr);
+void edTooltip(cairo_t* cr, const Rect& anchor, const std::string& s) {
+    const double right = anchor.x + anchor.w;
+    const double tw = std::min(right - kEdPad, vid::textWidth(s, 12, true) + 20);
+    if (tw <= 24) return;
+    const Rect t = {right - tw, anchor.y - 30, tw, 24};
+    src(cr, color("inverse_surface"), 0.96);
+    rrect(cr, t.x, t.y, t.w, t.h, uimetric::kControl);
+    cairo_fill(cr);
+    vid::label(cr, s, t.x + 10, t.y + t.h / 2, 12, true, color("inverse_on_surface"), t.w - 20);
 }
 
 void drawEdOps(cairo_t* cr, Rect r) {
     auto& e = g_ed;
-    vid::card(cr, r, color("surface_container_low"));
-    const double chipH = 38, optH = 32, actH = 42, pad = 16;
-    const double rest = r.h - chipH - optH - actH;
-    const double edge = std::clamp(rest / 4, 8.0, 14.0), gap = std::max(4.0, (rest - 2 * edge) / 2);
+    vid::card(cr, r, color("surface_container_low"), uimetric::kControl);
+    const double pad = 12, rowH = 34, gap = EditorState::kGap, optH = 28;
+    const double y = r.y + (r.h - (2 * rowH + gap)) / 2;
+    const Rect row1 = {r.x + pad, y, r.w - 2 * pad, rowH};
+    const Rect row2 = {row1.x, y + rowH + gap, row1.w, rowH};
 
-    // Row 1: Operation chips
-    const Rect cr1 = {r.x + pad, r.y + edge, r.w - 2 * pad, chipH};
+    const bool canMoveL = e.selSeg > 0, canMoveR = e.selSeg + 1 < static_cast<int>(e.segs.size());
+    const bool canRemove = e.segs.size() > 1, canReset = !vid::isFullSingle(e.segs, e.info.dur);
+
+    double rx = row1.x + row1.w;
+    auto btn = [&](int id, const char* ic, const char* cap, bool en, bool warn = false, bool on = false) {
+        const double w = vid::pillWidth(ic, cap, rowH, cap[0] ? 11 : 8);
+        const Rect b = {rx - w, row1.y, w, rowH};
+        const bool isHov = en && hot(b, id);
+        const Color bg = en ? (warn ? color("error_container") : on ? color("primary") : color("secondary_container")) : color("surface_container_highest");
+        const Color fg = en ? (warn ? color("on_error_container") : on ? color("on_primary") : color("on_secondary_container")) : color("on_surface_variant");
+        vid::pill(cr, b, ic, cap, {bg, en ? fg : mix(fg, bg, 0.45), isHov});
+        rx = b.x - 6;
+    };
+    btn(EdRemove, "trash-bin-trash", "", canRemove, canRemove);
+    btn(EdMoveR, "arrow-right", "", canMoveR);
+    btn(EdMoveL, "arrow-left", "", canMoveL);
+    btn(EdSplit, "scissors", "Split", !e.segs.empty());
+    btn(EdCropToggle, "crop", "Crop", !e.segs.empty(), false, e.cropMode);
+    if (canReset) btn(EdReset, "undo-left", "", true);
+
     static const struct { const char* icon; const char* name; } ops[vid::kOpCount] = {
         {"scissors", "Trim"}, {"transfer-horizontal", "Convert"}, {"music-note", "Extract audio"},
         {"gallery", "GIF"}, {"zip-file", "Compress"}, {"muted", "Mute"}};
+    const double chipW = std::max(40.0, rx - row1.x - gap);
     double widths[vid::kOpCount], total = 0;
-    for (int i = 0; i < vid::kOpCount; i++) { widths[i] = vid::pillWidth(ops[i].icon, ops[i].name, chipH, 16); total += widths[i]; }
-    total += EditorState::kGap * (vid::kOpCount - 1);
-    const bool compact = total > cr1.w;
-    if (compact) for (int i = 0; i < vid::kOpCount; i++) widths[i] = i == e.op ? vid::pillWidth(ops[i].icon, ops[i].name, chipH, 16) : chipH;
-    double x = cr1.x;
+    for (int i = 0; i < vid::kOpCount; i++) { widths[i] = vid::pillWidth(ops[i].icon, ops[i].name, rowH, 12); total += widths[i]; }
+    total += gap * (vid::kOpCount - 1);
+    const bool compact = total > chipW;
+    if (compact) for (int i = 0; i < vid::kOpCount; i++) widths[i] = i == e.op ? vid::pillWidth(ops[i].icon, ops[i].name, rowH, 12) : rowH;
+    double x = row1.x;
     for (int i = 0; i < vid::kOpCount; i++) {
         const bool on = i == e.op;
-        const Rect c = {x, cr1.y, widths[i], chipH};
+        const Rect c = {x, row1.y, widths[i], rowH};
         const bool isHov = hot(c, EdOpBase + i);
         vid::pill(cr, c, ops[i].icon, compact && !on ? "" : ops[i].name,
                   {on ? color("primary") : color("surface_container_highest"), on ? color("on_primary") : color("on_surface_variant"), isHov});
-        x += widths[i] + (compact ? 6 : EditorState::kGap);
+        x += widths[i] + gap;
     }
 
-    // Row 2: Option pills + sequence hint
-    const Rect cr2 = {r.x + pad, cr1.y + chipH + gap, r.w - 2 * pad, optH};
-    x = cr2.x;
-    const auto gs = edGroups(e.op);
-    for (size_t gi = 0; gi < gs.size(); gi++) {
-        for (size_t i = 0; i < gs[gi].labels.size(); i++) {
-            const double w = vid::pillWidth(nullptr, gs[gi].labels[i], optH, 14);
-            const bool on = e.sel[e.op][gi] == static_cast<int>(i);
-            const Rect c = {x, cr2.y, w, optH};
-            const bool isHov = hot(c, EdOptBase + static_cast<int>(gi) * 10 + static_cast<int>(i));
-            vid::pill(cr, c, nullptr, gs[gi].labels[i],
-                      {on ? color("secondary_container") : color("surface_container"),
-                       on ? color("on_secondary_container") : color("on_surface_variant"), isHov});
-            x += w + 8;
+    double x2 = row2.x;
+    if (e.run != EditorState::Run::Running) {
+        if (e.cropMode) {
+            for (int i = 0; i < kCropPresets; i++) {
+                const double w = vid::pillWidth(nullptr, kCropAspectName[i], optH, 12);
+                const bool on = e.cropAspect == i;
+                const Rect c = {x2, row2.y + (rowH - optH) / 2, w, optH};
+                const bool isHov = hot(c, EdCropAspectBase + i);
+                vid::pill(cr, c, nullptr, kCropAspectName[i],
+                          {on ? color("secondary_container") : color("surface_container"), on ? color("on_secondary_container") : color("on_surface_variant"), isHov});
+                x2 += w + 6;
+            }
+            if (e.crop.active()) {
+                const double w = vid::pillWidth("undo-left", "Reset", optH, 12);
+                const Rect c = {x2 + 4, row2.y + (rowH - optH) / 2, w, optH};
+                vid::pill(cr, c, "undo-left", "Reset", {color("surface_container"), color("on_surface_variant"), hot(c, EdCropReset)});
+                x2 += w + 10;
+            }
+        } else {
+            const auto gs = edGroups(e.op);
+            for (size_t gi = 0; gi < gs.size(); gi++) {
+                for (size_t i = 0; i < gs[gi].labels.size(); i++) {
+                    const double w = vid::pillWidth(nullptr, gs[gi].labels[i], optH, 12);
+                    const bool on = e.sel[e.op][gi] == static_cast<int>(i);
+                    const Rect c = {x2, row2.y + (rowH - optH) / 2, w, optH};
+                    const bool isHov = hot(c, EdOptBase + static_cast<int>(gi) * 10 + static_cast<int>(i));
+                    vid::pill(cr, c, nullptr, gs[gi].labels[i],
+                              {on ? color("secondary_container") : color("surface_container"),
+                               on ? color("on_secondary_container") : color("on_surface_variant"), isHov});
+                    x2 += w + 6;
+                }
+                x2 += 8;
+            }
+            if (gs.empty()) vid::label(cr, "Removes the audio track", x2, row2.y + rowH / 2, 12, false, color("on_surface_variant"));
         }
-        x += 12;
-    }
-    if (gs.empty()) vid::label(cr, "Removes the audio track", cr2.x, cr2.y + optH / 2, 14, false, color("on_surface_variant"));
-    if (!e.segs.empty()) {
-        std::string hint = e.segs.size() > 1 ? std::to_string(e.segs.size()) + " clips · " + vid::fmtShort(vid::totalDuration(e.segs))
-                         : !vid::isFullSingle(e.segs, e.info.dur) ? vid::fmtShort(e.segs[0].start) + " – " + vid::fmtShort(e.segs[0].end)
-                         : "";
-        if (vid::exportNeedsReencode(e.op, e.sel[e.op], e.segs)) hint += " (re-encodes)";
-        if (!hint.empty()) vid::label(cr, hint, cr2.x + cr2.w - vid::textWidth(hint, 13, true), cr2.y + optH / 2, 13, true, color("on_surface_variant"));
     }
 
-    // Row 3: Action bar (Idle/Failed, Running, Done)
-    const Rect a = {r.x + pad, cr2.y + optH + gap, r.w - 2 * pad, actH};
     if (e.run == EditorState::Run::Running) {
-        const double cw = vid::pillWidth("close-circle", "Cancel", a.h, 20);
-        const Rect cb = {a.x + a.w - cw, a.y, cw, a.h};
+        const double cw = vid::pillWidth("close-circle", "Cancel", rowH, 14);
+        const Rect cb = {row2.x + row2.w - cw, row2.y, cw, rowH};
         vid::pill(cr, cb, "close-circle", "Cancel", {color("error_container"), color("on_error_container"), hot(cb, EdCancel)});
-        const Rect bar = {a.x, a.y, cb.x - a.x - EditorState::kGap, a.h};
-        vid::card(cr, bar, color("surface_container_highest"), a.h / 2);
+        const Rect bar = {row2.x, row2.y, cb.x - row2.x - gap, rowH};
+        vid::card(cr, bar, color("surface_container_highest"), rowH / 2);
         cairo_save(cr);
         rrect(cr, bar.x, bar.y, bar.w, bar.h, bar.h / 2);
         cairo_clip(cr);
@@ -921,43 +1133,56 @@ void drawEdOps(cairo_t* cr, Rect r) {
         cairo_restore(cr);
         char pc[16];
         std::snprintf(pc, sizeof pc, "%d%%", static_cast<int>(e.progress * 100));
-        vid::label(cr, pc, bar.x + bar.w / 2 - vid::textWidth(pc, 14, true) / 2, bar.y + bar.h / 2, 14, true,
+        vid::label(cr, pc, bar.x + bar.w / 2 - vid::textWidth(pc, 13, true) / 2, bar.y + bar.h / 2, 13, true,
                    bar.w * e.progress > bar.w / 2 + 20 ? color("on_primary") : color("on_surface"));
-    } else if (e.run == EditorState::Run::Done) {
-        const Rect xb = {a.x + a.w - a.h, a.y, a.h, a.h};
+        return;
+    }
+    if (e.run == EditorState::Run::Done) {
+        const Rect xb = {row2.x + row2.w - rowH, row2.y, rowH, rowH};
         vid::pill(cr, xb, "close-circle", "", {color("surface_container_highest"), color("on_surface_variant"), hot(xb, EdDismiss)});
-        const double fw = vid::pillWidth("folder-open", "Open folder", a.h, 18);
-        const Rect fb = {xb.x - 8 - fw, a.y, fw, a.h};
+        const double fw = vid::pillWidth("folder-open", "Open folder", rowH, 14);
+        const Rect fb = {xb.x - gap - fw, row2.y, fw, rowH};
         vid::pill(cr, fb, "folder-open", "Open folder", {color("secondary_container"), color("on_secondary_container"), hot(fb, EdFolder)});
         double rightX = fb.x;
         if (e.op != vid::kAudio && e.op != vid::kGif) {
-            const double pw = vid::pillWidth("play", "Play", a.h, 18);
-            const Rect pb = {fb.x - 8 - pw, a.y, pw, a.h};
+            const double pw = vid::pillWidth("play", "Play", rowH, 14);
+            const Rect pb = {fb.x - gap - pw, row2.y, pw, rowH};
             vid::pill(cr, pb, "play", "Play", {color("primary"), color("on_primary"), hot(pb, EdPlayOut)});
             rightX = pb.x;
         }
-        icon(cr, "check-circle", a.x + 4, a.y + (a.h - 24) / 2, 24, color("primary"));
+        icon(cr, "check-circle", row2.x + 2, row2.y + (rowH - 20) / 2, 20, color("primary"));
         const std::string meta = vid::humanSize(e.outSize);
-        const double mw = vid::textWidth(meta, 14, true);
-        vid::label(cr, meta, rightX - 14 - mw, a.y + a.h / 2, 14, true, color("on_surface"));
-        vid::label(cr, vid::baseName(e.outPath), a.x + 36, a.y + a.h / 2, 14, false, color("on_surface_variant"), rightX - 14 - mw - a.x - 48);
-    } else {
-        const char* cap = e.run == EditorState::Run::Failed ? "Try again" : "Export";
-        const double ew = vid::pillWidth("export", cap, a.h, 22);
-        const Rect eb = {a.x + a.w - ew, a.y, ew, a.h};
-        vid::pill(cr, eb, "export", cap, {color("primary"), color("on_primary"), hot(eb, EdRun)});
-        const bool bad = e.run == EditorState::Run::Failed || (!e.message.empty() && e.messageIsError);
-        const std::string preview = vid::stemOf(e.probedPath) + "_edit." + vid::outExt(e.op, e.sel[e.op], vid::extOf(e.probedPath));
-        const std::string line = e.run == EditorState::Run::Failed ? e.errLine : (!e.message.empty() ? e.message : preview);
-        icon(cr, bad ? "close-circle" : "file-right", a.x + 4, a.y + (a.h - 20) / 2, 20, bad ? color("error") : color("on_surface_variant"));
-        vid::label(cr, line, a.x + 32, a.y + a.h / 2, 14, false, bad ? color("error") : color("on_surface_variant"), eb.x - a.x - 48);
+        vid::label(cr, meta, rightX - 12 - vid::textWidth(meta, 13, true), row2.y + rowH / 2, 13, true, color("on_surface"));
+        return;
     }
+    const char* cap = e.run == EditorState::Run::Failed ? "Try again" : "Export";
+    const double ew = vid::pillWidth("export", cap, rowH, 18);
+    const Rect eb = {row2.x + row2.w - ew, row2.y, ew, rowH};
+    const bool ehov = hot(eb, EdRun);
+    vid::pill(cr, eb, "export", cap, {color("primary"), color("on_primary"), ehov});
+
+    const bool bad = e.run == EditorState::Run::Failed || (!e.message.empty() && e.messageIsError);
+    std::string line = e.run == EditorState::Run::Failed ? e.errLine : e.message;
+    if (line.empty() && e.cropMode) line = "Drag the handles in the preview";
+    else if (line.empty() && !e.segs.empty()) {
+        line = e.segs.size() > 1 ? std::to_string(e.segs.size()) + " clips · " + vid::fmtShort(vid::totalDuration(e.segs))
+             : !vid::isFullSingle(e.segs, e.info.dur) ? vid::fmtShort(e.segs[0].start) + " – " + vid::fmtShort(e.segs[0].end)
+             : "";
+        if (e.crop.active()) line += (line.empty() ? "Cropped" : " · cropped");
+        if (vid::exportNeedsReencode(e.op, e.sel[e.op], e.segs, &e.crop)) line += " (re-encodes)";
+    }
+    const double lineX = x2 + 4, lineMax = eb.x - gap - lineX;
+    if (!line.empty() && lineMax > 24) {
+        icon(cr, bad ? "close-circle" : "info-circle", lineX, row2.y + (rowH - 16) / 2, 16, bad ? color("error") : color("on_surface_variant"));
+        vid::label(cr, line, lineX + 22, row2.y + rowH / 2, 12, false, bad ? color("error") : color("on_surface_variant"), lineMax - 22);
+    }
+    if (ehov) edTooltip(cr, eb, vid::stemOf(e.probedPath) + "_edit." + vid::outExt(e.op, e.sel[e.op], vid::extOf(e.probedPath), &e.crop));
 }
 
 void drawEditorWindow(cairo_t* cr, int W, int H, cairo_surface_t* video) {
     // Top bar
     const Color ink = color("on_surface");
-    double x = kPad, y = 10;
+    double x = kEdPad, y = 8;
     shapePath(cr, "Cookie12Sided", x, y, 40);
     src(cr, color("primary_container"));
     cairo_fill(cr);
@@ -967,7 +1192,7 @@ void drawEditorWindow(cairo_t* cr, int W, int H, cairo_surface_t* video) {
     text(cr, "Edit", x, y + (40 - textHeight("Edit", 18, true)) / 2, 18, true, ink);
     x += nw + 14;
 
-    double rx = W - kPad - 40;
+    double rx = W - kEdPad - 40;
     flatButton(cr, {rx, y, 40, 40}, BtnClose, "close-circle", ink, true, 22);
     rx -= 46;
     flatButton(cr, {rx, y, 40, 40}, BtnOpen, "folder-open", ink, true, 22);
@@ -982,9 +1207,9 @@ void drawEditorWindow(cairo_t* cr, int W, int H, cairo_surface_t* video) {
     drawEdPreview(cr, g_ed.previewRect, video);
     if (g_ed.stage == EditorState::Stage::Ready) {
         drawEdTimeline(cr, tl);
-        drawEdOps(cr, {tl.x, tl.y + tl.h + EditorState::kGap, tl.w, H - kPad - (tl.y + tl.h + EditorState::kGap)});
+        drawEdOps(cr, {tl.x, tl.y + tl.h + EditorState::kGap, tl.w, H - kEdPad - (tl.y + tl.h + EditorState::kGap)});
     } else {
-        vid::card(cr, tl, color("surface_container"));
+        vid::card(cr, tl, color("surface_container"), uimetric::kControl);
         const std::string msg = g_ed.stage == EditorState::Stage::Probing ? "Reading video…" : "Open a video to edit";
         vid::label(cr, msg, tl.x + (tl.w - vid::textWidth(msg, 15, false)) / 2, tl.y + tl.h / 2, 15, false, color("on_surface_variant"));
     }

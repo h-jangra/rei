@@ -1903,10 +1903,16 @@ void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array*) {
 void onTopClose(void*, xdg_toplevel*) { g.running = false; }
 const xdg_toplevel_listener kToplevelListener = {onTopConfigure, onTopClose, nullptr, nullptr};
 
-void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); }
+void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) { retireDrag(); g.enterSerial = serial; g.cursorShape = -1; g.inside = true; g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); setHover(); }
 void onPLeave(void*, wl_pointer*, uint32_t, wl_surface*) { g.inside = false; setHover(); }
 void onPMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) { g.px = wl_fixed_to_double(x); g.py = wl_fixed_to_double(y); onMotion(); }
-void onPButton(void*, wl_pointer*, uint32_t serial, uint32_t, uint32_t button, uint32_t state) { if (state == WL_POINTER_BUTTON_STATE_PRESSED) { g.buttonSerial = serial; onClick(button); } else if (button == 0x110) onRelease(); }
+void onPButton(void*, wl_pointer*, uint32_t serial, uint32_t, uint32_t button, uint32_t state) {
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        retireDrag();  // normal pointer input has resumed, even if the target omitted its finish event
+        g.buttonSerial = serial;
+        onClick(button);
+    } else if (button == 0x110) onRelease();
+}
 void onPAxis(void*, wl_pointer*, uint32_t, uint32_t axis, wl_fixed_t value) { onWheel(wl_fixed_to_double(value), axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL); }
 const wl_pointer_listener kPointerListener = {onPEnter, onPLeave, onPMotion, onPButton, onPAxis, [](void*, wl_pointer*) {}, [](void*, wl_pointer*, uint32_t) {},
                                               [](void*, wl_pointer*, uint32_t, uint32_t) {}, [](void*, wl_pointer*, uint32_t, int32_t) {}, nullptr, nullptr, nullptr};
@@ -2030,6 +2036,7 @@ void updateStatus(Clock::time_point now) {
 
 // Once per turn of the loop: what the threads finished, what changed on disk, the colours, the repeat of a key.
 void tick() {
+    expireDragTransfers();
     applyPreviewResults();
     gitPoll();
     if (g.dndReadFd >= 0 && Clock::now() - g.dndReadAt > std::chrono::seconds(5)) dndReadDone();  // (the other program did not finish sending: what came is used)
@@ -2106,6 +2113,7 @@ void tick() {
         g.dirty = true;
         updateCursor();
     }
+    stepSearchSpring(std::chrono::duration<double>(now - g.lastTick).count());
     if (g.animating) g.dirty = true;  // a fade is running
     if (now - g.drivesAt > std::chrono::seconds(4)) {
         g.drivesAt = now;
@@ -2146,7 +2154,7 @@ int pollTimeout() {
 
 void teardown() {
     if (g.dndReadFd >= 0) close(g.dndReadFd);
-    if (g.dragSource) wl_data_source_destroy(g.dragSource);
+    for (const auto& [source, transfer] : g.dragTransfers) wl_data_source_destroy(source);
     if (g.dragIcon) wl_surface_destroy(g.dragIcon);
     if (g.dd) wl_data_device_release(g.dd);
     if (g.cursorDev) wp_cursor_shape_device_v1_destroy(g.cursorDev);

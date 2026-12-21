@@ -66,32 +66,71 @@ void drawDragIcon() {
     wl_surface_commit(g.dragIcon);
 }
 
-void endDrag() {
-    if (g.dragSource) { wl_data_source_destroy(g.dragSource); g.dragSource = nullptr; }
+// The pointer gesture can end before the target finishes reading its data.
+void retireDrag() {
+    if (!g.dragSource) return;
+    const auto transfer = g.dragTransfers.find(g.dragSource);
+    if (transfer != g.dragTransfers.end()) transfer->second.retiredAt = Clock::now();
+    g.dragSource = nullptr;
     if (g.dragIcon) { wl_surface_destroy(g.dragIcon); g.dragIcon = nullptr; }
     g.dragPaths.clear();
+    g.dragPending = false;
+    g.collapseOn = -1;
     g.dragAction = kDndMove;
     g.dirty = true;
 }
 
+void endDrag(wl_data_source* source) {
+    if (source == g.dragSource) retireDrag();
+    if (g.dragTransfers.erase(source)) wl_data_source_destroy(source);
+}
+
+void expireDragTransfers() {
+    const auto now = Clock::now();
+    for (auto it = g.dragTransfers.begin(); it != g.dragTransfers.end();) {
+        // Broken XWayland targets can leave completed sources around indefinitely.
+        if (it->second.retiredAt != Clock::time_point{} && now - it->second.retiredAt > std::chrono::minutes(1)) {
+            wl_data_source_destroy(it->first);
+            it = g.dragTransfers.erase(it);
+        } else ++it;
+    }
+}
+
 void onSourceTarget(void*, wl_data_source*, const char*) {}
-void onSourceSend(void*, wl_data_source*, const char* mime, int32_t fd) {
-    if (!std::strcmp(mime, kUriList)) {
-        std::string data;
-        for (const std::string& p : g.dragPaths) data += uriEncode(p) + "\r\n";
+void onSourceSend(void*, wl_data_source* source, const char* mime, int32_t fd) {
+    const auto transfer = g.dragTransfers.find(source);
+    if (std::strcmp(mime, kUriList) != 0 || transfer == g.dragTransfers.end()) { close(fd); return; }
+    // A slow or abandoned reader must not block the Wayland event loop.
+    const int flags = fcntl(fd, F_GETFL);
+    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) { close(fd); return; }
+    std::thread([fd, data = transfer->second.data] {
+        const auto deadline = Clock::now() + std::chrono::seconds(10);
         for (size_t done = 0; done < data.size();) {
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+            if (left <= 0) break;
             const ssize_t n = write(fd, data.data() + done, data.size() - done);
             if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                pollfd p{fd, POLLOUT, 0};
+                const int ready = poll(&p, 1, static_cast<int>(left));
+                if (ready > 0 && (p.revents & POLLOUT) && !(p.revents & (POLLERR | POLLHUP))) continue;
+                if (ready < 0 && errno == EINTR) continue;
+                break;
+            }
             if (n <= 0) break;
             done += static_cast<size_t>(n);
         }
-    }
-    close(fd);
+        close(fd);
+    }).detach();
 }
-void onSourceCancelled(void*, wl_data_source*) { endDrag(); }
-void onSourcePerformed(void*, wl_data_source*) {}
-void onSourceFinished(void*, wl_data_source*) { endDrag(); }
-void onSourceAction(void*, wl_data_source*, uint32_t action) { g.dragAction = action; drawDragIcon(); }
+void onSourceCancelled(void*, wl_data_source* source) { endDrag(source); }
+void onSourcePerformed(void*, wl_data_source* source) {
+    if (source == g.dragSource) retireDrag();
+}
+void onSourceFinished(void*, wl_data_source* source) { endDrag(source); }
+void onSourceAction(void*, wl_data_source* source, uint32_t action) {
+    if (source == g.dragSource) { g.dragAction = action; drawDragIcon(); }
+}
 const wl_data_source_listener kSourceListener = {onSourceTarget, onSourceSend, onSourceCancelled, onSourcePerformed, onSourceFinished, onSourceAction};
 
 void startDrag() {
@@ -101,6 +140,8 @@ void startDrag() {
     g.collapseOn = -1;
     if (g.dragPaths.empty()) return;
     g.dragSource = wl_data_device_manager_create_data_source(g.ddm);
+    auto& data = g.dragTransfers[g.dragSource].data;
+    for (const std::string& path : g.dragPaths) data += uriEncode(path) + "\r\n";
     wl_data_source_add_listener(g.dragSource, &kSourceListener, nullptr);
     wl_data_source_offer(g.dragSource, kUriList);
     if (wl_data_source_get_version(g.dragSource) >= 3) wl_data_source_set_actions(g.dragSource, kDndCopy | kDndMove);
@@ -203,7 +244,7 @@ void dndReadDone() {
     g.dndReadFd = -1;
     g.dndBuf.clear();
     performDrop(paths, g.dndReadDest, g.dndReadAction);
-    if (g.dndReadOffer) finishOffer(g.dndReadOffer, g.dndReadAction);
+    if (g.dndReadOffer) finishOffer(g.dndReadOffer, g.dndReadFinishAction);
     g.dndReadOffer = nullptr;
     dndForget(false);
 }
@@ -269,6 +310,7 @@ void onDndDrop(void*, wl_data_device*) {
     g.dndReadOffer = offer;
     g.dndReadDest = g.dndDest;
     g.dndReadAction = action;
+    g.dndReadFinishAction = g.dndAction;
     g.dndReadAt = Clock::now();
     g.dndBuf.clear();
     g.dndActive = false;

@@ -994,7 +994,6 @@ void expireNotifs(App& app, std::chrono::steady_clock::time_point now) {
 
 void notifPopupTick(App& app, std::chrono::steady_clock::time_point now) {
     if (!app.np.open() || !app.np.configured) return;
-    if (app.np.rendering.waiting()) return;
     bool gone = false;
     for (auto& n : app.notifs)
         if (n.popup && n.leaving && std::chrono::duration<double>(now - n.leaveAt).count() >= kNotifOutSeconds) { n.popup = false; n.leaving = false; gone = true; }

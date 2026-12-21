@@ -103,14 +103,9 @@ struct Layout {
     double cx = 960.0, cy = 540.0;
     double gridX0 = 773.6, gridY0 = 419.7;
     double gridW = 372.8, gridH = 240.6;
-    double dateTimeH = 34.0;
     Rect sleepBtn;
     Rect powerBtn;
     Point hostHex;
-    double leftSpanStart = 74.0;
-    double leftSpanEnd = 745.6;
-    double rightSpanStart = 1174.4;
-    double rightSpanEnd = 1846.0;
 
     Point tileCenter(const HexCoord& h) const {
         return {cx + h.q * dx, cy + h.hy * (0.5 * dy)};
@@ -136,19 +131,15 @@ inline Layout computeLayout(int W, int H) {
     l.cy = std::round(H * 0.5);
     l.gridX0 = l.cx - l.gridW * 0.5;
     l.gridY0 = l.cy - l.gridH * 0.5;
-    l.dateTimeH = std::round(34.0 * l.scale);
 
-    // Hostname, sleep and shutdown: three hexagons of the grid's size, tucked near the screen edges.
-    const double edgePad = std::round(14.0 * l.scale);
-    l.hostHex = {l.cx, edgePad + l.hexH * 0.5};
-    l.sleepBtn = {edgePad, std::round(l.cy - l.hexH * 0.5), l.hexW, l.hexH};
-    l.powerBtn = {W - edgePad - l.hexW, std::round(l.cy - l.hexH * 0.5), l.hexW, l.hexH};
-
-    const double pad = std::round(28.0 * l.scale);
-    l.leftSpanStart = l.sleepBtn.x + l.sleepBtn.w + pad;
-    l.leftSpanEnd = std::max(l.leftSpanStart, l.gridX0 - pad);
-    l.rightSpanStart = l.gridX0 + l.gridW + pad;
-    l.rightSpanEnd = std::max(l.rightSpanStart, l.powerBtn.x - pad);
+    // Hostname, sleep and shutdown: three hexagons of the grid's size, near the screen edges and on the
+    // backdrop honeycomb's own lattice (even q + hy), so each covers one of its hexagons exactly.
+    const double edgePad = std::round(14.0 * l.scale), rowH = 0.5 * l.dy;
+    const auto evenIndex = [](double v) { return 2.0 * std::round(v * 0.5); };  // nearest index that keeps q + hy even
+    l.hostHex = {l.cx, l.cy + evenIndex((edgePad + l.hexH * 0.5 - l.cy) / rowH) * rowH};
+    const double side = evenIndex((edgePad + l.hexR - l.cx) / l.dx) * l.dx;
+    l.sleepBtn = {l.cx + side - l.hexR, std::round(l.cy - l.hexH * 0.5), l.hexW, l.hexH};
+    l.powerBtn = {l.cx - side - l.hexR, std::round(l.cy - l.hexH * 0.5), l.hexW, l.hexH};
     return l;
 }
 

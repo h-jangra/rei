@@ -230,13 +230,33 @@ void clkHero(ClkCtx& X, double x, double y, const std::tm& tm) {
     }
 }
 
+// The clock popup tabs that are on, as the tab numbers used by the body (0 calendar, 1 world, 2 pomodoro).
+std::vector<int> clkClockTabs(const App& app) {
+    std::vector<int> tabs{0};
+    if (app.cfg.clockWorld) tabs.push_back(1);
+    if (app.cfg.clockPomodoro) tabs.push_back(2);
+    return tabs;
+}
+
+int clkTabSlot(const App& app, int tab) {
+    const std::vector<int> tabs = clkClockTabs(app);
+    const auto it = std::find(tabs.begin(), tabs.end(), tab);
+    return it == tabs.end() ? 0 : static_cast<int>(it - tabs.begin());
+}
+
+int clkTabAtSlot(const App& app, int slot) {
+    const std::vector<int> tabs = clkClockTabs(app);
+    return slot >= 0 && slot < static_cast<int>(tabs.size()) ? tabs[slot] : 0;
+}
+
 void clkTabs(ClkCtx& X, double x, double y) {
     cairo_t* cr = X.cr;
-    static const char* kClockNames[4] = {"Calendar", "World", "Pomodoro", ""};
+    static const char* kClockNames[3] = {"Calendar", "World", "Pomodoro"};
     static const char* kWeatherNames[4] = {"Today", "Week", "", ""};
     static const char* kResNames[4] = {"CPU", "Memory", "Disk", "Network"};
+    const std::vector<int> clockTabs = clkClockTabs(X.app);
     const char* const* kNames = X.P.kind == 1 ? kWeatherNames : X.P.kind == 3 ? kResNames : kClockNames;
-    const int count = X.P.kind == 0 ? 3 : X.P.kind == 3 ? 4 : 2;
+    const int count = X.P.kind == 0 ? static_cast<int>(clockTabs.size()) : X.P.kind == 3 ? 4 : 2;
     const double w = kClkW - 2 * kClkPad, seg = (w - 8) / count;
     roundedRect(cr, x, y, w, kClkTabsH, uimetric::kControl);
     setSource(cr, X.app.color("surface_container_high"));
@@ -253,7 +273,7 @@ void clkTabs(ClkCtx& X, double x, double y) {
             setSource(cr, X.app.color("on_surface"), 0.08);
             cairo_fill(cr);
         }
-        X.text(kNames[i], 13, true, sx, y + kClkTabsH / 2.0, on ? X.app.color("on_primary") : X.app.color("on_surface_variant"), 1.0, seg, 1);
+        X.text(X.P.kind == 0 ? kNames[clockTabs[i]] : kNames[i], 13, true, sx, y + kClkTabsH / 2.0, on ? X.app.color("on_primary") : X.app.color("on_surface_variant"), 1.0, seg, 1);
     }
 }
 
@@ -1154,6 +1174,7 @@ double clkStyleH(const App& app, const ClockPanel& P) {
 
 double clkWantedH(const App& app, const ClockPanel& P) {
     if (P.kind == 6) return clkStyleH(app, P);
+    if (P.kind == 0 && clkClockTabs(app).size() == 1) return kClkH - kClkTabsH - kClkGap;  // no tabs row: the card shrinks with it
     if (P.kind != 5) return 0;
     if (P.adding) {
         const int rows = std::clamp(static_cast<int>(kbdMatches(app, P.query).size()), 1, kKbdPickFit);
@@ -1380,6 +1401,12 @@ void clkPaintCard(ClkCtx& X) {
     setSource(cr, X.app.color("surface"), X.app.cfg.barOpacity / 100.0);
     cairo_fill(cr);
     P.hits.clear();
+    if (P.kind == 0) {
+        const std::vector<int> tabs = clkClockTabs(X.app);
+        const auto it = std::find(tabs.begin(), tabs.end(), P.tab);
+        if (it == tabs.end()) { P.tab = 0; P.ta.snap(0); }
+        else if (P.ta.tab != static_cast<int>(it - tabs.begin())) P.ta.snap(static_cast<int>(it - tabs.begin()));
+    }
     if (P.kind == 6) { clkStylePaint(X); return; }
     if (P.kind == 1) weatherSvcGet(P.wx, &P.wxSeen);
     if (P.ta.fading && P.kind == 3) {
@@ -1398,8 +1425,8 @@ void clkPaintCard(ClkCtx& X) {
     else clkHero(X, kClkPad, kClkPad, tm);
     const double heroH = kClkHeroH;
     const double tabsY = kClkPad + heroH + kClkGap, bodyW = kClkW - 2 * kClkPad;
-    const bool noTabs = P.kind == 4 || P.kind == 5;
-    const double bodyY = noTabs ? tabsY : tabsY + kClkTabsH + kClkGap, bodyH = noTabs ? kClkBodyH + kClkTabsH + kClkGap : kClkBodyH;
+    const bool noTabs = P.kind == 4 || P.kind == 5 || (P.kind == 0 && clkClockTabs(X.app).size() == 1);
+    const double bodyY = noTabs ? tabsY : tabsY + kClkTabsH + kClkGap, bodyH = noTabs && P.kind != 0 ? kClkBodyH + kClkTabsH + kClkGap : kClkBodyH;
     if (!noTabs) clkTabs(X, kClkPad, tabsY);
     if (P.kind == 4) { clkBatBody(X, kClkPad, bodyY, bodyW, bodyH); return; }
     if (P.kind == 5) { clkKbdBody(X, kClkPad, bodyY, bodyW, bodyH); return; }
@@ -1421,7 +1448,7 @@ void clkPaintCard(ClkCtx& X) {
     const size_t hitsBefore = P.hits.size();
     cairo_push_group(cr);
     cairo_translate(cr, P.ta.outDx(), 0);
-    bodyFor(P.ta.prevTab);
+    bodyFor(P.kind == 0 ? clkTabAtSlot(X.app, P.ta.prevTab) : P.ta.prevTab);
     cairo_pop_group_to_source(cr);
     cairo_paint_with_alpha(cr, P.ta.outAlpha());
     P.hits.resize(hitsBefore);
@@ -1469,10 +1496,9 @@ void drawClockPanel(App& app) {
     cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    const std::string blurSig = (rev >= 1.0 && P.phase == kPopOpen) ? ("clk:" + std::to_string(P.cardX) + "," + std::to_string(P.cardY) + ":" + std::to_string(static_cast<int>(clkCardH(P)))) : "";
-    updateBlurRegionCached(app, P.surface, P.blur, blurSig, W, H, [&](cairo_t* m) {
+    updateBlurRegion(app, P.surface, P.blur, W, H, [&](cairo_t* m) {
         if (rev <= 0.001) return;
-        popPaintMask(m, rev, ox, oy, P.cardX + kClkW / 2.0, P.cardY + clkCardH(P) / 2.0, [&] {
+        popPaintGrown(m, rev, ox, oy, 1.0, [&] {
             cairo_translate(m, P.cardX, P.cardY);
             roundedRect(m, 0, 0, kClkW, clkCardH(P), kClkRadius);
             cairo_fill(m);
@@ -1511,10 +1537,11 @@ const zwlr_layer_surface_v1_listener kClockListener = {onClockConfigure, onClock
 
 int clkResTab(int resKind) { return resKind == 0 || resKind == 4 ? 1 : resKind == 3 ? 2 : 0; }
 
-void clkSelectTab(ClockPanel& P, int tab) {
+void clkSelectTab(App& app, ClockPanel& P, int tab) {
     if (tab == P.tab) return;
-    if (P.configured) P.ta.select(tab);
-    else P.ta.snap(tab);
+    const int slot = P.kind == 0 ? clkTabSlot(app, tab) : tab;
+    if (P.configured) P.ta.select(slot);
+    else P.ta.snap(slot);
     P.tab = tab;
 }
 
@@ -1522,7 +1549,12 @@ bool clkIpcTab(App& app, const std::string& a) {
     if (a.rfind("tab ", 0) != 0) return false;
     ClockPanel& P = app.clockP;
     if (P.open() && P.phase < 2) {
-        clkSelectTab(P, std::max(0, std::atoi(a.c_str() + 4)));
+        int tab = std::max(0, std::atoi(a.c_str() + 4));
+        if (P.kind == 0) {
+            const std::vector<int> tabs = clkClockTabs(app);
+            if (std::find(tabs.begin(), tabs.end(), tab) == tabs.end()) tab = 0;
+        }
+        clkSelectTab(app, P, tab);
         P.adding = false;
         P.query.clear();
         drawClockPanel(app);
@@ -1675,7 +1707,7 @@ void toggleClockPanel(App& app, Bar* bar = nullptr, int kind = 0, int provider =
     if (P.open() && P.kind != kind) closeClockPanel(app);
     if (!P.open()) { openClockPanel(app, bar, kind, provider); return; }
     const int wanted = kind == 3 ? clkResTab(provider) : P.tab;
-    if (kind == 3 && P.phase < 2 && P.tab != wanted) { clkSelectTab(P, wanted); drawClockPanel(app); return; }
+    if (kind == 3 && P.phase < 2 && P.tab != wanted) { clkSelectTab(app, P, wanted); drawClockPanel(app); return; }
     if (P.phase >= 2) {
         P.phase = 1;
         P.from = P.reveal;
@@ -1764,7 +1796,7 @@ void clockPanelClick(App& app) {
     const double lx = app.pointerX - P.originX, ly = app.pointerY - P.originY;
     if (!Rect{0, 0, kClkW, clkCardH(P)}.contains(lx, ly)) { retractClockPanel(app); return; }
     const int id = clkHitAt(P, lx, ly);
-    if (id >= ClkTab && id < ClkTab + 4) { clkSelectTab(P, id - ClkTab); P.adding = false; P.query.clear(); }
+    if (id >= ClkTab && id < ClkTab + 4) { clkSelectTab(app, P, P.kind == 0 ? clkTabAtSlot(app, id - ClkTab) : id - ClkTab); P.adding = false; P.query.clear(); }
     else if (id == ClkPrev) clkShiftMonth(P, -1);
     else if (id == ClkNext) clkShiftMonth(P, 1);
     else if (id == ClkToday) { const std::tm n = clkLocalTm(); P.year = n.tm_year + 1900; P.month = n.tm_mon; }
@@ -1848,8 +1880,6 @@ void tickClockPanel(App& app, std::chrono::steady_clock::time_point now) {
     ClockPanel& P = app.clockP;
     if (!P.open() || !P.configured) return;
     bool redraw = false;
-    const bool animating = P.phase == kPopIn || P.phase == kPopOut || P.ta.moving();
-    if (P.phase != kPopGone && animating && P.rendering.waiting()) return;
     if (P.phase == kPopIn || P.phase == kPopOut) redraw = true;
     if (popStep(P.phase, P.reveal, P.from, P.animStart, P.settleAt, now)) { closeClockPanel(app); return; }
 
@@ -1883,12 +1913,11 @@ std::chrono::steady_clock::time_point clockWake(const App& app) {
     const auto now = std::chrono::steady_clock::now();
     if (app.timer.running) when = std::min(when, app.timer.end);
     if (app.clockP.open()) {
-        const ClockPanel& P = app.clockP;
-        const auto animWake = popupAnimWake(P.rendering, P.phase, P.settleAt, P.ta.moving(), app, now);
-        if (animWake != std::chrono::steady_clock::time_point::max()) when = std::min(when, animWake);
-        else if (P.kind == 1 && P.wxRefreshing) when = std::min(when, now + std::chrono::milliseconds(33));
-        else if (P.kind == 0 && P.tab == 2 && app.timer.running) when = std::min(when, now + std::chrono::milliseconds(200));
-        else if (P.kind == 3) when = std::min(when, now + std::chrono::milliseconds(1030 - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() % 1000)));
+        if (app.clockP.ta.moving()) when = std::min(when, now + std::chrono::milliseconds(16));
+        if (app.clockP.phase != kPopOpen) when = std::min(when, popWake(app.clockP.phase, app.clockP.settleAt, now));
+        else if (app.clockP.kind == 1 && app.clockP.wxRefreshing) when = std::min(when, now + std::chrono::milliseconds(33));
+        else if (app.clockP.kind == 0 && app.clockP.tab == 2 && app.timer.running) when = std::min(when, now + std::chrono::milliseconds(200));
+        else if (app.clockP.kind == 3) when = std::min(when, now + std::chrono::milliseconds(1030 - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() % 1000)));
         else when = std::min(when, now + std::chrono::seconds(60 - clkLocalTm().tm_sec) + std::chrono::milliseconds(30));
     }
     return when;

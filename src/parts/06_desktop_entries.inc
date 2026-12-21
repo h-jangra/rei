@@ -1018,8 +1018,15 @@ void refreshBarShadow(Bar& bar) {
     if (sig == bar.shSig) return;
     bar.shSig = sig;
     const int w = static_cast<int>(bar.shW), h = static_cast<int>(bar.shH);
-    hidpi::Frame frame;
-    if (!hidpi::begin(frame, w, h, bar.shScale.factor(), "rei-bar-shadow")) return;
+    const double scale = bar.shScale.factor();
+    hidpi::FrameSlot* slot = hidpi::acquire(bar.shFrames, app.shm, w, h, scale, "rei-bar-shadow");
+    hidpi::Frame temporary;
+    if (slot) {
+        cairo_surface_flush(slot->frame.surface);
+        std::memset(slot->frame.data, 0, slot->frame.size);
+        cairo_surface_mark_dirty(slot->frame.surface);
+    } else if (!hidpi::begin(temporary, w, h, scale, "rei-bar-shadow")) return;
+    hidpi::Frame& frame = slot ? slot->frame : temporary;
     cairo_t* cr = cairo_create(frame.surface);
     if (sideBar(app)) {
         cairo_matrix_t m;
@@ -1028,9 +1035,16 @@ void refreshBarShadow(Bar& bar) {
     }
     if (app.cfg.barBackground) paintBarShadow(cr, bar);
     cairo_destroy(cr);
-    wl_buffer* buffer = hidpi::buffer(frame, app.shm);
-    if (!buffer) return;
-    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
+    wl_buffer* buffer = nullptr;
+    if (slot) {
+        cairo_surface_flush(frame.surface);
+        slot->busy = true;
+        buffer = slot->output;
+    } else {
+        buffer = hidpi::buffer(temporary, app.shm);
+        if (!buffer) return;
+        wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
+    }
     hidpi::present(bar.shSurface, buffer, frame, bar.shScale);
 }
 
@@ -1642,7 +1656,6 @@ void drawPlayerMuteBadge(cairo_t* cr, const App& app, const Rect& r, int diamete
 
 void drawSide(Bar& bar) {
     App& app = *bar.app;
-    if (bar.rendering.defer([&bar] { drawSide(bar); })) return;
     BarInkScope inkScope(app);
     if (!app.avatarTried) loadAvatar(app);
     const int W = kSideBarW + static_cast<int>(bar.extra), H = static_cast<int>(bar.width);
@@ -2078,7 +2091,7 @@ void drawSide(Bar& bar) {
                 const double sc = side / cairo_image_surface_get_width(app.avatar);
                 cairo_scale(cr, sc, sc);
                 cairo_set_source_surface(cr, app.avatar, 0, 0);
-                cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
+                cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
                 cairo_paint(cr);
             } else {
                 setSource(cr, app.color("primary_container"));
@@ -2110,7 +2123,7 @@ void drawSide(Bar& bar) {
         cairo_set_matrix(m, &swap);
         drawBarBackground(m, bar);
     });
-    frameBuf.present(&bar.rendering, bar.surface, buffer, bar.scale);
+    frameBuf.present(nullptr, bar.surface, buffer, bar.scale);
     refreshBarShadow(bar);
 }
 
@@ -2135,7 +2148,7 @@ void islandPaintBase(cairo_t* cr, const App& app, PangoLayout* layout, const Bar
             const double sc = kIslandItem / cairo_image_surface_get_width(app.avatar);
             cairo_scale(cr, sc, sc);
             cairo_set_source_surface(cr, app.avatar, 0, 0);
-            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
+            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
             cairo_paint_with_alpha(cr, idleA);
         } else {
             setSource(cr, app.color("primary_container"), idleA);
@@ -2153,7 +2166,7 @@ void islandPaintBase(cairo_t* cr, const App& app, PangoLayout* layout, const Bar
             const double sc = kIslandItem / cairo_image_surface_get_width(app.musicArt);
             cairo_scale(cr, sc, sc);
             cairo_set_source_surface(cr, app.musicArt, 0, 0);
-            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
+            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
             cairo_paint_with_alpha(cr, musicA);
         } else {
             setSource(cr, app.color("surface_container_high"), musicA);
@@ -2605,7 +2618,6 @@ void draw(Bar& bar) {
     if (!bar.configured || bar.width == 0) return;
     if (sideBar(*bar.app)) { drawSide(bar); return; }
     App& app = *bar.app;
-    if (bar.rendering.defer([&bar] { draw(bar); })) return;
     BarInkScope inkScope(app);
     layoutBar(bar);
     if (notchLike(app.cfg.barStyle)) setBarRegion(bar);
@@ -3145,7 +3157,7 @@ void draw(Bar& bar) {
             const double sc = side / cairo_image_surface_get_width(app.avatar);
             cairo_scale(cr, sc, sc);
             cairo_set_source_surface(cr, app.avatar, 0, 0);
-            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
+            cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BILINEAR);
             cairo_paint_with_alpha(cr, ah ? 1.0 : 0.92);
         } else {
             setSource(cr, app.color("primary_container"));
@@ -3328,7 +3340,7 @@ void draw(Bar& bar) {
     const std::string bsig = "bar:" + barShapeSig(bar, static_cast<int>(bar.width), totalH);
     updateBlurRegionCached(app, bar.surface, bar.blur, bsig, bar.width, totalH, [&](cairo_t* m) { drawBarBackground(m, bar); });
 
-    frameBuf.present(&bar.rendering, bar.surface, buffer, bar.scale);
+    frameBuf.present(nullptr, bar.surface, buffer, bar.scale);
     refreshBarShadow(bar);
 }
 

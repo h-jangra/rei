@@ -94,6 +94,7 @@ struct Bar {
     // the surface that is not fully transparent) would otherwise blur the shadow too, and a dark band would show.
     wl_surface* shSurface = nullptr;
     hidpi::SurfaceScale shScale;
+    hidpi::FrameSlot shFrames[3];
     zwlr_layer_surface_v1* shLayer = nullptr;
     uint32_t shW = 0, shH = 0;
     std::string shSig;
@@ -101,7 +102,8 @@ struct Bar {
     Strip rounds[4];
     std::string roundApplied;
     Strip corners[4];
-    std::map<std::string, double> slot;
+    std::map<std::string, double, std::less<>> slot;  // transparent: a lookup by const char* makes no temporary string
+    std::string layoutKey;  // the inputs of the last layoutBar: an equal key means the layout is unchanged
     std::vector<GroupSpan> groups;  // the cells behind the widgets (cfg.groupStyle)
     std::vector<bool> vizMirror;
     std::shared_ptr<WpJob> wpJob;
@@ -110,6 +112,11 @@ struct Bar {
 #endif
     cairo_surface_t* animFrom = nullptr;
     cairo_surface_t* animTo = nullptr;
+    hidpi::FrameSlot wpFrames[3];  // the transition's buffers, reused every frame (a fresh memfd+mmap per frame cost ~10 ms at 1080p)
+    bool wpFramesRelease = false;  // free them once the compositor has given the last one back
+    wl_callback* wpFrameCb = nullptr;
+    bool wpFramePending = false;
+    std::chrono::steady_clock::time_point wpFrameAt{};
     std::chrono::steady_clock::time_point animStart, animNext;
     std::string animKind;
     int animMs = 700;
@@ -265,7 +272,7 @@ inline bool validBorderRole(const std::string& r) {
 inline bool validPatternBackground(const std::string& r) {
     for (const char* n : {"surface", "surface_container_low", "surface_container", "surface_container_high", "surface_container_highest", "primary_container", "secondary_container", "tertiary_container"})
         if (r == n) return true;
-    return false;
+    return r.size() == 7 && r[0] == '#' && r.find_first_not_of("0123456789abcdef", 1) == std::string::npos;  // a color of your own (the selector's pipette)
 }
 inline bool validPatternColor(const std::string& r) {
     for (const char* n : {"primary", "secondary", "tertiary", "on_surface", "on_surface_variant", "outline", "on_primary_container"})
@@ -404,6 +411,7 @@ struct Config {
     std::string widgetStyles;
     std::string barClock = "pill";
     int clockDate = 1;
+    int clockWorld = 1, clockPomodoro = 1;
     int templateGtk = 0, templateKde = 0;
     int templateKitty = 0, templateFoot = 0;
     int batteryPercent = 1;
@@ -611,6 +619,7 @@ struct PolkitReq {
 struct PolkitDlg {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
+    hidpi::PopupRender rendering;
     BlurSurface blur;
     cairo_surface_t* shadowMask = nullptr;
     std::string shadowSig;
@@ -810,7 +819,7 @@ struct Osd {
     bool configured = false;
     int kind = OsdVolume;
     double shown = 0, target = 0;
-    std::chrono::steady_clock::time_point hideAt;
+    std::chrono::steady_clock::time_point hideAt, smoothLast{};
     cairo_surface_t* shadow = nullptr;
     PopAnim anim;
     bool open() const { return surface != nullptr; }
@@ -837,6 +846,9 @@ struct Selector {
     int hoverNav = -1, hoverBtn = -1;
     bool overGrid = false;
     bool wallpaperMenuOpen = false;
+    int setHover = -1, setHoverSection = -1;  // the Settings tab's controls (the row, and the chip or swatch)
+    int setDrag = -1;                         // the slider being dragged (row index)
+    double setScroll = 0;                     // the Settings tab scrolls: the page is taller than the window
     std::string wallpaperTarget;
     std::vector<std::string> wallpaperTargets;
     int focusIdx = -1;
@@ -1831,8 +1843,8 @@ struct App {
     bool onPk = false;
     bool onCap = false;
     bool onSelector = false;
-    std::map<std::string, Color> colors;
-    std::map<std::string, Color> rawColors;
+    std::map<std::string, Color, std::less<>> colors;  // transparent: color("on_surface_variant") allocates nothing
+    std::map<std::string, Color, std::less<>> rawColors;
     std::string wallpaper;
     monitor_wallpapers::Paths monitorWallpapers;
     std::string paletteWallpaper;
@@ -1841,6 +1853,10 @@ struct App {
     std::chrono::steady_clock::time_point paletteClearAt{};
 
     Color color(const char* name) const {
+        if (name && name[0] == '#') {  // a color of your own, like #1e1e2e
+            const unsigned v = static_cast<unsigned>(std::strtoul(name + 1, nullptr, 16));
+            return {((v >> 16) & 255) / 255.0, ((v >> 8) & 255) / 255.0, (v & 255) / 255.0};
+        }
         auto it = colors.find(name);
         return it == colors.end() ? Color{} : it->second;
     }
@@ -2156,11 +2172,28 @@ std::string groupMappedStyle(const std::string& mod, const std::string& s) {
         if (!o.framed) return o.id;
     return s;
 }
-std::string widgetStyle(const Config& cfg, const std::string& mod) {
+// A look is a pure function of the config and the widget name, and the config only changes as a
+// whole (applyConfig), so the answers are kept until the next config change.
+int g_cfgRevision = 0;
+std::string widgetStyleImpl(const Config& cfg, const std::string& mod) {
     const std::string s = rawWidgetStyle(cfg, mod);
     if (!groupActive(cfg) || groupFreeWidget(cfg, mod)) return s;
     if (groupSeparated(cfg) && !groupLookOf(cfg, mod).empty()) return s;  // (picked from its popup: that look, whatever it is)
     return groupMappedStyle(mod, s);
+}
+std::string widgetStyle(const Config& cfg, const std::string& mod) {
+    static const Config* cachedCfg = nullptr;
+    static int cachedRev = -1;
+    static std::map<std::string, std::string, std::less<>> cache;
+    if (&cfg != cachedCfg || g_cfgRevision != cachedRev) {
+        cache.clear();
+        cachedCfg = &cfg;
+        cachedRev = g_cfgRevision;
+    }
+    if (const auto it = cache.find(mod); it != cache.end()) return it->second;
+    std::string r = widgetStyleImpl(cfg, mod);
+    cache.emplace(mod, r);
+    return r;
 }
 // In the Separated style, a widget with a look picked from its popup that the group style would not have given it: its own frame is
 // the pill, so the cell behind it is not painted (and the frame grows to the size of the cell, see styleFrame).

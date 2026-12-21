@@ -4,6 +4,9 @@
 #pragma once
 #include <sys/wait.h>
 
+#include <atomic>
+#include <memory>
+
 #include "download.h"
 
 struct Job {
@@ -34,9 +37,10 @@ std::string findInPath(const std::string& name) {
 }
 
 struct Downloader {
+    struct Worker { std::thread thread; std::shared_ptr<std::atomic<bool>> done; };
     std::mutex mutex;
     std::vector<Job> jobs;
-    std::vector<std::thread> threads;
+    std::vector<Worker> threads;
     int nextId = 1, notifyFd = -1;
 
     void start(int fd) { notifyFd = fd; }
@@ -45,7 +49,19 @@ struct Downloader {
             std::lock_guard<std::mutex> lock(mutex);
             for (Job& j : jobs) if (j.running() && j.pid > 0) { j.state = Job::Cancelled; kill(j.pid, SIGTERM); }
         }
-        for (std::thread& t : threads) if (t.joinable()) t.join();
+        for (Worker& w : threads) if (w.thread.joinable()) w.thread.join();
+    }
+    // The threads of the downloads that are over are joined and dropped (one per download they would otherwise pile up).
+    void reap() {
+        for (auto it = threads.begin(); it != threads.end();) {
+            if (!it->done->load()) { ++it; continue; }
+            it->thread.join();
+            it = threads.erase(it);
+        }
+    }
+    void spawn(int id) {
+        auto done = std::make_shared<std::atomic<bool>>(false);
+        threads.push_back({std::thread([this, id, done] { run(id); done->store(true); }), std::move(done)});
     }
     void ping() const {
         const char c = 1;
@@ -65,7 +81,8 @@ struct Downloader {
             j.title = url;
             jobs.push_back(j);
         }
-        threads.emplace_back([this, id] { run(id); });
+        reap();
+        spawn(id);
         return id;
     }
     void cancel(int id) {
@@ -80,7 +97,8 @@ struct Downloader {
             for (Job& j : jobs) if (j.id == id && (j.state == Job::Failed || j.state == Job::Cancelled)) { j = Job{id, Job::Starting, j.url, j.dir, j.url, "", "", j.format, j.quality}; found = true; }
             if (!found) return;
         }
-        threads.emplace_back([this, id] { run(id); });
+        reap();
+        spawn(id);
         ping();
     }
     // The ones that are not running any more leave the list.

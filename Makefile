@@ -4,9 +4,10 @@
 BUILD := build
 PREFIX ?= /usr/local
 DESTDIR ?=
-# Installing to $(PREFIX) and writing build/meson-logs needs root unless staging with DESTDIR.
 SUDO := $(if $(DESTDIR),,$(shell [ "$$(id -u)" -eq 0 ] || echo sudo))
 APPS := player,files,text,images,calculator,viewer,videos,software
+
+ALL_APPS := player,files,text,images,calculator,viewer,videos,software
 
 ifeq ($(APPS),all)
 APPS_OPT := -Dapps=$(ALL_APPS)
@@ -18,7 +19,11 @@ else
 APPS_OPT :=
 endif
 
-.PHONY: all setup build compile test install uninstall restart clean help
+BINARIES := rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-videos rei-software rei-portal-filechooser
+
+DEV_BIN := /usr/local/bin
+
+.PHONY: all setup help compile build test link unlink install uninstall restart clean
 
 all: setup
 
@@ -27,16 +32,16 @@ setup:
 
 help:
 	@printf '%s\n' \
-		'make / make setup       full Void Linux setup (standalone installer)' \
-		'make build              build and install the shell (no separate apps)' \
-		'make build APPS=all     also build and install the separate apps' \
-		'make compile            build only, without installing' \
-		'make test               run tests' \
-		'make install            install built binaries to $(PREFIX)/bin' \
-		'make install DESTDIR=…  staged install' \
-		'make restart            restart the running shell' \
-		'make uninstall          remove installed binaries and menu entries' \
-		'make clean              delete build/'
+		'make                  Fresh Void Linux setup' \
+		'make build            Compile only' \
+		'make compile          Compile only' \
+		'make build APPS=all   Compile all apps' \
+		'make test             Run tests' \
+		'make dev              Create/update development symlinks' \
+		'make install          Production installation' \
+		'make uninstall        Remove production installation' \
+		'make restart          Restart running Rei shell' \
+		'make clean            Remove build directory'
 
 compile:
 	@if [ -d "$(BUILD)/meson-private" ]; then \
@@ -46,29 +51,50 @@ compile:
 	fi
 	ninja -C "$(BUILD)" $(if $(JOBS),-j$(JOBS))
 
-build: install
-	@[ -n "$(DESTDIR)" ] || $(MAKE) --no-print-directory restart
+build: compile
 
 test:
 	meson test -C "$(BUILD)" --print-errorlogs
 
-install: compile
+link:
+	@mkdir -p "$(DEV_BIN)"
+	@set -e; for name in $(BINARIES); do \
+		src="$(BUILD)/$$name"; \
+		if [ -x "$$src" ]; then \
+			ln -sfn "$$(realpath "$$src")" "$(DEV_BIN)/$$name"; \
+			echo "Linked $$name"; \
+		fi; \
+	done
+
+unlink:
+	@set -e; for name in $(BINARIES); do \
+		link="$(DEV_BIN)/$$name"; \
+		expected="$$(realpath -m "$(BUILD)/$$name")"; \
+		if [ -L "$$link" ] && [ "$$(readlink "$$link")" = "$$expected" ]; then \
+			rm -f "$$link"; \
+			echo "Unlinked $$name"; \
+		fi; \
+	done
+
+install: 
 	$(SUDO) meson install -C "$(BUILD)" --no-rebuild $(if $(DESTDIR),--destdir "$(DESTDIR)")
 	./scripts/install-runtime.sh
 	./scripts/install-desktop-entries.sh
-	@if [ -n "$(SUDO)" ] && [ -e "$(BUILD)/meson-logs/install-log.txt" ]; then $(SUDO) chown "$$(id -u):$$(id -g)" "$(BUILD)/meson-logs/install-log.txt"; fi
-	@echo "installed binaries to $(DESTDIR)$(PREFIX)/bin"
+	@if [ -n "$(SUDO)" ] && [ -e "$(BUILD)/meson-logs/install-log.txt" ]; then \
+		$(SUDO) chown "$$(id -u):$$(id -g)" "$(BUILD)/meson-logs/install-log.txt"; \
+	fi
+	@echo "Installed to $(DESTDIR)$(PREFIX)/bin"
 
 restart:
 	./scripts/restart.sh
 
 uninstall:
-	@for b in rei rei-settings rei-tools rei-lock rei-greet rei-player rei-files rei-text rei-images rei-calculator rei-viewer rei-videos rei-software rei-portal-filechooser; do \
+	@for b in $(BINARIES); do \
 		$(SUDO) rm -f "$(DESTDIR)$(PREFIX)/bin/$$b"; \
 	done
 	rm -f "$${XDG_DATA_HOME:-$$HOME/.local/share}/applications"/rei-*.desktop
 	rm -rf "$${XDG_DATA_HOME:-$$HOME/.local/share}/rei/runtime"
-	@echo "removed installed binaries, runtime files and menu entries (build/ and settings kept)"
+	@echo "Production binaries and runtime entries removed"
 
 clean:
 	rm -rf "$(BUILD)"

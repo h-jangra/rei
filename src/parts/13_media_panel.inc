@@ -418,24 +418,32 @@ void drawMediaPanel(App& app) {
     const int W = kMediaSurfW, H = kMediaSurfH;
     hidpi::PopupBuffer frame;
     if (!frame.begin(&M.rendering, true, app.shm, W, H, M.scale.factor(), "rei-media")) return;
-    cairo_t* cr = mkcr(frame.pixels().surface);
-    popGroupBegin(cr);
-
-    const bool havePlayer = !app.musicStatus.empty();
-    const double cw = kMediaCardW;
-    const double ch = kMediaCardH;
+    cairo_t* windowCr = mkcr(frame.pixels().surface);
+    const double rev = std::max(0.0, M.anim.reveal);
+    const double cw = kMediaCardW, ch = kMediaCardH;
     M.cardH = ch;
     const double cx = M.cardX;
     const double cy = M.side.length > 0 ? barPopupSideCardY(M.side, ch)
                                       : M.anchoredBottom ? H - kMediaRoom - ch : kMediaRoom;
+    M.originX = cx;
+    M.originY = cy;
+    mediaApplyInput(app, cy);
+    double gox = 0, goy = 0;
+    popGrowOrigin(app, cx, cy, cw, ch, M.along, gox, goy);
+    const std::string mkey = app.musicStatus + ":" + app.musicTitle + ":" + app.musicArtist + ":" + std::to_string(M.hover) + ":" + std::to_string(M.drag) + ":" + std::to_string(static_cast<int>(M.position * 2));
+    static std::string lastMediaKey;
+    const bool mDynamic = M.status == "Playing" || M.drag != 0;
+    if (!mDynamic && mkey != lastMediaKey) { lastMediaKey = mkey; M.rendering.invalidateCache(); }
+    popPaintCached(M.rendering, windowCr, M.scale.factor(), M.anim.phase, rev, gox, goy,
+                   M.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8),
+                   0, 0, W, H, W / 2.0, H / 2.0, [&](cairo_t* cr) {
+
+    const bool havePlayer = !app.musicStatus.empty();
     if (M.shadow && M.shadowH != static_cast<int>(ch)) { cairo_surface_destroy(M.shadow); M.shadow = nullptr; }
     if (!M.shadow) { M.shadow = makeShadowMask(cw, ch, kMediaRadius); M.shadowH = static_cast<int>(ch); }
     setSource(cr, app.color("shadow"), 0.45);
     cairo_mask_surface(cr, M.shadow, cx - kLaunShadow, cy - kLaunShadow + 2);
     cairo_translate(cr, cx, cy);
-    M.originX = cx;
-    M.originY = cy;
-    mediaApplyInput(app, cy);
 
     PangoLayout* layout = pango_cairo_create_layout(cr);
     auto font = [&](double px, bool bold = false) { mediaFont(layout, px, bold); };
@@ -646,15 +654,8 @@ void drawMediaPanel(App& app) {
     }
 
     g_object_unref(layout);
-    const double rev = std::max(0.0, M.anim.reveal);
-    if (rev > 0.001) {
-        double gox = 0, goy = 0;
-        popGrowOrigin(app, cx, cy, cw, ch, M.along, gox, goy);
-        popGroupEnd(cr, rev, gox, goy, M.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8));
-    } else {
-        cairo_pattern_destroy(cairo_pop_group(cr));
-    }
-    cairo_destroy(cr);
+    }, !mDynamic);
+    cairo_destroy(windowCr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
     frame.present(&M.rendering, M.surface, buffer, M.scale);
@@ -927,15 +928,22 @@ void vizFrame(App& app, std::chrono::steady_clock::time_point now) {
         return;
     }
     deskVizFrame(app, now);
-    if (!barVizWanted(app) || (app.cavaFps != 30 && now < app.vizNext)) return;
-    app.vizNext = now + std::chrono::milliseconds(33);
+    if (!barVizWanted(app)) return;
+    static std::chrono::steady_clock::time_point lastViz{};
+    const double vizDt = lastViz == std::chrono::steady_clock::time_point{}
+        ? 1.0 / 60.0
+        : std::clamp(std::chrono::duration<double>(now - lastViz).count(), 0.001, 0.05);
+    lastViz = now;
+    const double smooth = 1.0 - std::exp(-vizDt * 42.0);  // ~0.50 at 60 Hz, consistent across 30/60 Hz
     const auto& pts = app.media.points;
     app.vizShown.resize(kVizBars, 0.0);
     for (int i = 0; i < kVizBars; i++) {
         const double target = pts.empty() ? 0.0 : std::clamp(pts[size_t(i) * pts.size() / kVizBars] / 1000.0, 0.0, 1.0);
-        app.vizShown[i] += (target - app.vizShown[i]) * 0.5;
+        app.vizShown[i] += (target - app.vizShown[i]) * smooth;
     }
-    for (auto& bar : app.bars) draw(*bar);
+    const bool islandMusic = islandActive(app) && islandShowsMusic(app);
+    for (auto& bar : app.bars)
+        if (islandMusic || sideBar(app) || hasSlot(*bar, "visualizer")) draw(*bar);
 }
 
 bool mediaAnimating(const App& app) {
@@ -951,7 +959,7 @@ std::chrono::steady_clock::time_point mediaWake(const App& app) {
     auto wake = popupAnimWake(M.rendering, M.anim.phase, M.anim.settleAt, smooth, app, now);
     if (wake != std::chrono::steady_clock::time_point::max()) return std::min(wake, M.nextPoll);
     if (mediaAnimating(app)) {
-        return std::min(M.nextPoll, M.rendering.waiting() ? now + std::chrono::milliseconds(100) : M.nextFrame);
+        return std::min(M.nextPoll, M.nextFrame);
     }
     return M.nextPoll;
 }
@@ -966,15 +974,17 @@ void tickMediaPanel(App& app, std::chrono::steady_clock::time_point now) {
         if (M.configured && !mediaAnimating(app) && M.anim.phase == kPopOpen && !M.rendering.waiting()) drawMediaPanel(app);
     }
     if (!M.configured) return;
-    if (M.anim.phase != kPopGone && M.rendering.waiting()) return;
     bool moving = false;
     if (popTick(M.anim, now, moving)) { closeMediaPanel(app); return; }
     const bool smooth = moving || M.drag != 0;
+    const auto step = std::chrono::milliseconds(frameStepMs(app));
     if (smooth) {
         drawMediaPanel(app);
-        M.nextFrame = now + std::chrono::milliseconds(kMediaFrameMs);
+        M.nextFrame = now + step;
     } else if (mediaAnimating(app) && now >= M.nextFrame) {
-        M.nextFrame = now + std::chrono::milliseconds(kMediaFrameMs);
+        M.nextFrame = (M.nextFrame == std::chrono::steady_clock::time_point{} || now - M.nextFrame > step * 2)
+            ? now + step
+            : M.nextFrame + step;
         drawMediaPanel(app);
     }
 }

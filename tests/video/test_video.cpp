@@ -51,11 +51,13 @@ int main() {
     CHECK(segs.size() == 2);
     CHECK(segs[0].start == 0.0 && segs[0].end == 4.0);
     CHECK(segs[1].start == 4.0 && segs[1].end == 10.0);
+    CHECK(std::fabs(segs[1].pos - 4.0) < 1e-6);
     CHECK(!vid::isFullSingle(segs, 10.0));
 
     // Split second segment -> 3 segments, then rearrange and remove
     CHECK(vid::splitSegmentAt(segs, 7.0, 1) == 2);
     CHECK(segs.size() == 3);
+    CHECK(std::fabs(segs[2].pos - 7.0) < 1e-6);
     CHECK(vid::moveSegment(segs, 2, 0));
     CHECK(segs[0].start == 7.0 && segs[0].end == 10.0);
     CHECK(segs[1].start == 0.0 && segs[1].end == 4.0);
@@ -137,6 +139,51 @@ int main() {
     const auto multiMute = joinArgs(vid::ffmpegSegmentsArgs(vid::kMute, selMute, info, "in.mp4", "out.mp4", two));
     CHECK(multiMute.find("concat=n=2:v=1:a=0[vout]") != std::string::npos);
     CHECK(multiMute.find("-an") != std::string::npos);
+
+    // Crop: fractions -> clamped even pixel box, filter text, and how it joins every export
+    vid::Crop crop;
+    CHECK(!crop.active());
+    CHECK(vid::cropPixels(crop, info).w == 1280 && vid::cropPixels(crop, info).h == 720);
+    CHECK(vid::cropFilter(crop, info) == "crop=1280:720:0:0");
+    crop = {0.1, 0.1, 0.1, 0.1};
+    CHECK(crop.active());
+    const vid::CropRect cp = vid::cropPixels(crop, info);
+    CHECK(cp.x == 128 && cp.y == 72 && cp.w == 1024 && cp.h == 576);
+    CHECK(vid::cropFilter(crop, info) == "crop=1024:576:128:72");
+    vid::Info odd = info;
+    odd.w = 1279; odd.h = 719;
+    const vid::CropRect op = vid::cropPixels(vid::Crop{}, odd);
+    CHECK(op.x == 0 && op.y == 0 && op.w % 2 == 0 && op.h % 2 == 0 && op.x + op.w <= odd.w && op.y + op.h <= odd.h);
+    vid::Crop edge;
+    edge.l = edge.t = edge.r = edge.b = 1.0;
+    const vid::CropRect ep = vid::cropPixels(edge, info);
+    CHECK(ep.w >= 2 && ep.h >= 2 && ep.x + ep.w <= info.w && ep.y + ep.h <= info.h);
+    const vid::Crop sq = vid::cropCentered(1.0, 1280, 720);
+    CHECK(std::fabs((1 - sq.l - sq.r) * 1280 - 720) < 1e-6 && std::fabs((1 - sq.t - sq.b) * 720 - 720) < 1e-6);
+    const vid::Crop wide = vid::cropCentered(16.0 / 9, 1280, 720);
+    CHECK(std::fabs(wide.l) < 1e-9 && std::fabs(wide.t) < 1e-9);
+
+    vid::Crop half;
+    half.r = 0.5;  // keep the left half: 640×720
+    CHECK(vid::outExt(vid::kTrim, selTrimCopy, "webm") == "webm");
+    CHECK(vid::outExt(vid::kTrim, selTrimCopy, "webm", &half) == "mp4");
+    CHECK(vid::outExt(vid::kMute, selMute, "webm", &half) == "mp4");
+    const auto croppedCopy = joinArgs(vid::ffmpegSegmentsArgs(vid::kTrim, selTrimCopy, info, "in.mp4", "out.mp4", {{0.0, 10.0}}, &half));
+    CHECK(croppedCopy.find("-vf crop=640:720:0:0") != std::string::npos);
+    CHECK(croppedCopy.find("-c copy") == std::string::npos);
+    CHECK(vid::exportNeedsReencode(vid::kTrim, selTrimCopy, {{0.0, 10.0}}, &half));
+    const auto croppedMulti = joinArgs(vid::ffmpegSegmentsArgs(vid::kTrim, selTrimExact, info, "in.mp4", "out.mp4", two, &half));
+    CHECK(croppedMulti.find("crop=640:720:0:0[vcrop]") != std::string::npos);
+    CHECK(croppedMulti.find("-map [vcrop]") != std::string::npos);
+    const auto croppedGif = joinArgs(vid::ffmpegSegmentsArgs(vid::kGif, selGif, info, "in.mp4", "out.gif", two, &half));
+    CHECK(croppedGif.find("[vcrop]fps=10") != std::string::npos);
+    const auto croppedComp = joinArgs(vid::ffmpegSegmentsArgs(vid::kCompress, selComp, info, "in.mp4", "out.mp4", {{0.0, 10.0}}, &half));
+    CHECK(croppedComp.find("crop=640:720:0:0,scale=") != std::string::npos);
+    const auto croppedMute = joinArgs(vid::ffmpegSegmentsArgs(vid::kMute, selMute, info, "in.mp4", "out.mp4", {{0.0, 10.0}}, &half));
+    CHECK(croppedMute.find("-vf crop=640:720:0:0") != std::string::npos);
+    CHECK(croppedMute.find("-c copy") == std::string::npos);
+    const auto croppedAud = joinArgs(vid::ffmpegSegmentsArgs(vid::kAudio, selAud, info, "in.mp4", "out.opus", two, &half));
+    CHECK(croppedAud.find("crop=") == std::string::npos);
 
     if (failures == 0) std::puts("video util: all ok");
     return failures ? 1 : 0;

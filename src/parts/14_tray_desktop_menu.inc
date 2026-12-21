@@ -162,10 +162,26 @@ wl_buffer* popupFrameBuffer(App& app, PopupFrame& f) {
 void popupFramePresent(wl_surface* surface, wl_buffer* buffer, PopupFrame& f) { f.buffer.present(f.rendering, surface, buffer, *f.scale); }
 
 void popupCardPaint(App& app, cairo_t* cr, int cardW, int cardH, double radius) {
-    cairo_surface_t* shadow = makeShadowMask(cardW, cardH, radius);
-    setSource(cr, app.color("shadow"), 0.3);
-    cairo_mask_surface(cr, shadow, -kLaunShadow, -kLaunShadow + 2);
-    cairo_surface_destroy(shadow);
+    struct CachedShadow { int w = 0, h = 0; double r = -1; cairo_surface_t* surf = nullptr; };
+    static CachedShadow cache[4];
+    static int nextEvict = 0;
+    cairo_surface_t* shadow = nullptr;
+    for (auto& c : cache) {
+        if (c.surf && c.w == cardW && c.h == cardH && c.r == radius) { shadow = c.surf; break; }
+    }
+    if (!shadow) {
+        shadow = makeShadowMask(cardW, cardH, radius);
+        if (shadow) {
+            auto& slot = cache[nextEvict];
+            nextEvict = (nextEvict + 1) % 4;
+            if (slot.surf) cairo_surface_destroy(slot.surf);
+            slot = {cardW, cardH, radius, shadow};
+        }
+    }
+    if (shadow) {
+        setSource(cr, app.color("shadow"), 0.3);
+        cairo_mask_surface(cr, shadow, -kLaunShadow, -kLaunShadow + 2);
+    }
     cairo_save(cr);
     roundedRect(cr, 0, 0, cardW, cardH, radius);
     cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
@@ -822,7 +838,7 @@ void drawDesktopMenu(App& app) {
     }
     if (subGrown) {
         if (subRev > 0.001) dmSubGroupEnd(cr, subRev, D);
-        else cairo_pop_group_to_source(cr);
+        else cairo_pattern_destroy(cairo_pop_group(cr));
     }
     D.animating = g_dmSpringsMoving;
     if (tipFor) {
@@ -832,7 +848,7 @@ void drawDesktopMenu(App& app) {
     g_object_unref(layout);
     if (grown) {
         if (rev > 0.001) popGroupEnd(cr, rev, D.ox, D.oy, D.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 6));
-        else cairo_pop_group_to_source(cr);
+        else cairo_pattern_destroy(cairo_pop_group(cr));
     }
     cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
@@ -941,7 +957,6 @@ void dmenuMotion(App& app);
 void tickDesktopMenu(App& app, std::chrono::steady_clock::time_point now) {
     DesktopMenu& D = app.dmenu;
     if (!D.open() || !D.configured) return;
-    if (D.anim.phase != kPopGone && D.rendering.waiting()) return;
     const int before = D.anim.phase;
     bool moving = false;
     if (popTick(D.anim, now, moving)) { closeDesktopMenu(app); return; }
@@ -1149,7 +1164,7 @@ void updateCursor(App& app) {
     if (!app.cursorMgr || !app.pointer) return;
     if (!app.cursorDev) app.cursorDev = wp_cursor_shape_manager_v1_get_pointer(app.cursorMgr, app.pointer);
     const Hit h = app.hoverBar ? hitTest(*app.hoverBar, app.pointerX, app.pointerY) : HitNone;
-    const bool overSelectorItem = (app.onSelector && (app.sel.hoverTile >= 0 || app.sel.hoverChip >= 0 || app.sel.hoverMode >= 0 || app.sel.hoverNav >= 0 || app.sel.hoverBtn >= 0)) ||
+    const bool overSelectorItem = (app.onSelector && (app.sel.hoverTile >= 0 || app.sel.hoverChip >= 0 || app.sel.hoverMode >= 0 || app.sel.hoverNav >= 0 || app.sel.hoverBtn >= 0 || app.sel.setHover >= 0)) ||
                                   (app.onLauncher && (app.launcher.hover >= 0 || app.launcher.btnHover >= 0)) || (app.onPower && app.power.hover >= 0) || (app.onCc && ((app.cc.page == CcPageNone && app.cc.hover != 0 && app.cc.hover != CcMedia) || (app.cc.page != CcPageNone && !app.cc.radio.hover.empty()))) || (app.onNotif && app.np.hoverId != 0) ||
                                   (app.onPanel && (app.panel.hoverId != 0 || app.panel.hoverButton == -3 || app.panel.hoverButton == -4)) ||
                                   (app.onMedia && app.media.hover != 0) || (app.onClockP && app.clockP.hover != 0) || (app.onTmenu && app.tmenu.hover >= 0) || (app.onAmenu && app.amenu.hover >= 0) || (app.onBtMenu && app.btMenu.hover >= 0) || (app.onIsland && app.ic.hover >= 0) || (app.onDmenu && (app.dmenu.hovered >= 0 || app.dmenu.hoverRow >= 0 || app.dmenu.hoverSub >= 0));
