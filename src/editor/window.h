@@ -540,7 +540,7 @@ void commitTableCell(bool closeAfter = false) {
     if (!g.tableEdit.active) return;
     t3::Doc& d = doc();
     if (g.tableEdit.docPtr != reinterpret_cast<size_t>(&d) || d.readOnly) {
-        if (closeAfter) { g.tableEdit.active = false; if (g.focus == 6) g.focus = 0; }
+        if (closeAfter) { g.tableEdit.active = false; if (g.focus == 6) g.focus = 0; g.vim.cancelPending(); }
         return;
     }
     t3::MdTable tbl;
@@ -561,7 +561,7 @@ void commitTableCell(bool closeAfter = false) {
             }
         }
     }
-    if (closeAfter) { g.tableEdit.active = false; if (g.focus == 6) g.focus = 0; }
+    if (closeAfter) { g.tableEdit.active = false; if (g.focus == 6) g.focus = 0; g.vim.cancelPending(); }
     g.dirty = true;
 }
 void startTableEdit(int tblIdx, int row, int col, int desiredCol = -1) {
@@ -580,6 +580,7 @@ void startTableEdit(int tblIdx, int row, int col, int desiredCol = -1) {
     const size_t cur = desiredCol >= 0 ? std::min<size_t>(static_cast<size_t>(desiredCol), val.size()) : val.size();
     g.tableEdit = {true, reinterpret_cast<size_t>(&d), tblIdx, tbl.startLine, tbl.endLine, row, col, {val, cur}, cur, {}};
     g.focus = 6;
+    if (g.vim.enabled) { g.vim.cancelPending(); g.vim.lastInsertCh = 0; }
     g.caretReset = Clock::now();
     g.mdLayRev = ~0ull;
     g.dirty = true;
@@ -1211,6 +1212,44 @@ bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
     auto tblSyncAnc = [&](bool extend) {
         if (isTable && !extend) g.tableEdit.cellAnc = f.cur;
     };
+    auto tableRowStep = [&](int dir) {  // Up/Down (and Normal-mode j/k): move the editor to the row above/below
+        const int c = g.tableEdit.col, keep = static_cast<int>(f.cur), wanted = g.tableEdit.row + dir;
+        commitTableCell(false);
+        t3::MdTable tbl;
+        if (t3::mdParseTableAt(doc().lines, g.tableEdit.startLine, tbl))
+            startTableEdit(g.tableEdit.tblIdx, std::clamp(wanted, 0, static_cast<int>(tbl.rows.size())), c, keep);
+    };
+    if (isTable && g.vim.enabled) {
+        const bool nav = sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab || sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter ||
+                         sym == XKB_KEY_Up || sym == XKB_KEY_Down;
+        if (!nav) {
+            if (g.vim.mode == t3::VimMode::Insert) {
+                if (sym == XKB_KEY_Escape) {  // Insert -> Normal, the cell stays open
+                    g.vim.mode = t3::VimMode::Normal;
+                    g.vim.lastInsertCh = 0;
+                    if (f.cur > 0) f.cur = fieldPrev(f.s, f.cur);
+                    g.tableEdit.cellAnc = f.cur;
+                    return false;
+                }
+            } else if (sym == XKB_KEY_Escape && g.vim.mode == t3::VimMode::Normal) {
+                commitTableCell(true);  // Normal mode: Escape leaves the cell
+                return false;
+            } else if (g.vim.mode == t3::VimMode::Normal && (sym == XKB_KEY_j || sym == XKB_KEY_k)) {
+                tableRowStep(sym == XKB_KEY_j ? 1 : -1);
+                return false;
+            } else {
+                // Run the vim engine over a one-line scratch Doc and fold the result back into the cell.
+                t3::Doc vd;
+                vd.lines = {f.s};
+                vd.cur = {0, static_cast<int>(f.cur)};
+                vd.anchor = {0, static_cast<int>(g.tableEdit.cellAnc)};
+                if (g.vim.handleKey(vd, sym, ctrl, shift, copyToClipboard, nullptr)) {
+                    t3::VimState::foldToLine(vd, f.s, f.cur, g.tableEdit.cellAnc);
+                    return true;
+                }
+            }
+        }
+    }
     if (isTable && ctrl) {
         if (sym == XKB_KEY_a || sym == XKB_KEY_A) { g.tableEdit.cellAnc = 0; f.cur = f.s.size(); return false; }
         if (sym == XKB_KEY_c || sym == XKB_KEY_C) {
@@ -1264,24 +1303,10 @@ bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
             else if (isSide && !isSideSearch) commitSideInput();
             return false;
         case XKB_KEY_Up:
-            if (isTable) {
-                const int nextRow = std::max(0, g.tableEdit.row - 1), c = g.tableEdit.col, keep = static_cast<int>(f.cur);
-                commitTableCell(false);
-                startTableEdit(g.tableEdit.tblIdx, nextRow, c, keep);
-                return false;
-            }
+            if (isTable) { tableRowStep(-1); return false; }
             return false;
         case XKB_KEY_Down:
-            if (isTable) {
-                const int sl = g.tableEdit.startLine, c = g.tableEdit.col, keep = static_cast<int>(f.cur);
-                const int wanted = g.tableEdit.row + 1;
-                commitTableCell(false);
-                t3::MdTable tbl;
-                if (t3::mdParseTableAt(doc().lines, sl, tbl)) {
-                    startTableEdit(g.tableEdit.tblIdx, std::min(wanted, static_cast<int>(tbl.rows.size())), c, keep);
-                }
-                return false;
-            }
+            if (isTable) { tableRowStep(1); return false; }
             return false;
         case XKB_KEY_Tab: case XKB_KEY_ISO_Left_Tab:
             if (isTable) tableStepCell((sym == XKB_KEY_ISO_Left_Tab || shift) ? -1 : 1);
@@ -1459,7 +1484,7 @@ bool handleKey(uint32_t key) {
             const int keep = d.wantVis;
             const t3::Pos p = snapVert(d.cur, lines);
             d.cur = d.clampPos(p);
-            if (g.vim.mode != t3::VimMode::Visual) d.anchor = d.cur;
+            if (g.vim.mode != t3::VimMode::Visual && g.vim.mode != t3::VimMode::VisualLine) d.anchor = d.cur;
             d.wantVis = keep < 0 ? t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) : keep;
             d.scrollY = std::clamp(d.scrollY + lines * g.lineH, 0.0, g.scrollMaxY);
             d.scrollTarget = d.scrollY;
@@ -1917,7 +1942,22 @@ void onClick(uint32_t button) {
                     if (textWidth(txt.substr(0, i), g.fontPx * 0.96, ch.row == 0) >= localX) { best = static_cast<int>(i); break; }
                     if (i == txt.size()) break;
                 }
+                const auto now = Clock::now();
+                const int cellKey = -1 - (ch.tblIdx * 100000 + ch.row * 1000 + ch.col);  // negative: never matches a text line
+                const bool again = now - g.lastClick < std::chrono::milliseconds(420) && cellKey == g.lastClickLine && std::abs(best - g.lastClickCol) <= 2;
+                g.clickCount = again ? g.clickCount % 3 + 1 : 1;
+                g.lastClick = now; g.lastClickLine = cellKey; g.lastClickCol = best;
                 startTableEdit(ch.tblIdx, ch.row, ch.col, best);
+                if (g.vim.enabled) g.vim.mode = t3::VimMode::Insert;  // a click edits like an input
+                if (g.clickCount == 2) {
+                    int a = 0, b = 0;
+                    t3::wordBoundsAt(txt, best, a, b);
+                    g.tableEdit.cellAnc = static_cast<size_t>(a);
+                    g.tableEdit.cell.cur = static_cast<size_t>(b);
+                } else if (g.clickCount == 3) {
+                    g.tableEdit.cellAnc = 0;
+                    g.tableEdit.cell.cur = txt.size();
+                }
             }
             break;
         case MdTask:

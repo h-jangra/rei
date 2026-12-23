@@ -131,6 +131,25 @@ inline bool mdIsTableSepLine(const std::string& line, std::vector<int>* aligns =
     return true;
 }
 
+// Shrinks table column widths to fit `viewW`: wide columns give space first and none goes
+// below `floorW`. Widths stay over the view (the table scrolls) when even the floor does not fit.
+inline std::vector<double> mdFitTableCols(std::vector<double> widths, double viewW, double floorW) {
+    double sum = 0;
+    for (double w : widths) sum += w;
+    for (int pass = 0; pass < 4 && sum > viewW; pass++) {
+        double fixed = 0, flex = 0;
+        for (double w : widths) { if (w <= floorW) fixed += w; else flex += w; }
+        if (flex <= 0) break;
+        const double scale = std::max(0.0, viewW - fixed) / flex;
+        sum = 0;
+        for (double& w : widths) {
+            if (w > floorW) w = std::max(floorW, w * scale);
+            sum += w;
+        }
+    }
+    return widths;
+}
+
 struct MdTable {
     int startLine = 0, endLine = 0;  // inclusive
     std::vector<std::string> header;

@@ -37,27 +37,139 @@ if [ -t 1 ]; then
   C_BLUE=$'\e[34m' C_CYAN=$'\e[36m'
   C_BRIGHT_RED=$'\e[91m' C_BRIGHT_GREEN=$'\e[92m'
   C_BRIGHT_YELLOW=$'\e[93m' C_BRIGHT_BLUE=$'\e[94m' C_BRIGHT_CYAN=$'\e[96m'
+  C_ACCENT=$'\e[38;2;203;166;247m' C_ACCENT_DIM=$'\e[38;2;125;105;157m'
 else
   C_RESET='' C_BOLD='' C_DIM='' C_RED='' C_GREEN='' C_YELLOW='' C_BLUE='' C_CYAN=''
   C_BRIGHT_RED='' C_BRIGHT_GREEN='' C_BRIGHT_YELLOW='' C_BRIGHT_BLUE='' C_BRIGHT_CYAN=''
+  C_ACCENT='' C_ACCENT_DIM=''
 fi
 if locale charmap 2>/dev/null | grep -qi utf-8; then
+  UTF8=1
   B_ARROW='›' B_OK='✓' B_WARN='!' B_ERR='✗' B_FIX='+' B_DIAMOND='◆'
 else
+  UTF8=0
   B_ARROW='>' B_OK='+' B_WARN='!' B_ERR='x' B_FIX='+' B_DIAMOND='*'
 fi
 
-PASS=0 FIXED=0 WARNING=0 FAILED=0
-FAILURES=()
+# what happened, one line per event: stages run in the background, so their
+# counters cannot live in variables (a subshell's changes are lost); summary reads this
+STATUS="$CACHE/status.log"
 
 die()   { printf '%berror:%b %s\n' "$C_BRIGHT_RED" "$C_RESET" "$*" >&2; exit 1; }
 say()   { printf '\n%b%s%b %s\n' "$C_BRIGHT_BLUE$C_BOLD" "$B_ARROW" "$C_RESET" "$*"; }
 note()  { printf '   %b%s%b %s\n' "$C_DIM" "$B_ARROW" "$C_RESET" "$*"; }
-pass()  { PASS=$((PASS+1));     printf '   %b%s%b %s\n' "$C_GREEN" "$B_OK" "$C_RESET" "$*"; }
-fixed() { FIXED=$((FIXED+1));   printf '   %b%s%b %s\n' "$C_BRIGHT_GREEN" "$B_FIX" "$C_RESET" "$*"; }
-warn()  { WARNING=$((WARNING+1)); printf '   %b%s%b %s\n' "$C_BRIGHT_YELLOW" "$B_WARN" "$C_RESET" "$*" >&2; }
-fail()  { FAILED=$((FAILED+1)); FAILURES+=("$*"); printf '   %b%s%b %s\n' "$C_BRIGHT_RED" "$B_ERR" "$C_RESET" "$*" >&2; }
-section() { printf '\n%b%s %s%b\n' "$C_BRIGHT_CYAN$C_BOLD" "$B_DIAMOND" "$1" "$C_RESET"; }
+pass()  { printf 'p %s\n' "$*" >>"$STATUS"; printf '   %b%s%b %s\n' "$C_GREEN" "$B_OK" "$C_RESET" "$*"; }
+fixed() { printf 'f %s\n' "$*" >>"$STATUS"; printf '   %b%s%b %s\n' "$C_BRIGHT_GREEN" "$B_FIX" "$C_RESET" "$*"; }
+warn()  { printf 'w %s\n' "$*" >>"$STATUS"; printf '   %b%s%b %s\n' "$C_BRIGHT_YELLOW" "$B_WARN" "$C_RESET" "$*" >&2; }
+fail()  { printf 'e %s\n' "$*" >>"$STATUS"; printf '   %b%s%b %s\n' "$C_BRIGHT_RED" "$B_ERR" "$C_RESET" "$*" >&2; }
+# the overall progress: bar percent [width]
+bar() {
+  local p=$1 w=${2:-16} fill j s="" full="█" empty="░"
+  [ "$UTF8" = 1 ] || { full="#"; empty="-"; }
+  fill=$((p * w / 100))
+  for ((j = 0; j < w; j++)); do
+    if ((j < fill)); then s+="$full"; else s+="$empty"; fi
+  done
+  printf '%s' "$s"
+}
+# stage name command: one installer stage; a real run shows it as one line that changes
+# in place, a dry run keeps the sections (their headers carry the overall bar)
+STAGE=0 STAGES=0
+stage() {
+  STAGE=$((STAGE + 1))
+  if ((DRY)); then "$2"; else run_stage "$1" "$2"; fi
+}
+section() {
+  printf '\n%b%s %s%b' "$C_BRIGHT_CYAN$C_BOLD" "$B_DIAMOND" "$1" "$C_RESET"
+  ((STAGES)) && printf ' %b%s %d%%%b' "$C_ACCENT" "$(bar $(((STAGE - 1) * 100 / STAGES)))" $(((STAGE - 1) * 100 / STAGES)) "$C_RESET"
+  printf '\n'
+}
+
+# logo: REI in half blocks, dissolving in on a Bayer grid
+# (not LOGO: /etc/os-release sets LOGO=void-logo and detect_void sources it)
+BAYER=(0 8 2 10 12 4 14 6 3 11 1 9 15 7 13 5)
+REI_LOGO=(
+  '█▀▀▄ █▀▀▀ █'
+  '█▀▀▄ █▀▀  █'
+  '▀  ▀ ▀▀▀▀ ▀'
+)
+logo_row() { # row frame
+  local s=${REI_LOGO[$1]} f=$2 out="" i ch th
+  for ((i = 0; i < ${#s}; i++)); do
+    ch=${s:i:1}
+    if [ "$ch" = " " ]; then out+=" "; continue; fi
+    th=${BAYER[($1 % 4) * 4 + i % 4]}
+    if [ "$th" -lt $((f - 2)) ]; then out+="$C_ACCENT$C_BOLD$ch$C_RESET"
+    elif [ "$th" -lt "$f" ]; then out+="$C_ACCENT_DIM░$C_RESET"
+    else out+=" "; fi
+  done
+  printf '  %s%s\e[K\n' "$out" "$C_RESET"
+}
+banner() {
+  local f r
+  printf '\n'
+  if [ "$UTF8" != 1 ]; then
+    printf '  %bREI%b installer\n\n' "$C_ACCENT$C_BOLD" "$C_RESET"
+    return
+  fi
+  if [ -t 1 ]; then
+    printf '\e[?25l'
+    for ((f = 0; f <= 18; f++)); do
+      for r in 0 1 2; do logo_row "$r" "$f"; done
+      printf '\e[3A'
+      sleep 0.022
+    done
+    printf '\e[?25h'
+  fi
+  for r in 0 1 2; do logo_row "$r" 99; done
+  printf '  %b────────────────────────────────────────%b\n' "$C_DIM" "$C_RESET"
+  printf '  %bVoid Linux · MangoWC · a desktop shell%b\n\n' "$C_DIM" "$C_RESET"
+}
+
+# a stage runs in the background while the terminal shows two lines, redrawn in
+# place: the spinner with the stage name and time, and the overall bar. The stage's
+# own output goes to the log; a failure brings its tail back.
+SPIN=(⣾ ⣽ ⣻ ⢿ ⡿ ⣟ ⣯ ⣷)
+[ "$UTF8" = 1 ] || SPIN=('|' '/' '-' '\')
+run_stage() { # name command
+  if [ ! -t 1 ]; then "$2"; return; fi
+  local name=$1 i=0 pid rc p el t0=$SECONDS n=0 frac=0 prog from l1 l2 pl1="" pl2=""
+  printf '\n### %s\n' "$name" >>"$LOG"
+  from=$(($(wc -c <"$LOG") + 1))
+  "$2" >>"$LOG" 2>&1 &
+  pid=$!
+  # the two lines are reserved first, so a redraw never has to scroll the screen
+  printf '\e[?25l\n\n\e[2A'
+  while kill -0 "$pid" 2>/dev/null; do
+    if ((i % 3 == 0)); then
+      # ninja prints [done/total]: the bar follows the work, not the clock
+      prog=$(tail -c +"$from" "$LOG" 2>/dev/null | grep -o '\[[0-9]*/[0-9]*\]' | tail -n1)
+      if [[ $prog =~ \[([0-9]+)/([0-9]+)\] ]] && ((BASH_REMATCH[2] > 0)); then
+        n=$((BASH_REMATCH[1] * 100 / BASH_REMATCH[2]))
+        ((n > frac)) && frac=$n # the bar never goes back
+      fi
+    fi
+    el=$((SECONDS - t0))
+    p=$((((STAGE - 1) * 100 + frac) / STAGES))
+    l1=$(printf '   %s%s%s %s %s%ds%s' "$C_ACCENT" "${SPIN[i % 8]}" "$C_RESET" "$name" "$C_DIM" "$el" "$C_RESET")
+    l2=$(printf '  %s%s%s %s%d%%%s' "$C_ACCENT" "$(bar "$p" 28)" "$C_RESET" "$C_DIM" "$p" "$C_RESET")
+    # only what changed is written: erasing and redrawing an unchanged line is the flicker
+    [[ $l1 == "$pl1" ]] || { printf '\r%s\e[K' "$l1"; pl1=$l1; }
+    [[ $l2 == "$pl2" ]] || { printf '\n%s\e[K\e[1A\r' "$l2"; pl2=$l2; }
+    i=$((i + 1))
+    sleep 0.08
+  done
+  wait "$pid"; rc=$?
+  printf '\r\e[K\n\e[K\e[1A\r\e[?25h'
+  el=$((SECONDS - t0))
+  if [ "$rc" -eq 0 ]; then
+    printf '  %b%s%b %s %b%ds%b\n' "$C_BRIGHT_GREEN" "$B_OK" "$C_RESET" "$name" "$C_DIM" "$el" "$C_RESET"
+  else
+    printf 'e %s\n' "$name" >>"$STATUS"
+    tail -c +"$from" "$LOG" | tail -n 20 | sed 's/^/      /' >&2
+    printf '  %b%s%b %s %b%ds%b\n' "$C_BRIGHT_RED" "$B_ERR" "$C_RESET" "$name" "$C_DIM" "$el" "$C_RESET"
+  fi
+}
 
 # root helpers
 EUID_NOW="$(id -u)"
@@ -77,7 +189,57 @@ DATA="${XDG_DATA_HOME:-$TARGET_HOME/.local/share}"
 RUNTIME="$DATA/rei/runtime"
 
 need_root() { [ "$EUID_NOW" -eq 0 ] || [ "${#SUDO[@]}" -gt 0 ] || die "this step needs root: run as root or install sudo/doas"; }
-asroot() { if [ "$EUID_NOW" -eq 0 ]; then "$@"; else need_root; "${SUDO[@]}" "$@"; fi; }
+# root shell: one password, then every root command runs inside it - also with doas,
+# which remembers nothing. The channel is two pipes bash does not pass to the programs
+# it starts; a command keeps the caller's stdin/stdout/stderr (through /proc), so the
+# log redirection still works, and returns the command's exit code.
+# shortcut: the root shell stays open through the build; close it first if the build ever runs untrusted code
+ROOT_W="" ROOT_R=""
+root_start() {
+  [ "$EUID_NOW" -eq 0 ] && return 0
+  [ "${#SUDO[@]}" -gt 0 ] || return 1
+  coproc ROOTSH { "${SUDO[@]}" bash -c 'while IFS= read -r p && IFS= read -r c; do
+    i=/proc/$p/fd/0 o=/proc/$p/fd/1 e=/proc/$p/fd/2
+    { : <"$i"; } 2>/dev/null || i=/dev/null
+    { : >>"$o"; } 2>/dev/null || o=/dev/null
+    { : >>"$e"; } 2>/dev/null || e=/dev/null
+    eval "$c" <"$i" >>"$o" 2>>"$e"; echo "$?"
+  done'; }
+  local w=${ROOTSH[1]} r=${ROOTSH[0]}
+  exec {ROOT_W}>&"$w" {ROOT_R}<&"$r"
+  # only the copies stay: closing them is the root shell's end of input
+  eval "exec $w>&- $r<&-"
+  # the password prompt happens here, on the terminal; a wrong one ends the root shell
+  asroot true || { root_stop; return 1; }
+  [ "${SUDO[0]}" = sudo ] && "${SUDO[@]}" -k
+  return 0
+}
+root_begin() {
+  [ "$EUID_NOW" -eq 0 ] && return 0
+  [ "${#SUDO[@]}" -gt 0 ] || return 0
+  say "the administrator password, once for the whole install"
+  root_start || die "the password was not accepted; run the installer again"
+  printf '\n'
+}
+root_stop() {
+  [ -n "$ROOT_W" ] && exec {ROOT_W}>&- {ROOT_R}<&-
+  ROOT_W="" ROOT_R=""
+  return 0
+}
+asroot() {
+  if [ "$EUID_NOW" -eq 0 ]; then "$@"; return; fi
+  if [ -z "$ROOT_W" ]; then need_root; "${SUDO[@]}" "$@"; return; fi
+  local q rc me=$BASHPID
+  printf -v q '%q ' "$@"
+  q="cd $(printf '%q' "$PWD") && $q"
+  # the request is written from a subshell: the root shell maps this process's fds
+  # while it waits, so a redirection here would swap them for that moment
+  if ! (trap '' PIPE; printf '%s\n%s\n' "$me" "$q" >&"$ROOT_W") 2>/dev/null || ! IFS= read -r -u "$ROOT_R" rc; then
+    printf 'the root shell is gone\n' >&2
+    return 1
+  fi
+  return "$rc"
+}
 chown_target() { [ "$EUID_NOW" -eq 0 ] || return 0; [ "$TARGET_USER" = root ] && return 0; chown -h "$TARGET_USER:" "$@" 2>/dev/null || true; }
 
 # package helpers
@@ -168,7 +330,7 @@ detect_void() {
   LIBC=glibc
   if ldd --version 2>&1 | grep -qi musl || ls /lib/ld-musl-*.so.1 >/dev/null 2>&1; then LIBC=musl; fi
   command -v xbps-install >/dev/null 2>&1 || die "xbps-install not found (XBPS required)"
-  say "REI installer"
+  banner
   printf '   %bvoid%b (%s, %s)  %b·%b user %s\n' "$C_DIM" "$C_RESET" "$LIBC" "$ARCH" "$C_DIM" "$C_RESET" "$TARGET_USER"
 }
 
@@ -541,6 +703,17 @@ uninstall() {
 }
 
 summary() {
+  local k m PASS=0 FIXED=0 WARNING=0 FAILED=0
+  local -a FAILURES=()
+  while read -r k m; do
+    case "$k" in
+      p) PASS=$((PASS + 1)) ;;
+      f) FIXED=$((FIXED + 1)) ;;
+      w) WARNING=$((WARNING + 1)) ;;
+      e) FAILED=$((FAILED + 1)); FAILURES+=("$m") ;;
+    esac
+  done <"$STATUS"
+  ((STAGES)) && printf '\n  %b%s%b %b100%%%b\n' "$C_ACCENT" "$(bar 100 32)" "$C_RESET" "$C_DIM" "$C_RESET"
   printf '\n%b%s%b %d passed, %d fixed, %d warning(s), %d failed\n' "$C_BOLD$C_BRIGHT_CYAN" "$B_DIAMOND" "$C_RESET" "$PASS" "$FIXED" "$WARNING" "$FAILED"
   if ((FAILED)); then
     printf 'Failed checks:\n' >&2
@@ -552,8 +725,8 @@ summary() {
 
 # run
 TMPDIR_INSTALL="$(mktemp -d)"
-trap 'rm -rf "$TMPDIR_INSTALL"' EXIT
-mkdir -p "$CACHE"; : >"$LOG" 2>/dev/null || true
+trap 'root_stop; [ -t 1 ] && printf "\e[?25h"; rm -rf "$TMPDIR_INSTALL"' EXIT
+mkdir -p "$CACHE"; : >"$LOG" 2>/dev/null || true; : >"$STATUS"
 
 detect_void
 
@@ -564,16 +737,18 @@ fi
 
 ((DRY)) && say "dry run: nothing will be changed" || say "installing REI"
 
-plan_repos
-plan_packages
-plan_services
-plan_audio
-plan_pam
-plan_fonts
-plan_config
-plan_greetd
-plan_build
-plan_verify
+((DRY)) || root_begin
+STAGES=10
+stage Repositories plan_repos
+stage Packages plan_packages
+stage Services plan_services
+stage Audio plan_audio
+stage PAM plan_pam
+stage Fonts plan_fonts
+stage Configuration plan_config
+stage "Login screen" plan_greetd
+stage Build plan_build
+stage Verification plan_verify
 summary
 
 if ((DRY)); then

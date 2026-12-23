@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <cairo.h>
 
@@ -64,30 +65,37 @@ inline void paint(cairo_t* cr, double x, double y, double w, double h, const std
                 cairo_stroke(cr);
             }
     } else if (style != "solid") {  // dots (and any style a config still names from before)
-        // A precise square grid; each dot is a little brighter or larger than its neighbours, so the field
-        // reads soft and dimensional instead of printed.
-        auto noise = [](int a, int b) {
-            uint32_t hsh = static_cast<uint32_t>(a) * 0x9e3779b1u ^ static_cast<uint32_t>(b) * 0x85ebca6bu;
-            hsh ^= hsh >> 15;
-            hsh *= 0x2c1b3c6du;
-            hsh ^= hsh >> 12;
-            hsh *= 0x297a2d39u;
-            hsh ^= hsh >> 15;
-            return (hsh & 0xffffu) / 65535.0;
-        };
-        const double rad = std::max(0.5, size * 0.5);
-        int row = 0;
-        for (double cy = y + spacing * 0.5; cy < y + h; cy += spacing, row++) {
-            int col = 0;
-            for (double cx = x + spacing * 0.5; cx < x + w; cx += spacing, col++) {
-                const double bright = 0.65 + 0.35 * noise(row, col);
-                const double scale = 0.90 + 0.20 * noise(col + 131, row + 71);
-                cairo_set_source_rgba(cr, r, g, b, std::clamp(opacity, 0.0, 1.0) * bright);
-                cairo_new_sub_path(cr);
-                cairo_arc(cr, cx, cy, rad * scale, 0, 2 * M_PI);
-                cairo_fill(cr);
+        // The generated wallpaper of yami: a Bayer-dithered accent glow from the bottom-right corner
+        // (and a weaker one top-left), with a sparse grid of square dots over it. Drawn in the chunky
+        // cells of the quarter-resolution picture it is, so it reads pixel-art like there.
+        const double alpha = std::clamp(opacity, 0.0, 1.0), cell = 4.0, levels = 7.0, peak = alpha * 0.2;
+        static const double kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+        const double diag = std::hypot(w, h), r1 = diag * 0.75, r2 = diag * 0.45;
+        const int cols = static_cast<int>(std::ceil(w / cell)), rows = static_cast<int>(std::ceil(h / cell));
+        std::vector<unsigned char> level(static_cast<size_t>(cols) * rows, 0);
+        for (int j = 0; j < rows; j++)
+            for (int i = 0; i < cols; i++) {
+                const double fx = (i + 0.5) * cell, fy = (j + 0.5) * cell;
+                const double a = std::max(0.0, 1.0 - std::hypot(w - fx, h - fy) / r1);
+                const double b = std::max(0.0, 1.0 - std::hypot(fx, fy) / r2);
+                const double gl = a * a + b * b * 0.4;
+                level[static_cast<size_t>(j) * cols + i] =
+                    static_cast<unsigned char>(std::min(levels, std::trunc(gl * levels + kBayer[(j & 3) * 4 + (i & 3)] / 16.0)));
             }
+        for (int l = 1; l <= 7; l++) {  // one path per level: 7 fills, not one per cell
+            cairo_set_source_rgba(cr, r, g, b, l / levels * peak);
+            for (int j = 0; j < rows; j++)
+                for (int i = 0; i < cols; i++)
+                    if (level[static_cast<size_t>(j) * cols + i] == l) cairo_rectangle(cr, x + i * cell, y + j * cell, cell, cell);
+            cairo_fill(cr);
         }
+        // The dots: one square cell every `spacing`, `size` wide, six tenths of the way to the color.
+        const int step = std::max(1, static_cast<int>(std::lround(spacing / cell)));
+        cairo_set_source_rgba(cr, r, g, b, alpha * 0.6);
+        for (int j = 0; j * step * cell < h; j++)
+            for (int i = 0; i * step * cell < w; i++)
+                cairo_rectangle(cr, x + (i * step + step * 0.5) * cell - size * 0.5, y + (j * step + step * 0.5) * cell - size * 0.5, size, size);
+        cairo_fill(cr);
     }
     // solid: only the background the caller paints
     cairo_restore(cr);

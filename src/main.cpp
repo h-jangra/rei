@@ -8,6 +8,7 @@
 #include "gpuinfo.h"
 #include "hotcorners.h"
 #include "uimetric.h"
+#include "qr/qr.h"
 #include "wsmonitors.h"
 #include "oled.h"
 #include "units.h"

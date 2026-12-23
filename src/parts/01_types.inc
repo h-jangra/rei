@@ -577,8 +577,11 @@ struct Launcher {
     cairo_surface_t* shadow = nullptr;
     int shadowW = 0, shadowH = 0;
     std::set<std::string> clipThumbAsked;
+    std::map<std::string, size_t> clipChars;  // characters of each entry's full text, once decoded (the QR limit)
     std::map<std::string, cairo_surface_t*> icons;
     bool previewOpen = false;   // Space on a clipboard entry: its content shown big in the pill
+    bool qrOpen = false;        // the QR of a clipboard entry, over the list (a click anywhere in the pill closes it)
+    QrCode qrCode;
     PopAnim prev;
     std::string prevId, prevText;
     bool prevImage = false;
@@ -926,7 +929,7 @@ struct CapWindow {
 };
 
 struct Capture {
-    int autoAct = 0;  // 1: text recognition, 2: Google Lens, 3: QR code, as soon as an area is chosen
+    int autoAct = 0;  // 1: text recognition, 2: QR code, as soon as an area is chosen
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
     zwlr_layer_surface_v1* layer = nullptr;
@@ -1539,9 +1542,8 @@ struct QrState {  // the card that shows a QR code made from a link or a text
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     int hover = -1;
-    std::string text, png;  // png: the module-per-pixel image qrencode wrote
-    cairo_surface_t* image = nullptr;
-    int modules = 0;
+    std::string text;
+    QrCode code;
 };
 enum GameWidget { GwResources, GwVolume, GwRecorder, GwNotes, GwCrosshair, kGwCount };
 struct GameHit;

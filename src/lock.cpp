@@ -292,6 +292,7 @@ void loadProfile() {
 }
 
 int g_wake[2] = {-1, -1};
+std::atomic<bool> g_keyringPending{false};  // the keyring unlock of the accepted password is still running
 
 int pamConv(int n, const pam_message** msg, pam_response** resp, void* data) {
     auto* pw = static_cast<const std::string*>(data);
@@ -411,8 +412,12 @@ bool pamCheck(const std::string& user, std::string password, const std::function
         }
         ok = rc == PAM_SUCCESS;
         pam_end(h, ok ? PAM_SUCCESS : PAM_AUTH_ERR);
-        if (ok) unlockKeyring(password);
-        if (onResult) onResult(ok);
+        if (onResult) onResult(ok);  // (unlock starts now: the keyring below can be slow and is waited for at exit)
+        if (ok) {
+            g_keyringPending = true;
+            unlockKeyring(password);
+            g_keyringPending = false;
+        }
     } else {
         std::fprintf(stderr, "rei-lock: PAM start failed (%d) for user %s\n", startRc, user.c_str());
         if (onResult) onResult(false);
@@ -1575,6 +1580,9 @@ void unlockAndExit() {
     if (g.lock) releaseSessionLock();
     for (auto& o : g.outputs) dropReveal(*o);
     wl_display_flush(g.display);
+    // The keyring unlock runs after the screen started going away; it can take a while, so wait for it here,
+    // where the session is already unlocked and nothing of it is seen.
+    for (int i = 0; i < 300 && g_keyringPending; i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     g.done = true;
 }
 

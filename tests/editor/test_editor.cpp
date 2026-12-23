@@ -97,6 +97,16 @@ static void testEditing() {
     u.backspace(false);
     CHECK(u.lines[0] == "ab");
     CHECK(prevCol("aéb", 3) == 1 && nextCol("aéb", 1) == 3);
+    // double-click word bounds (shared by the editor and the table cells)
+    int a = 0, b = 0;
+    wordBoundsAt("hello world", 7, a, b);
+    CHECK(a == 6 && b == 11);
+    wordBoundsAt("hello world", 1, a, b);
+    CHECK(a == 0 && b == 5);
+    wordBoundsAt("a+b", 1, a, b);
+    CHECK(a == 1 && b == 2);
+    wordBoundsAt("hi", 5, a, b);
+    CHECK(a == 2 && b == 2);
 }
 
 static void testLines() {
@@ -244,6 +254,17 @@ static void testMarkdown() {
         CHECK(td.undo() && td.lineCount() == 3 && td.lines[2] == "| a | b |");
         CHECK(td.redo() && td.lineCount() == 4);
     }
+    // Table columns shrink to fit the view, never below the floor (then the table scrolls).
+    {
+        auto fitted = mdFitTableCols({300, 200, 100}, 400, 56);
+        double sum = 0;
+        for (double w : fitted) sum += w;
+        CHECK(sum <= 400.01);
+        CHECK(fitted[0] > fitted[1] && fitted[1] > fitted[2]);  // the widest column gives the most
+        CHECK(mdFitTableCols({100, 100}, 500, 56) == std::vector<double>({100, 100}));
+        fitted = mdFitTableCols({1000, 30}, 80, 56);
+        CHECK(fitted[0] == 56 && fitted[1] == 30);  // floor reached: the table scrolls instead
+    }
     // Inline live-preview mapping: hidden, all-revealed, element-level cursorCol reveal, ==highlight==, and exact heading/list/quote offsets
     {
         const std::string raw = "hi **bold** [lnk](https://x.io) `c` ~~no~~ ==hl== *it*";
@@ -351,6 +372,465 @@ static void testVaultsAndTrash() {
     std::filesystem::remove_all(base, ec);
 }
 
+// Feeds printable keys (and \x1b for Escape) through the Vim engine.
+// In Insert mode text goes in the way the editor does it: the chord check, then insertText.
+static void vimKeys(VimState& v, Doc& d, const std::string& keys) {
+    for (const char ch : keys) {
+        if (v.mode == VimMode::Insert && ch != '\x1b') {
+            const std::string text(1, ch);
+            if (!v.tryInsertChord(d, text)) d.insertText(text, 1);
+            continue;
+        }
+        uint32_t sym = static_cast<unsigned char>(ch);
+        if (ch == '\x1b') sym = XKB_KEY_Escape;
+        v.handleKey(d, sym, false, ch >= 'A' && ch <= 'Z', nullptr, nullptr);
+    }
+}
+
+static Doc vimText(std::initializer_list<std::string> lines, Pos cur = {0, 0}) {
+    Doc d;
+    d.lines = lines;
+    d.cur = d.anchor = d.clampPos(cur);
+    return d;
+}
+
+static void testVimOps() {
+    VimState v;
+    v.enabled = true;
+
+    // Operators compose with motions and counts.
+    {
+        Doc d = vimText({"one two three"});
+        vimKeys(v, d, "dw");
+        CHECK(d.lines[0] == "two three");
+    }
+    {
+        Doc d = vimText({"one two three four"});
+        vimKeys(v, d, "d2w");
+        CHECK(d.lines[0] == "three four");
+    }
+    {
+        Doc d = vimText({"one two three four"});
+        vimKeys(v, d, "2dw");
+        CHECK(d.lines[0] == "three four");
+    }
+    {
+        Doc d = vimText({"a b c d e"});
+        vimKeys(v, d, "2d2w");
+        CHECK(d.lines[0] == "e");
+    }
+    {
+        Doc d = vimText({"one two"});
+        vimKeys(v, d, "de");
+        CHECK(d.lines[0] == " two");
+    }
+    {
+        Doc d = vimText({"one two"});
+        vimKeys(v, d, "d$");
+        CHECK(d.lines[0].empty());
+    }
+    {
+        Doc d = vimText({"one two"}, {0, 4});
+        vimKeys(v, d, "d0");
+        CHECK(d.lines[0] == "two");
+    }
+    // "dw" on the last word of a line keeps the line break (Vim's exclusive-motion rule).
+    {
+        Doc d = vimText({"foo bar", "baz"}, {0, 4});
+        vimKeys(v, d, "dw");
+        CHECK(d.lines[0] == "foo " && d.lineCount() == 2 && d.lines[1] == "baz");
+    }
+    // dd and counts, and one undo step per change.
+    {
+        Doc d = vimText({"a", "b", "c"}, {1, 0});
+        vimKeys(v, d, "dd");
+        CHECK(d.lineCount() == 2 && d.lines[0] == "a" && d.lines[1] == "c");
+        vimKeys(v, d, "u");
+        CHECK(d.lineCount() == 3 && d.lines[1] == "b");
+    }
+    {
+        Doc d = vimText({"a", "b", "c", "d"});
+        vimKeys(v, d, "2dd");
+        CHECK(d.lineCount() == 2 && d.lines[0] == "c" && d.lines[1] == "d");
+    }
+    {
+        Doc d = vimText({"a", "b"}, {1, 0});
+        vimKeys(v, d, "dd");
+        CHECK(d.lineCount() == 1 && d.lines[0] == "a");  // the last line goes away, not just its text
+    }
+    {
+        Doc d = vimText({"foo", "", "bar"}, {1, 0});
+        vimKeys(v, d, "dw");
+        CHECK(d.lineCount() == 2 && d.lines[0] == "foo" && d.lines[1] == "bar");
+    }
+
+    // cw is ce on a word, and c2w is not; ciw and ci( change inside objects.
+    {
+        Doc d = vimText({"one two"});
+        vimKeys(v, d, "cwX\x1b");
+        CHECK(d.lines[0] == "X two" && v.mode == VimMode::Normal);
+    }
+    {
+        Doc d = vimText({"one two three"});
+        vimKeys(v, d, "c2wX\x1b");
+        CHECK(d.lines[0] == "X three");
+    }
+    {
+        Doc d = vimText({"one two"}, {0, 2});
+        vimKeys(v, d, "ciwX\x1b");
+        CHECK(d.lines[0] == "X two");
+    }
+    {
+        Doc d = vimText({"a (b c) d"}, {0, 4});
+        vimKeys(v, d, "ci(X\x1b");
+        CHECK(d.lines[0] == "a (X) d");
+    }
+    {
+        Doc d = vimText({"a (b", " c) d"}, {0, 4});
+        vimKeys(v, d, "di(");
+        CHECK(d.lineCount() == 1 && d.lines[0] == "a () d");
+    }
+
+    // Quotes: inner, around (with the whitespace), and from outside the string.
+    {
+        Doc d = vimText({"say \"hi there\" now"});
+        vimKeys(v, d, "di\"");
+        CHECK(d.lines[0] == "say \"\" now");
+    }
+    {
+        Doc d = vimText({"say \"hi there\" now"});
+        vimKeys(v, d, "da\"");
+        CHECK(d.lines[0] == "say now");
+    }
+    {
+        Doc d = vimText({"a 'b' c"});
+        vimKeys(v, d, "di'");
+        CHECK(d.lines[0] == "a '' c");
+    }
+    {
+        Doc d = vimText({"no quotes here"});
+        vimKeys(v, d, "di\"");
+        CHECK(d.lines[0] == "no quotes here");
+    }
+
+    // Paragraph objects and motions.
+    {
+        Doc d = vimText({"p1", "p2", "", "p3"});
+        vimKeys(v, d, "dap");
+        CHECK(d.lineCount() == 1 && d.lines[0] == "p3");
+    }
+    {
+        Doc d = vimText({"p1", "p2", "", "p3"});
+        vimKeys(v, d, "yap");
+        CHECK(d.lineCount() == 4 && v.yank == "p1\np2\n\n" && v.yankLinewise);
+    }
+    {
+        Doc d = vimText({"p1", "p2", "", "p3"});
+        vimKeys(v, d, "}");
+        CHECK(d.cur.line == 2);
+        vimKeys(v, d, "{");
+        CHECK(d.cur.line == 0);
+    }
+    {
+        Doc d = vimText({"p1", "p2", "", "p3"}, {3, 0});
+        vimKeys(v, d, "{");
+        CHECK(d.cur.line == 2);  // the blank line above the paragraph
+        vimKeys(v, d, "{");
+        CHECK(d.cur.line == 0);
+    }
+
+    // Sentence motion and object.
+    {
+        Doc d = vimText({"One. Two. Three."});
+        vimKeys(v, d, ")");
+        CHECK(d.cur == (Pos{0, 5}));
+        vimKeys(v, d, ")");
+        CHECK(d.cur == (Pos{0, 10}));
+        vimKeys(v, d, "(");
+        CHECK(d.cur == (Pos{0, 5}));
+    }
+    {
+        Doc d = vimText({"One. Two. Three."});
+        vimKeys(v, d, "dis");
+        CHECK(d.lines[0] == " Two. Three.");
+    }
+
+    // Character find, ; and , and find as an operator target.
+    {
+        Doc d = vimText({"a-b-c-d"});
+        vimKeys(v, d, "f-");
+        CHECK(d.cur == (Pos{0, 1}));
+        vimKeys(v, d, ";");
+        CHECK(d.cur == (Pos{0, 3}));
+        vimKeys(v, d, ",");
+        CHECK(d.cur == (Pos{0, 1}));
+    }
+    {
+        Doc d = vimText({"ab-cd"});
+        vimKeys(v, d, "df-");
+        CHECK(d.lines[0] == "cd");
+    }
+    {
+        Doc d = vimText({"ab-cd"});
+        vimKeys(v, d, "dt-");
+        CHECK(d.lines[0] == "-cd");
+    }
+    {
+        Doc d = vimText({"a-b"});
+        vimKeys(v, d, "dt-");  // t next to the target still lets the operator take the cursor char
+        CHECK(d.lines[0] == "-b");
+    }
+
+    // r, s, D, C, S, A, I, o, O, J.
+    {
+        Doc d = vimText({"abc"});
+        vimKeys(v, d, "2rX");
+        CHECK(d.lines[0] == "XXc" && d.cur == (Pos{0, 1}));
+    }
+    {
+        Doc d = vimText({"héllo"});
+        vimKeys(v, d, "lrX");
+        CHECK(d.lines[0] == "hXllo");
+    }
+    {
+        Doc d = vimText({"ab"}, {0, 1});
+        vimKeys(v, d, "5rX");
+        CHECK(d.lines[0] == "ab");
+    }
+    {
+        Doc d = vimText({"abc"});
+        vimKeys(v, d, "sX\x1b");
+        CHECK(d.lines[0] == "Xbc");
+    }
+    {
+        Doc d = vimText({"abc"});
+        vimKeys(v, d, "2sXY\x1b");
+        CHECK(d.lines[0] == "XYc");
+    }
+    {
+        Doc d = vimText({"abc def"}, {0, 4});
+        vimKeys(v, d, "D");
+        CHECK(d.lines[0] == "abc ");
+    }
+    {
+        Doc d = vimText({"abc def"}, {0, 4});
+        vimKeys(v, d, "CX\x1b");
+        CHECK(d.lines[0] == "abc X");
+    }
+    {
+        Doc d = vimText({"  abc"});
+        vimKeys(v, d, "SX\x1b");
+        CHECK(d.lines[0] == "X");
+    }
+    {
+        Doc d = vimText({"abc"}, {0, 1});
+        vimKeys(v, d, "A!\x1b");
+        CHECK(d.lines[0] == "abc!");
+        vimKeys(v, d, "I>\x1b");
+        CHECK(d.lines[0] == ">abc!");
+    }
+    {
+        Doc d = vimText({"ab"});
+        vimKeys(v, d, "oX\x1b");
+        CHECK(d.lineCount() == 2 && d.lines[1] == "X");
+        vimKeys(v, d, "OY\x1b");
+        CHECK(d.lineCount() == 3 && d.lines[1] == "Y" && d.lines[2] == "X");
+    }
+    {
+        Doc d = vimText({"a", "b"});
+        vimKeys(v, d, "J");
+        CHECK(d.lineCount() == 1 && d.lines[0] == "a b");
+    }
+    {
+        Doc d = vimText({"a", "b", "c"});
+        vimKeys(v, d, "3J");
+        CHECK(d.lineCount() == 1 && d.lines[0] == "a b c");
+    }
+
+    // Paste: linewise below/above, charwise after/before the cursor.
+    {
+        Doc d = vimText({"one", "two"});
+        vimKeys(v, d, "yy");
+        CHECK(v.yank == "one\n" && v.yankLinewise);
+        vimKeys(v, d, "p");
+        CHECK(d.lineCount() == 3 && d.lines[1] == "one" && d.lines[2] == "two");
+        vimKeys(v, d, "u");
+        CHECK(d.lineCount() == 2);
+    }
+    {
+        Doc d = vimText({"ab"});
+        vimKeys(v, d, "yl");   // yank "a"
+        CHECK(v.yank == "a" && !v.yankLinewise);
+        vimKeys(v, d, "lP");   // before 'b'
+        CHECK(d.lines[0] == "aab");
+    }
+
+    // x/X, counts and no line join.
+    {
+        Doc d = vimText({"abcdef"});
+        vimKeys(v, d, "2x");
+        CHECK(d.lines[0] == "cdef");
+        vimKeys(v, d, ".");
+        CHECK(d.lines[0] == "ef");
+    }
+    {
+        Doc d = vimText({"ab"}, {0, 1});
+        vimKeys(v, d, "x");
+        CHECK(d.lineCount() == 1 && d.lines[0] == "a");
+        vimKeys(v, d, "lX");
+        CHECK(d.lines[0].empty());
+    }
+
+    // Undo and redo of a whole change (delete + insert are one step).
+    {
+        Doc d = vimText({"one two"});
+        vimKeys(v, d, "cwX\x1b");
+        CHECK(d.lines[0] == "X two");
+        vimKeys(v, d, "u");
+        CHECK(d.lines[0] == "one two");
+        v.handleKey(d, XKB_KEY_r, true, false, nullptr, nullptr);
+        CHECK(d.lines[0] == "X two");
+    }
+    // Multi-edit commands are one undo step too.
+    {
+        Doc d = vimText({"a", "b", "c"});
+        vimKeys(v, d, "3J");
+        CHECK(d.lineCount() == 1);
+        vimKeys(v, d, "u");
+        CHECK(d.lineCount() == 3);
+    }
+    {
+        Doc d = vimText({"a", "b"});
+        vimKeys(v, d, ">>");
+        CHECK(d.lines[0] == "    a" && d.lines[1] == "b");
+        vimKeys(v, d, "u");
+        CHECK(d.lines[0] == "a" && d.lines[1] == "b");
+    }
+    {
+        Doc d = vimText({"a", "b"});
+        vimKeys(v, d, ">j");
+        CHECK(d.lines[0] == "    a" && d.lines[1] == "    b");
+    }
+
+    // Dot repeat.
+    {
+        Doc d = vimText({"a b c"});
+        vimKeys(v, d, "dw");
+        CHECK(d.lines[0] == "b c");
+        vimKeys(v, d, ".");
+        CHECK(d.lines[0] == "c");
+    }
+    {
+        Doc d = vimText({"a b c"});
+        vimKeys(v, d, "cwX\x1b");
+        CHECK(d.lines[0] == "X b c");
+        vimKeys(v, d, "w.");
+        CHECK(d.lines[0] == "X X c");
+    }
+
+    // Visual mode: motions, text objects, line mode, indent, yank, paste over.
+    {
+        Doc d = vimText({"abcdef"});
+        vimKeys(v, d, "vll");
+        CHECK(v.mode == VimMode::Visual && d.selectedText() == "ab");
+        vimKeys(v, d, "d");
+        CHECK(d.lines[0] == "cdef" && v.mode == VimMode::Normal);
+    }
+    {
+        Doc d = vimText({"one two"}, {0, 4});
+        vimKeys(v, d, "viwd");
+        CHECK(d.lines[0] == "one ");
+    }
+    {
+        Doc d = vimText({"a", "b", "c", "d"});
+        vimKeys(v, d, "Vjd");
+        CHECK(d.lineCount() == 2 && d.lines[0] == "c" && d.lines[1] == "d");
+    }
+    {
+        Doc d = vimText({"a", "b"});
+        vimKeys(v, d, "Vj>");
+        CHECK(d.lines[0] == "    a" && d.lines[1] == "    b" && v.mode == VimMode::Normal);
+    }
+    {
+        Doc d = vimText({"abc"});
+        vimKeys(v, d, "v$y");
+        CHECK(v.yank == "abc" && !v.yankLinewise);
+    }
+    {
+        Doc d = vimText({"abc"});
+        vimKeys(v, d, "yl");   // register "a"
+        vimKeys(v, d, "v$p");  // paste over the whole line
+        CHECK(d.lines[0] == "a");
+    }
+
+    // $ sits on the last character (Vim), and a visual paste with an empty register changes nothing.
+    {
+        Doc d = vimText({"abc"});
+        vimKeys(v, d, "$");
+        CHECK(d.cur == (Pos{0, 2}));
+    }
+    {
+        Doc d = vimText({"abc"});
+        v.yank.clear();
+        v.yankLinewise = false;
+        vimKeys(v, d, "viwp");
+        CHECK(d.lines[0] == "abc" && v.mode == VimMode::Visual);
+        vimKeys(v, d, "\x1b");
+    }
+    // Counts on changes and text objects.
+    {
+        Doc d = vimText({"one two three"});
+        vimKeys(v, d, "c2wX\x1b");
+        CHECK(d.lines[0] == "X three");
+    }
+    {
+        Doc d = vimText({"a b c"});
+        vimKeys(v, d, "d2aw");
+        CHECK(d.lines[0] == "c");
+    }
+
+    // Bracket aliases and escaped quotes.
+    {
+        Doc d = vimText({"a (b) c"}, {0, 4});
+        vimKeys(v, d, "dib");
+        CHECK(d.lines[0] == "a () c");
+    }
+    {
+        Doc d = vimText({"x [a b] y"}, {0, 5});
+        vimKeys(v, d, "da[");
+        CHECK(d.lines[0] == "x  y");
+    }
+    {
+        Doc d = vimText({"say \"a \\\"b\\\" c\" end"});
+        vimKeys(v, d, "di\"");
+        CHECK(d.lines[0] == "say \"\" end");
+    }
+    {
+        Doc d = vimText({"foo.bar baz"});
+        vimKeys(v, d, "yiW");
+        CHECK(v.yank == "foo.bar");
+    }
+    {
+        Doc d = vimText({"p1", "p2", "", "p3"});
+        vimKeys(v, d, "dip");
+        CHECK(d.lines.back() == "p3" && d.lines[0].empty());
+    }
+
+    // UTF-8: word motion and deletion never split a character.
+    {
+        Doc d = vimText({"héllo wörld"});
+        vimKeys(v, d, "dw");
+        CHECK(d.lines[0] == "wörld");
+    }
+    {
+        Doc d = vimText({"héllo"});
+        vimKeys(v, d, "x");
+        CHECK(d.lines[0] == "éllo");
+        vimKeys(v, d, "x");
+        CHECK(d.lines[0] == "llo");
+    }
+}
+
 static void testVim() {
     Doc d;
     d.lines = {"  hello world", "second line", "third"};
@@ -410,6 +890,18 @@ static void testVim() {
     CHECK(v.handleKey(d, XKB_KEY_d, true, false, nullptr, nullptr, nullptr, [&] { finds++; }, [&](int dir) { halfSum += dir; }));
     CHECK(v.handleKey(d, XKB_KEY_u, true, false, nullptr, nullptr, nullptr, [&] { finds++; }, [&](int dir) { halfSum += dir; }));
     CHECK(finds == 1 && halfSum == 0);
+    // A table cell is one line: a scratch Doc edited by vim folds back with spaces for line breaks.
+    {
+        Doc vd;
+        vd.lines = {"ab", "cd"};
+        vd.cur = {1, 1};
+        vd.anchor = {0, 1};
+        std::string text = "stale";
+        size_t cur = 0, anc = 0;
+        VimState::foldToLine(vd, text, cur, anc);
+        CHECK(text == "ab cd");
+        CHECK(cur == 4 && anc == 1);
+    }
 }
 
 int main() {
@@ -421,6 +913,7 @@ int main() {
     testMarkdown();
     testVaultsAndTrash();
     testVim();
+    testVimOps();
     if (failures) { std::fprintf(stderr, "%d checks failed\n", failures); return 1; }
     std::puts("editor: all checks passed");
     return 0;

@@ -5,6 +5,7 @@ constexpr int kLaunW = 500 + 2 * 20, kLaunH = 700;
 constexpr double kLaunCollapsedW = 370, kLaunExpandedW = 500;
 constexpr double kLaunBarH = 56, kLaunRadius = uimetric::kWindow;
 constexpr double kLaunPreviewH = 420;
+constexpr size_t kClipQrMax = 1150;  // characters in a clipboard QR: more does not scan from a phone screen anyway
 constexpr double kLaunItemH = 48, kLaunItemGap = 2, kLaunListPad = 10, kLaunListMax = 600;
 constexpr int kLaunMaxResults = 15;
 constexpr const char* kLaunFieldFont = "Sans 11";
@@ -678,6 +679,15 @@ std::string clipFullText(const std::string& line) {
     }
     return out.empty() ? clipText(line) : out;
 }
+// The characters in a clipboard entry (the full text is decoded: the list line may be cut), kept per id.
+size_t clipCharCount(Launcher& L, const std::string& line) {
+    const std::string id = clipId(line);
+    if (const auto it = L.clipChars.find(id); it != L.clipChars.end()) return it->second;
+    const std::string text = clipIsImage(line) ? clipLabel(line) : clipFullText(line);
+    size_t chars = 0;
+    for (const char c : text) if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) chars++;
+    return L.clipChars[id] = chars;
+}
 
 const std::vector<std::string>& emojiLines() {
     static const auto lines = [] {
@@ -1104,6 +1114,11 @@ LaunLayout launcherLayoutTarget(const App& app) {
         g.ph = kLaunBarH + 1 + g.listH;
         return g;
     }
+    if (L.qrOpen) {
+        g.listH = kLaunPreviewH;  // room for the code, like the preview
+        g.ph = kLaunBarH + 1 + g.listH;
+        return g;
+    }
     if (L.previewOpen) {
         g.listH = kLaunPreviewH;
         g.ph = kLaunBarH + 1 + g.listH;
@@ -1489,6 +1504,35 @@ void paintLauncherGrid(App& app, cairo_t* cr, PangoLayout* layout, const LaunLay
     cairo_restore(cr);
 }
 
+// The QR of a clipboard entry, over the list: a scrim and the code, or why there is none.
+void drawClipQr(App& app, cairo_t* cr, PangoLayout* layout, const LaunLayout& g) {
+    Launcher& L = app.launcher;
+    if (!L.qrOpen) return;
+    setSource(cr, app.color("scrim"), 0.5);
+    cairo_rectangle(cr, g.px, g.listTop, g.pw, g.listH);
+    cairo_fill(cr);
+    const double side = std::clamp(std::min(g.pw, g.listH) - 80, 96.0, 280.0);
+    const double x = g.px + (g.pw - side) / 2, y = g.listTop + (g.listH - side) / 2;
+    roundedRect(cr, x - 12, y - 12, side + 24, side + 24, uimetric::kWindow);
+    setSource(cr, app.color("surface_container_high"));
+    cairo_fill(cr);
+    if (!L.qrCode.ok) {
+        pango_layout_set_width(layout, -1);
+        pango_layout_set_text(layout, "Too long for a QR code", -1);
+        int tw = 0, th = 0;
+        pango_layout_get_pixel_size(layout, &tw, &th);
+        setSource(cr, app.color("on_surface_variant"));
+        cairo_move_to(cr, x + (side - tw) / 2, y + (side - th) / 2);
+        pango_cairo_show_layout(cr, layout);
+        return;
+    }
+    roundedRect(cr, x, y, side, side, uimetric::kControl);
+    cairo_set_source_rgb(cr, 1, 1, 1);
+    cairo_fill(cr);
+    cairo_set_source_rgb(cr, 0, 0, 0);
+    qrPaint(cr, L.qrCode, x + 10, y + 10, side - 20);
+}
+
 void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
     Launcher& L = app.launcher;
     cairo_t* cr = mkcr(surface);
@@ -1718,22 +1762,24 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
             const double tx = ix + 32 + 12;
             double verbW = 0;
             if (showButtons) {
-                const Rect del{right - 30, it.y + (it.h - 30) / 2.0, 30, 30}, pin{right - 64, it.y + (it.h - 30) / 2.0, 30, 30};
-                const bool onPin = L.hover == idx && pin.contains(app.pointerX, launcherPy(app)), onDel = L.hover == idx && del.contains(app.pointerX, launcherPy(app));
-                for (const auto& [rect, hot] : {std::make_pair(pin, onPin), std::make_pair(del, onDel)})
+                const Rect del{right - 30, it.y + (it.h - 30) / 2.0, 30, 30}, pin{right - 64, it.y + (it.h - 30) / 2.0, 30, 30}, qrb{right - 98, it.y + (it.h - 30) / 2.0, 30, 30};
+                const bool canQr = clipCharCount(L, r.payload) <= kClipQrMax;  // no QR icon for text a code cannot hold
+                const bool onQr = canQr && L.hover == idx && qrb.contains(app.pointerX, launcherPy(app)), onPin = L.hover == idx && pin.contains(app.pointerX, launcherPy(app)), onDel = L.hover == idx && del.contains(app.pointerX, launcherPy(app));
+                for (const auto& [rect, hot] : {std::make_pair(qrb, onQr), std::make_pair(pin, onPin), std::make_pair(del, onDel)})
                     if (hot) {
                         cairo_arc(cr, rect.x + 15, rect.y + 15, 15, 0, 2 * M_PI);
                         setSource(cr, ink, 0.14);
                         cairo_fill(cr);
                     }
+                if (canQr) drawIcon(cr, "qr-code", qrb.x + 5, qrb.y + 5, 20, ink, onQr);
                 drawIcon(cr, r.pinned ? "keep_off" : "keep", pin.x + 5, pin.y + 5, 20, ink, r.pinned || onPin);
                 drawIcon(cr, "delete", del.x + 5, del.y + 5, 20, ink, onDel);
-                verbW = 64 + 8;
+                verbW = (canQr ? 98 : 64) + 8;
             } else if (clip && r.pinned) {
                 drawIcon(cr, "keep", right - 20, it.y + (it.h - 18) / 2.0, 18, sub, true);
                 verbW = 28;
             }
-            if (sel && r.kind != ResKeybind) {
+            if (sel && r.kind != ResKeybind && !clip) {
                 font(kLaunSmallFont);
                 pango_layout_set_text(layout, r.verb.c_str(), -1);
                 pango_layout_get_pixel_size(layout, &tw, &th);
@@ -1782,6 +1828,7 @@ void paintLauncher(App& app, cairo_surface_t* surface, const LaunLayout& g) {
             pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
         }
         drawLauncherPreview(app, cr, layout, g);
+        drawClipQr(app, cr, layout, g);
         cairo_pop_group_to_source(cr);
         cairo_paint_with_alpha(cr, slide);
         cairo_restore(cr);
@@ -2060,6 +2107,11 @@ bool launcherKey(App& app, uint32_t key) {
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(app.xkbState, code);
     const bool ctrl = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
     const bool shift = xkb_state_mod_name_is_active(app.xkbState, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
+    if (L.qrOpen) {  // a key puts the code away; Escape only does that, the next one closes the launcher
+        L.qrOpen = false;
+        drawLauncher(app);
+        if (sym == XKB_KEY_Escape) return true;
+    }
     if (sym == XKB_KEY_Tab || sym == XKB_KEY_ISO_Left_Tab) {
         launcherToggleGrid(app);
         return true;
@@ -2268,6 +2320,11 @@ void launcherClick(App& app) {
     const LaunLayout g = launcherLayout(app);
     if (popIsOut(L.anim)) return;
     if (!Rect{g.px, 0, g.pw, g.ph}.contains(app.pointerX, launcherPy(app))) { retractLauncher(app); return; }
+    if (L.qrOpen) {  // any click in the pill puts the code away; the launcher stays
+        L.qrOpen = false;
+        drawLauncher(app);
+        return;
+    }
     if (L.previewOpen) {
         for (int i = 0; i < 2; i++)
             if (Rect{L.prevBtn[i][0], L.prevBtn[i][1], L.prevBtn[i][2], L.prevBtn[i][3]}.contains(app.pointerX, launcherPy(app))) {
@@ -2307,7 +2364,14 @@ void launcherClick(App& app) {
     if (r.kind == ResClip) {
         const int row = L.hover < g.nMain ? L.hover - L.scroll : g.mainVisible + (L.hover - g.nMain);
         const Rect it = launcherItemRect(g, row), right{it.x + it.w - 10, 0, 0, 0};
-        const Rect del{right.x - 30, it.y + (it.h - 30) / 2.0, 30, 30}, pin{right.x - 64, it.y + (it.h - 30) / 2.0, 30, 30};
+        const Rect del{right.x - 30, it.y + (it.h - 30) / 2.0, 30, 30}, pin{right.x - 64, it.y + (it.h - 30) / 2.0, 30, 30}, qrb{right.x - 98, it.y + (it.h - 30) / 2.0, 30, 30};
+        const bool canQr = clipCharCount(L, r.payload) <= kClipQrMax;
+        if (canQr && qrb.contains(app.pointerX, launcherPy(app))) {
+            L.qrCode = qrEncode(r.image ? clipLabel(r.payload) : clipFullText(r.payload));
+            L.qrOpen = true;
+            drawLauncher(app);
+            return;
+        }
         if (pin.contains(app.pointerX, launcherPy(app))) {
             clipTogglePin(r.payload);
             updateLauncherResults(app, true);

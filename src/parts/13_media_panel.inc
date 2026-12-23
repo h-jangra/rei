@@ -994,7 +994,7 @@ void toggleTools() {
     const int lock = open((runtimeDir() + "/rei-tools.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
     const bool running = lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0;
     if (lock >= 0) close(lock);
-    if (running) { runDetached({"pkill", "-x", "rei-tools"}); return; }
+    if (running) { runDetached({"pkill", "-USR2", "-x", "rei-tools"}); return; }  // SIGUSR2: hidden shows, sharing hides, else closes
     char exe[4096];
     const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
     std::string path = n > 0 ? std::string(exe, n) : "";

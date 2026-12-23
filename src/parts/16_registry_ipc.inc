@@ -303,12 +303,12 @@ void handleClient(App& app, int listenFd) {
     else if (cmd == "screenshot" || cmd.rfind("screenshot ", 0) == 0) {
         const std::string mode = cmd.size() > 11 ? cmd.substr(11) : "region";
         if (mode == "region") { openCapture(app); reply = "ok"; }
-        else if (mode == "ocr" || mode == "lens" || mode == "qr") { openCapture(app, false, mode == "ocr" ? 1 : mode == "lens" ? 2 : 3); reply = "ok"; }
+        else if (mode == "ocr" || mode == "qr") { openCapture(app, false, mode == "ocr" ? 1 : 2); reply = "ok"; }
         else if (mode == "qrcode") reply = "usage: qr <text>";
         else if (mode == "screen" || mode == "window") { runScreenshot(app, mode.c_str()); reply = "ok"; }
         else if (cmd == "screenshot edit") { openCaptureClipboard(app); reply = "ok"; }
         else if (cmd.rfind("screenshot edit ", 0) == 0) { openCaptureFile(app, cmd.substr(16)); reply = "ok"; }
-        else reply = "usage: screenshot region|screen|window|edit|ocr|lens";
+        else reply = "usage: screenshot region|screen|window|edit|ocr|qr";
     }
     else if (cmd.rfind("network ", 0) == 0) {
         app.netKind = cmd.substr(8);

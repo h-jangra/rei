@@ -64,150 +64,409 @@ bool phCopy(const std::string& s) {
     return true;
 }
 
-// The page the phone opens: a picker to send files here, the list of what this computer offers, a bar per file.
-// No external anything (the phone may have no internet).
+std::string phHex(const Color& c) {
+    char b[8];
+    std::snprintf(b, sizeof b, "#%02x%02x%02x", static_cast<int>(c.r * 255 + 0.5), static_cast<int>(c.g * 255 + 0.5), static_cast<int>(c.b * 255 + 0.5));
+    return b;
+}
+
+// The colors of the phone page: its slot in the HTML, the CSS variable and the shell theme name (loadColors in tools.cpp).
+struct PhoneColor { const char* slot; const char* css; const char* theme; };
+constexpr PhoneColor kPhoneColors[] = {
+    {"{{BG}}", "bg", "background"}, {"{{SURFACE}}", "surface", "surface_container"},
+    {"{{SURFACE2}}", "surface2", "surface_container_high"}, {"{{PRIMARY}}", "primary", "primary"},
+    {"{{ON_PRIMARY}}", "on-primary", "on_primary"}, {"{{TEXT}}", "text", "on_surface"},
+    {"{{DIM}}", "dim", "on_surface_variant"}, {"{{OK}}", "ok", "primary"}, {"{{ERR}}", "err", "error"},
+};
+
+// The page the phone opens: a picker to send files here (a queue with a bar per file and one for all of them) and the
+// offers of this computer. No external anything (the phone may have no internet): every style and script is in this
+// string, and every address is relative to the token path the page was served under. Its colors are the shell's.
 std::string phSharePage() {
-    return R"HTML(<!doctype html>
+    std::string page = R"HTML(<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="{{BG}}">
 <title>Rei Phone Share</title>
 <style>
-:root { color-scheme: dark; --bg:#141218; --surface:#211f26; --surface2:#2b2930; --primary:#d0bcff; --on-primary:#381e72; --text:#e6e0e9; --dim:#938f99; --ok:#b5ccb5; --err:#f2b8b5; }
-* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display:flex; flex-direction:column; }
-header { display:flex; align-items:center; gap:10px; padding:20px 20px 6px; font-weight:600; font-size:17px; max-width:560px; width:100%; margin:0 auto; }
-header .dot { width:12px; height:12px; border-radius:50%; background:var(--primary); }
-main { flex:1; display:flex; flex-direction:column; gap:14px; padding:12px 20px 28px; max-width:560px; width:100%; margin:0 auto; }
-h2 { font-size:13px; font-weight:600; letter-spacing:.4px; text-transform:uppercase; color:var(--dim); margin:6px 6px -4px; }
-.pick { display:flex; align-items:center; justify-content:center; min-height:132px; border-radius:28px; background:var(--primary); color:var(--on-primary); font-size:19px; font-weight:600; cursor:pointer; user-select:none; }
-.pick:active { filter:brightness(.92); }
-.drop { border:2px dashed var(--surface2); border-radius:28px; padding:26px 16px; text-align:center; color:var(--dim); transition:border-color .15s, color .15s; }
-.drop.over { border-color:var(--primary); color:var(--text); }
-ul { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:10px; }
-li { background:var(--surface); border-radius:20px; padding:14px 16px; }
-#offers li { display:flex; align-items:baseline; justify-content:space-between; gap:12px; }
-#offers a { color:var(--primary); text-decoration:none; font-weight:500; overflow-wrap:anywhere; }
-.row { display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
-.row .name { font-weight:500; overflow-wrap:anywhere; }
-.row .size, #offers .size { color:var(--dim); font-size:13px; white-space:nowrap; }
-.bar { height:6px; border-radius:3px; background:var(--surface2); overflow:hidden; margin-top:10px; }
-.bar > div { height:100%; width:0; background:var(--primary); transition:width .12s linear; }
-.state { margin-top:8px; font-size:13px; color:var(--dim); }
-li.ok .state { color:var(--ok); }
-li.err .state, li.err .bar > div { color:var(--err); background:var(--err); }
+:root{color-scheme:dark;--bg:{{BG}};--surface:{{SURFACE}};--surface2:{{SURFACE2}};--primary:{{PRIMARY}};--on-primary:{{ON_PRIMARY}};--text:{{TEXT}};--dim:{{DIM}};--ok:{{OK}};--err:{{ERR}};--r-lg:28px;--r-md:20px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+body{margin:0 auto;max-width:560px;min-height:100vh;padding:max(20px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* sections */
+section{margin-bottom:28px}
+.ctitle{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 6px 10px;font-size:13px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--dim)}
+.ctitle .t{display:flex;align-items:center;gap:8px;margin:0;font:inherit;letter-spacing:inherit;text-transform:inherit}
+.cnt{min-width:22px;padding:0 8px;border-radius:11px;text-align:center;font-size:11px;line-height:20px;letter-spacing:0;background:var(--surface2);color:var(--dim)}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:0 20px;border:0;border-radius:22px;background:var(--primary);color:var(--on-primary);font:inherit;font-size:14px;font-weight:600;line-height:1.2;letter-spacing:.1px;text-decoration:none;white-space:nowrap;cursor:pointer;touch-action:manipulation}
+.btn:active{filter:brightness(.9)}
+.btn.sec{background:var(--surface2);color:var(--text)}
+.btn.ok{background:var(--ok);color:var(--on-primary)}
+.btn:disabled{opacity:.38;cursor:not-allowed;filter:none}
+.btn:focus-visible,.pick:focus-within{outline:2px solid var(--primary);outline-offset:2px}
+
+/* file picker */
+.pick{display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;min-height:132px;padding:20px;margin-bottom:14px;border-radius:var(--r-lg);background:var(--primary);color:var(--on-primary);font-size:19px;font-weight:600;text-align:center;cursor:pointer;user-select:none}
+.pick small{display:block;margin-top:4px;font-size:13px;font-weight:400;opacity:.75}
+.pick:active{filter:brightness(.92)}
+.pick.over{outline:2px dashed var(--primary);outline-offset:4px}
+.pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
+
+/* progress */
+.agg{margin-bottom:12px;padding:14px 16px;border-radius:var(--r-md);background:var(--surface)}
+.aggtop{display:flex;justify-content:space-between;gap:10px;font-size:14px;font-weight:600}
+.agg .meta{margin-top:6px}
+.bar{height:6px;margin-top:10px;border-radius:3px;background:var(--surface2);overflow:hidden}
+.fill{height:100%;width:0;background:var(--primary);border-radius:inherit;transition:width .12s linear}
+
+/* rows */
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;margin-bottom:10px;border-radius:var(--r-md);background:var(--surface)}
+.row:last-child{margin-bottom:0}
+.info{min-width:0;flex:1}
+.name{color:var(--text);font-weight:500;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta{margin-top:2px;color:var(--dim);font-size:13px}
+.empty{padding:26px 16px;text-align:center;border:2px dashed var(--surface2);border-radius:var(--r-md);color:var(--dim);font-size:14px}
+.empty b{display:block;margin-bottom:4px;color:var(--text);font-weight:600}
+
+/* upload queue */
+.q{padding:14px 16px;margin-bottom:10px;border-radius:var(--r-md);background:var(--surface)}
+.q:last-child{margin-bottom:0}
+.qtop{display:flex;align-items:center;gap:10px}
+.acts{display:flex;gap:8px;flex-shrink:0}
+.tag{display:inline-block;margin-right:8px;padding:1px 8px;border-radius:8px;background:var(--surface2);font-size:10px;line-height:16px;letter-spacing:.4px;text-transform:uppercase;font-weight:600;color:var(--dim)}
+.q[data-s=uploading] .tag{color:var(--primary)}
+.q[data-s=done] .tag{color:var(--ok)}
+.q[data-s=error] .tag{color:var(--err)}
+.q[data-s=done] .fill{background:var(--ok)}
+.q[data-s=error] .fill{background:var(--err)}
+.q[data-s=queued] .fill,.q[data-s=cancelled] .fill{background:var(--dim)}
+.ctl{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.ctl .btn{flex:1 1 auto}
+.ctl #go{flex-grow:2}
 </style>
 </head>
 <body>
-<header><span class="dot"></span>Rei Phone Share</header>
-<main>
-  <label class="pick">Select files<input id="files" type="file" multiple hidden></label>
-  <div class="drop" id="drop">or drop files here</div>
-  <section id="from-laptop" hidden>
-    <h2>From the laptop</h2>
-    <ul id="offers"></ul>
-  </section>
-  <ul id="list"></ul>
-</main>
+
+<section aria-labelledby="h-up">
+  <div class="ctitle"><h2 class="t" id="h-up">Send to PC <span class="cnt" id="qcnt" hidden>0</span></h2></div>
+  <label class="pick" id="pickbox">Tap to choose files<small>Multiple files supported</small><input id="pick" type="file" multiple></label>
+  <div class="agg" id="agg" hidden>
+    <div class="aggtop"><span id="aggt"></span><span id="aggp">0%</span></div>
+    <div class="bar" id="aggbar" role="progressbar" aria-label="Overall upload progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="fill" id="aggf"></div></div>
+    <div class="meta" id="aggs"></div>
+  </div>
+  <div id="queue"></div>
+  <div class="ctl">
+    <button type="button" class="btn" id="go" disabled>Upload</button>
+    <button type="button" class="btn sec" id="cx" hidden>Cancel all</button>
+    <button type="button" class="btn sec" id="clr" hidden>Clear finished</button>
+  </div>
+</section>
+
+<section aria-labelledby="h-dl">
+  <div class="ctitle">
+    <h2 class="t" id="h-dl">Files from PC <span class="cnt" id="fcnt" hidden>0</span></h2>
+    <div class="tools">
+      <button type="button" class="btn sec" id="rf" aria-label="Refresh file list">Refresh</button>
+      <button type="button" class="btn" id="dlall" hidden>Download all</button>
+    </div>
+  </div>
+  <div id="files" class="meta">Loading&hellip;</div>
+</section>
+<div class="sr" id="live" role="status" aria-live="polite"></div>
+
 <script>
 const TOKEN = "{{TOKEN}}";
-const list = document.getElementById('list');
-const input = document.getElementById('files');
-const drop = document.getElementById('drop');
-const offers = document.getElementById('offers');
-const offersBox = document.getElementById('from-laptop');
+const $ = id => document.getElementById(id);
+function fmt(n){if(n<1024)return n+" B";if(n<1048576)return (n/1024).toFixed(1)+" KB";if(n<1073741824)return (n/1048576).toFixed(1)+" MB";return (n/1073741824).toFixed(2)+" GB";}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function say(m){const l=$("live");l.textContent="";setTimeout(()=>{l.textContent=m;},50);}
 
-function size(n) {
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let i = 0;
-  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
-  return (i ? n.toFixed(1) : n) + ' ' + units[i];
+addEventListener("offline",()=>dropActive("Network offline"));
+addEventListener("online",()=>{load();pump();});
+
+/* the shell theme can change while this page is open: ask for its colors again and repaint */
+function applyTheme(t){
+  const r=document.documentElement.style;
+  for(const k in t)if(typeof t[k]==="string"&&/^#[0-9a-f]{6}$/i.test(t[k]))r.setProperty("--"+k,t[k]);
+}
+async function loadTheme(){
+  try{
+    const r=await fetch("/"+TOKEN+"/theme",{cache:"no-store"});
+    if(r.ok)applyTheme(await r.json());
+  }catch(_){}
 }
 
-async function refresh() {
-  try {
-    const res = await fetch('/' + TOKEN + '/list', { cache: 'no-store' });
-    const files = await res.json();
-    offers.textContent = '';
-    offersBox.hidden = files.length === 0;
-    for (const f of files) {
-      const li = document.createElement('li');
-      const a = document.createElement('a');
-      a.href = '/' + TOKEN + '/file/' + f.id;
-      a.setAttribute('download', f.name);
-      a.textContent = f.name;
-      const sz = document.createElement('span');
-      sz.className = 'size';
-      sz.textContent = size(f.size);
-      li.append(a, sz);
-      offers.append(li);
+/* files from the PC */
+const ID_RE=/^\d+$/;
+function empty(t,h){return '<div class="empty"><b>'+esc(t)+'</b>'+esc(h)+'</div>';}
+let seq=0,lastList="";
+async function load(){
+  const my=++seq,box=$("files"),all=$("dlall"),cnt=$("fcnt"),rf=$("rf");
+  rf.disabled=true;
+  try{
+    const r=await fetch("/"+TOKEN+"/list",{cache:"no-store"});
+    if(my!==seq)return;
+    if(!r.ok){
+      box.innerHTML=empty(r.status===401||r.status===403?"Unauthorized":"Couldn't load files","Error "+r.status+" \u00b7 reopen the link from your PC if this persists.");
+      all.hidden=true;cnt.hidden=true;lastList="";
+      return;
     }
-  } catch (e) { /* the server went away */ }
+    const raw=await r.json();
+    if(my!==seq)return;
+    const list=Array.isArray(raw)?raw.filter(f=>f&&ID_RE.test(String(f.id))):[];
+    cnt.textContent=list.length;cnt.hidden=!list.length;
+    all.hidden=list.length<2;
+    if(!list.length){box.innerHTML=empty("No files shared yet","Files you add on your PC will show up here.");lastList="";return;}
+    const key=JSON.stringify(list);
+    if(key===lastList)return;  // unchanged: keep the rows (and the button under the finger) as they are
+    lastList=key;
+    box.innerHTML=list.map(f=>'<div class="row"><div class="info"><div class="name" title="'+esc(f.name)+'">'+esc(f.name)+'</div><div class="meta">'+fmt(f.size)+'</div></div><a class="btn sec dl" href="/'+TOKEN+'/file/'+f.id+'" download="'+esc(f.name)+'" aria-label="Download '+esc(f.name)+'">Download</a></div>').join("");
+  }catch(_){
+    if(my!==seq)return;
+    if(box.querySelector(".row"))say("Refresh failed");
+    else{box.innerHTML=empty("Can't reach your PC","Check you're on the same network, then tap Refresh.");all.hidden=true;cnt.hidden=true;lastList="";}
+  }finally{
+    if(my===seq)rf.disabled=false;
+  }
 }
 
-function add(file) {
-  const li = document.createElement('li');
-  const row = document.createElement('div');
-  row.className = 'row';
-  const name = document.createElement('span');
-  name.className = 'name';
-  name.textContent = file.name;
-  const sz = document.createElement('span');
-  sz.className = 'size';
-  sz.textContent = size(file.size);
-  row.append(name, sz);
-  const bar = document.createElement('div');
-  bar.className = 'bar';
-  const fill = document.createElement('div');
-  bar.append(fill);
-  const state = document.createElement('div');
-  state.className = 'state';
-  state.textContent = 'Uploading\u2026';
-  li.append(row, bar, state);
-  list.prepend(li);
+/* a fresh query on every download, so the browser never reuses a cached copy */
+function flash(el,msg){
+  if(el._t)return;
+  const old=el.textContent;
+  el.textContent="Started \u2713";el.classList.add("ok");
+  el._t=setTimeout(()=>{el.textContent=old;el.classList.remove("ok");el._t=0;},2500);
+  say(msg);
+}
+let dlSeq=1;
+document.addEventListener("click",e=>{
+  const a=e.target.closest("a.dl");
+  if(!a)return;
+  const u=new URL(a.getAttribute("href"),location.href);
+  u.searchParams.set("dl",String(dlSeq++));
+  a.setAttribute("href",u.pathname+u.search);
+  flash(a,"Download started");
+});
+$("dlall").addEventListener("click",()=>{
+  for(const a of document.querySelectorAll("#files a.dl"))a.click();
+  flash($("dlall"),"Downloading all files");
+});
+$("rf").addEventListener("click",load);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)load();});
+setInterval(()=>{if(!document.hidden){load();loadTheme();}},5000);
 
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/' + TOKEN + '/upload?size=' + file.size);
-  xhr.upload.onprogress = (e) => {
-    if (e.lengthComputable) fill.style.width = (100 * e.loaded / e.total).toFixed(1) + '%';
-  };
-  xhr.onload = () => {
-    if (xhr.status === 200) {
-      li.classList.add('ok');
-      fill.style.width = '100%';
-      state.textContent = 'Saved';
-    } else {
-      li.classList.add('err');
-      state.textContent = 'Failed (' + xhr.status + ')';
+/* upload queue: two files at a time, a bar each and one for all of them */
+const Q=[],MAX=2;let nid=1;
+const LB={ready:"Ready",queued:"Queued",uploading:"Uploading",done:"Done",error:"Failed",cancelled:"Cancelled"};
+const BL={cancel:"Cancel",retry:"Retry",remove:"Remove"};
+const ACT={ready:["remove"],queued:["cancel"],uploading:["cancel"],done:["remove"],error:["retry","remove"],cancelled:["retry","remove"]};
+const pct=it=>it.s==="done"?100:it.size?Math.min(100,Math.floor(it.loaded*100/it.size)):0;
+
+function paint(it){
+  const p=pct(it);
+  it.el.dataset.s=it.s;
+  it.tag.textContent=LB[it.s];
+  it.mt.textContent=it.s==="uploading"?fmt(it.loaded)+" / "+fmt(it.size)+" \u00b7 "+p+"%":it.s==="error"?it.err+" \u00b7 "+fmt(it.size):fmt(it.size);
+  it.bar.hidden=it.s==="ready";
+  it.fl.style.width=p+"%";
+  it.bar.setAttribute("aria-valuenow",p);
+  if(it.as!==it.s){
+    it.as=it.s;
+    it.ac.innerHTML=ACT[it.s].map(a=>'<button type="button" class="btn sec" data-act="'+a+'" aria-label="'+BL[a]+' '+esc(it.name)+'">'+(a==="remove"?"\u2715":BL[a])+'</button>').join("");
+  }
+}
+function mk(it){
+  const el=document.createElement("div");
+  el.className="q";el.dataset.id=it.id;
+  el.innerHTML='<div class="qtop"><div class="info"><div class="name"></div><div class="meta"><span class="tag"></span><span class="mt"></span></div></div><div class="acts"></div></div><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div class="fill"></div></div>';
+  it.el=el;it.n=el.querySelector(".name");it.tag=el.querySelector(".tag");it.mt=el.querySelector(".mt");
+  it.ac=el.querySelector(".acts");it.bar=el.querySelector(".bar");it.fl=el.querySelector(".fill");
+  it.n.textContent=it.name;it.n.title=it.name;
+  it.bar.setAttribute("aria-label","Upload progress for "+it.name);
+  $("queue").appendChild(el);
+  paint(it);
+}
+function set(it,s){it.s=s;paint(it);}
+function sync(){
+  let n=0,done=0,tot=0,ld=0,act=0,fail=0,canc=0,ready=0,fin=0;
+  for(const it of Q){
+    if(it.s==="ready"){ready++;continue;}
+    if(it.s==="error"){fail++;fin++;continue;}
+    if(it.s==="cancelled"){canc++;fin++;continue;}
+    n++;tot+=it.size;ld+=it.loaded;
+    if(it.s==="done"){done++;fin++;}else act++;
+  }
+  const p=tot?Math.floor(ld*100/tot):(done&&!act?100:0);
+  $("agg").hidden=!act;  // nothing running: each row already says what became of its file
+  $("aggt").textContent="Uploading \u00b7 "+done+" of "+n+" done"+(fail?", "+fail+" failed":"")+(canc?", "+canc+" cancelled":"");
+  $("aggp").textContent=p+"%";
+  $("aggf").style.width=p+"%";
+  $("aggbar").setAttribute("aria-valuenow",p);
+  $("aggs").textContent=fmt(ld)+" / "+fmt(tot)+(fail||canc?" ("+n+" of "+(n+fail+canc)+" files)":"");
+  const go=$("go");
+  go.disabled=!ready;
+  go.textContent=ready?"Upload "+ready+(ready>1?" files":" file"):"Upload";
+  $("cx").hidden=!act;
+  $("clr").hidden=!fin;
+  const c=$("qcnt");c.hidden=!Q.length;c.textContent=Q.length;
+}
+const IDLE_MS=45000,RESP_MS=120000;
+function clearTimers(it){
+  if(it._idle){clearTimeout(it._idle);it._idle=0;}
+  if(it._resp){clearTimeout(it._resp);it._resp=0;}
+  if(it._tot){clearTimeout(it._tot);it._tot=0;}
+}
+function dropActive(msg){
+  for(const it of Q){
+    if(it.s==="uploading"&&it.xhr){
+      const x=it.xhr;
+      clearTimers(it);
+      it.xhr=null;it.err=msg;
+      set(it,"error");
+      x.abort();
     }
-  };
-  xhr.onerror = () => {
-    li.classList.add('err');
-    state.textContent = 'Connection lost';
-  };
-  const body = new FormData();
-  body.append('file', file, file.name);
-  xhr.send(body);
+  }
+  sync();
 }
+function pump(){
+  if(navigator.onLine===false){sync();return;}
+  let run=Q.filter(i=>i.s==="uploading").length;
+  for(const it of Q){
+    if(run>=MAX)break;
+    if(it.s==="queued"){send(it);run++;}
+  }
+  sync();
+}
+function send(it){
+  clearTimers(it);
+  const x=new XMLHttpRequest();
+  it.xhr=x;it.loaded=0;set(it,"uploading");
+  const fail=(err)=>{
+    if(it.xhr!==x)return;
+    clearTimers(it);
+    it.xhr=null;it.err=err;
+    set(it,"error");
+    say(it.name+" failed: "+err);
+    x.abort();
+    pump();
+  };
+  const armIdle=()=>{
+    if(it._idle)clearTimeout(it._idle);
+    it._idle=setTimeout(()=>fail("Upload stalled (inactivity timeout)"),IDLE_MS);
+  };
+  const totalMs=Math.min(21600000,Math.max(600000,Math.ceil(it.size/5120)*1000+300000));
+  it._tot=setTimeout(()=>fail("Total request timeout"),totalMs);
+  armIdle();
+  x.open("POST","/"+TOKEN+"/upload?size="+encodeURIComponent(it.size));
+  x.upload.onprogress=e=>{
+    if(it.xhr!==x)return;
+    armIdle();
+    if(e.lengthComputable){it.loaded=Math.min(e.loaded,it.size);paint(it);sync();}
+  };
+  x.upload.onload=()=>{
+    if(it.xhr!==x)return;
+    if(it._idle){clearTimeout(it._idle);it._idle=0;}
+    it._resp=setTimeout(()=>fail("Server response timeout"),RESP_MS);
+  };
+  const end=(s,err)=>{
+    if(it.xhr!==x)return;
+    clearTimers(it);
+    it.xhr=null;it.err=err||"";
+    if(s==="done")it.loaded=it.size;
+    set(it,s);
+    say(it.name+" "+(s==="done"?"uploaded":s==="error"?"failed":"cancelled"));
+    pump();
+  };
+  x.onload=()=>{
+    if(x.status===200)end("done");
+    else end("error",x.status===401||x.status===403?"Unauthorized":"Error "+x.status);
+  };
+  x.onerror=()=>end("error",navigator.onLine===false?"Network offline":"Connection lost");
+  x.onabort=()=>end("cancelled");
+  const body=new FormData();
+  body.append("file",it.f,it.name);
+  x.send(body);
+}
+function add(files){
+  for(const f of files){
+    const it={id:nid++,f:f,name:f.name,size:f.size,s:"ready",loaded:0,xhr:null,err:"",_idle:0,_resp:0,_tot:0};
+    Q.push(it);mk(it);
+  }
+  sync();
+}
+$("pick").addEventListener("change",e=>{add(e.target.files);e.target.value="";});
+const pickBox=$("pickbox");
+for(const t of ["dragover","dragenter"])document.addEventListener(t,e=>{e.preventDefault();pickBox.classList.add("over");});
+document.addEventListener("dragleave",e=>{if(!e.relatedTarget)pickBox.classList.remove("over");});
+document.addEventListener("drop",e=>{e.preventDefault();pickBox.classList.remove("over");if(e.dataTransfer)add(e.dataTransfer.files);});
+$("go").addEventListener("click",()=>{
+  for(const it of Q)if(it.s==="ready")set(it,"queued");
+  pump();
+});
+$("cx").addEventListener("click",()=>{
+  for(const it of Q)if(it.s==="queued")set(it,"cancelled");
+  for(const it of Q)if(it.s==="uploading"&&it.xhr)it.xhr.abort();
+  sync();
+});
+$("clr").addEventListener("click",()=>{
+  for(let i=Q.length-1;i>=0;i--){
+    const it=Q[i];
+    if(it.s==="done"||it.s==="error"||it.s==="cancelled"){it.el.remove();Q.splice(i,1);}
+  }
+  sync();
+});
+$("queue").addEventListener("click",e=>{
+  const b=e.target.closest("button[data-act]");
+  if(!b)return;
+  const it=Q.find(i=>String(i.id)===b.closest(".q").dataset.id);
+  if(!it)return;
+  const a=b.dataset.act;
+  if(a==="cancel"){
+    if(it.xhr)it.xhr.abort();
+    else{set(it,"cancelled");sync();}
+  }else if(a==="retry"){
+    clearTimers(it);
+    if(it.xhr){const x=it.xhr;it.xhr=null;x.abort();}
+    it.loaded=0;it.err="";set(it,"queued");pump();
+  }else if(a==="remove"){
+    clearTimers(it);
+    Q.splice(Q.indexOf(it),1);it.el.remove();sync();
+  }
+});
+addEventListener("beforeunload",e=>{
+  if(Q.some(i=>i.s==="uploading"||i.s==="queued")){e.preventDefault();e.returnValue="";}
+});
 
-input.addEventListener('change', () => {
-  for (const file of input.files) add(file);
-  input.value = '';
-});
-drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
-drop.addEventListener('dragleave', () => drop.classList.remove('over'));
-drop.addEventListener('drop', (e) => {
-  e.preventDefault();
-  drop.classList.remove('over');
-  for (const file of e.dataTransfer.files) add(file);
-});
-refresh();
-setInterval(refresh, 5000);
+sync();
+load();
+loadTheme();
 </script>
 </body>
 </html>
 )HTML";
+    for (const PhoneColor& c : kPhoneColors) {
+        const std::string hex = phHex(g.color(c.theme));
+        for (size_t at; (at = page.find(c.slot)) != std::string::npos;) page.replace(at, std::strlen(c.slot), hex);
+    }
+    return page;
+}
+
+// The same colors as JSON, for the page to apply again when the shell theme changes (GET /<token>/theme).
+std::string phThemeJson() {
+    std::string out = "{";
+    for (const PhoneColor& c : kPhoneColors) {
+        if (out.size() > 1) out += ',';
+        out += '"'; out += c.css; out += "\":\""; out += phHex(g.color(c.theme)); out += '"';
+    }
+    return out + "}";
 }
 
 struct PhonePage final : ToolPage {
@@ -218,10 +477,8 @@ struct PhonePage final : ToolPage {
     phone_share::ShareServer::Snapshot shown;
     std::vector<Hit> hits;
     int hover = None, hoverArg = 0;
-    cairo_surface_t* qrImage = nullptr;
-    int qrModules = 0;
-    std::string qrUrl, qrFile, qrError;
-    TrJob qrJob;  // qrencode runs in the background: the window never waits for it
+    QrCode qrCode;  // the QR code of the address, made in process (src/qr/)
+    std::string qrUrl, qrError;
     std::string toast;
     Clock::time_point toastUntil{};
     std::vector<std::string> addrs;
@@ -241,13 +498,11 @@ struct PhonePage final : ToolPage {
 
     conv::Proc picker;  // the Files app as a file dialog, as the other Tools pages start it
     bool dirty = true;
+    time_t themeStamp = 0;  // the colors.json mtime the page's colors were last sent for
 
     const char* name() const override { return "Phone"; }
     const char* icon() const override { return "smartphone"; }
-    ~PhonePage() override {
-        server.stop();
-        if (qrImage) cairo_surface_destroy(qrImage);
-    }
+    ~PhonePage() override { server.stop(); }
     void init() override {
         std::ifstream f(portConf());
         for (std::string line; std::getline(f, line);) {
@@ -261,9 +516,11 @@ struct PhonePage final : ToolPage {
     }
     // While files arrive (or the QR is being made) the window redraws at full rate, so the bars move with the bytes.
     bool animating() const override {
-        return !shown.active.empty() || !toast.empty() || qrJob.running() || fwJob.running() || portFocus || picker.active();
+        return !shown.active.empty() || !toast.empty() || fwJob.running() || portFocus || picker.active();
     }
     bool grabsKeys() const override { return portFocus; }
+    // The window may close while the phone page is served: sharing keeps running until Stop sharing is pressed.
+    bool keepsRunning() const override { return server.running(); }
     void blur() override { portFocus = false; }
     void say(const std::string& s) {
         toast = s;
@@ -307,18 +564,10 @@ struct PhonePage final : ToolPage {
             shown = {};
             changed = true;
         }
-        if (qrJob.running() && qrJob.poll()) {
-            // The file is the truth, not the exit status: qrencode can be reaped elsewhere and still have written it.
-            qrImage = cairo_image_surface_create_from_png(qrFile.c_str());
-            if (cairo_surface_status(qrImage) != CAIRO_STATUS_SUCCESS) {
-                cairo_surface_destroy(qrImage);
-                qrImage = nullptr;
-                qrError = phT("Could not make the QR code");
-            } else {
-                qrModules = cairo_image_surface_get_width(qrImage);
-            }
-            std::remove(qrFile.c_str());
-            changed = true;
+        // The page follows the shell theme: tickAll reloads colors.json, then the page's colors are pushed again.
+        if (server.running() && g.colorsStamp != themeStamp) {
+            themeStamp = g.colorsStamp;
+            server.setTheme(phThemeJson());
         }
         if (fwJob.running() && fwJob.poll()) {
             std::string first = trClean(fwJob.out), line;
@@ -341,20 +590,15 @@ struct PhonePage final : ToolPage {
         return changed;
     }
 
-    // The QR code of the address, made in the background: qrencode writes one pixel per module, drawn scaled with no smoothing.
+    // The QR code of the address, made in process: a rectangle per run of modules, drawn with no smoothing.
     void makeQr(const std::string& url) {
         if (url == qrUrl) return;
-        if (qrImage) { cairo_surface_destroy(qrImage); qrImage = nullptr; }
-        qrModules = 0;
-        qrError.clear();
         qrUrl = url;
+        qrCode = {};
+        qrError.clear();
         if (url.empty()) return;
-        const std::string qrencode = phFind("qrencode");
-        if (qrencode.empty()) { qrError = phT("Install qrencode to show the QR code."); return; }
-        qrFile = runtimeDir() + "/rei-phone-share-qr.png";
-        std::remove(qrFile.c_str());  // a previous attempt may have left one
-        if (!qrJob.start({qrencode, "-s", "1", "-m", "0", "-l", "M", "-o", qrFile, "--", url}, "", 3000, false))
-            qrError = phT("Could not make the QR code");
+        qrCode = qrEncode(url);
+        if (!qrCode.ok) qrError = phT("The address is too long for a QR code");
     }
 
     int portValue() const { return portText.empty() ? 0 : std::atoi(portText.c_str()); }
@@ -383,6 +627,8 @@ struct PhonePage final : ToolPage {
             portCur = portText.size();
         }
         savePort();
+        themeStamp = g.colorsStamp;
+        server.setTheme(phThemeJson());
         makeQr(displayUrl());
         dirty = true;
     }
@@ -487,15 +733,9 @@ struct PhonePage final : ToolPage {
         src(cr, {1, 1, 1});
         rrect(cr, box.x, box.y, box.w, box.h, uimetric::kWindow);
         cairo_fill(cr);
-        if (!qrImage || qrModules <= 0) return;
-        const double side = box.w - 20;
-        cairo_save(cr);
-        cairo_translate(cr, box.x + 10, box.y + 10);
-        cairo_scale(cr, side / qrModules, side / qrModules);
-        cairo_set_source_surface(cr, qrImage, 0, 0);
-        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
-        cairo_paint(cr);
-        cairo_restore(cr);
+        if (!qrCode.ok) return;
+        src(cr, {0, 0, 0});
+        qrPaint(cr, qrCode, box.x + 10, box.y + 10, box.w - 20);
     }
 
     void drawPort(cairo_t* cr, Rect r) {
@@ -534,14 +774,14 @@ struct PhonePage final : ToolPage {
 
         const double qy = c.y + 108, qrSide = 190;
         const Rect qr{c.x + 24, qy, qrSide, qrSide};
-        if (shown.running && qrImage && qrModules > 0) {
+        if (shown.running && qrCode.ok) {
             drawQr(cr, qr);
         } else {
             src(cr, g.color("surface_container_high"));
             rrect(cr, qr.x, qr.y, qr.w, qr.h, uimetric::kWindow);
             cairo_fill(cr);
             ::icon(cr, "qr-code", qr.x + (qr.w - 56) / 2, qr.y + (qr.h - 56) / 2 - 8, 56, dim);
-            const std::string hint = !shown.running ? "" : qrJob.running() ? phT("Making the QR code") + "\xE2\x80\xA6" : qrError;
+            const std::string hint = !shown.running ? "" : qrError;
             if (!hint.empty()) {
                 double tw = 0, th = 0;
                 measure(hint, 12, false, qr.w - 24, tw, th);

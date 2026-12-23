@@ -1,5 +1,5 @@
 
-enum CapBtn { bSelect = 0, bArrow, bLine, bRect, bEllipse, bBrush, bText, bNumber, bBlur, bUndo, bRedo, bCopy, bSave, bOcr, bLens, bQr, bClose, kCapBtnCount };
+enum CapBtn { bSelect = 0, bArrow, bLine, bRect, bEllipse, bBrush, bText, bNumber, bBlur, bUndo, bRedo, bCopy, bSave, bOcr, bQr, bClose, kCapBtnCount };
 constexpr double kCapBtn = 36, kCapBtnGap = 2, kCapSep = 14, kCapBarPad = 8, kCapHandle = 5, kCapGrab = 10, kCapMin = 6;
 enum { kCapIdle = 0, kCapCreate = 1, kCapMove = 2, kCapResize = 3, kCapDraw = 4 };
 constexpr int kCapColors = 6, kCapSizes = 3;
@@ -542,7 +542,7 @@ void drawCapture(App& app) {
                 cairo_stroke(cr);
             };
             pill(g.bar);
-            static const char* icons[kCapBtnCount] = {"cursor", "arrow-right-up", nullptr, nullptr, nullptr, "pen", "text", "hashtag-circle", nullptr, "undo-left", "undo-right", "copy", "download-minimalistic", "text-selection", "eye-scan", "qr-code", "close-circle"};
+            static const char* icons[kCapBtnCount] = {"cursor", "arrow-right-up", nullptr, nullptr, nullptr, "pen", "text", "hashtag-circle", nullptr, "undo-left", "undo-right", "copy", "download-minimalistic", "text-selection", "qr-code", "close-circle"};
             for (int i = 0; i < kCapBtnCount; i++) {
                 const Rect& r = g.btn[i];
                 const bool hot = c.hoverBtn == i, main = i == bCopy, on = i <= bBlur && i == c.tool;
@@ -618,7 +618,7 @@ void drawCapture(App& app) {
     }
 
     {
-        static const char* names[kCapBtnCount] = {"Select the area", "Arrow", "Line", "Rectangle", "Ellipse", "Brush", "Text  (Enter to finish)", "Numbered marker", "Pixelate", "Undo  (Ctrl+Z)", "Redo  (Ctrl+Y)", "Copy  (Enter)", "Save  (Ctrl+S)", "Copy the text in the area (OCR)", "Search the area with Google Lens", "Read a QR code in the area", "Close  (Esc)"};
+        static const char* names[kCapBtnCount] = {"Select the area", "Arrow", "Line", "Rectangle", "Ellipse", "Brush", "Text  (Enter to finish)", "Numbered marker", "Pixelate", "Undo  (Ctrl+Z)", "Redo  (Ctrl+Y)", "Copy  (Enter)", "Save  (Ctrl+S)", "Copy the text in the area (OCR)", "Read a QR code in the area", "Close  (Esc)"};
         if (c.record && c.hoverBtn >= 0 && c.hoverBtn < kRecBtnCount && capBarsShown(c)) {
             static const char* rec[kRecBtnCount] = {nullptr, nullptr, "Frame rate: automatic", "24 frames per second", "30 frames per second", "60 frames per second", "Start recording  (Enter)", "Close  (Esc)"};
             const Rect r = capRecGeom(c).btn[c.hoverBtn];
@@ -779,9 +779,8 @@ bool capPrepareForOcr(const std::string& file) {
     return ok;
 }
 
-// Text recognition (tesseract, the text goes to the clipboard) or a Google Lens search (the area is uploaded to uguu.se, which keeps it a few hours).
+// Text recognition (tesseract, the text goes to the clipboard) or a QR code read (the area goes to zbar or ZXing).
 void captureRecognize(App& app, int mode) {
-    const bool lens = mode == 1;
     Capture& c = app.cap;
     if (!c.open()) return;
     capCommitText(c);
@@ -793,19 +792,11 @@ void captureRecognize(App& app, int mode) {
     const std::string langs = capOcrLanguages(app);
     closeCapture(app);
     if (!ok) return;
-    if (mode == 2) {
+    if (mode == 1) {
         static const char* kScript =
             "f=\"$1\"; text=$(ZXingReader -single -bytes \"$f\" 2>/dev/null || zbarimg -q --raw \"$f\" 2>/dev/null); rm -f \"$f\"; "
             "if [ -n \"$text\" ]; then printf %s \"$text\" | wl-copy; notify-send -a rei 'QR code read, copied' \"$(printf %s \"$text\" | head -c 240)\"; "
             "else notify-send -a rei 'No QR code found' 'Try a selection that holds the whole code'; fi";
-        runDetached({"bash", "-c", kScript, "bash", file.c_str()});
-        return;
-    }
-    if (lens) {
-        static const char* kScript =
-            "f=\"$1\"; notify-send -a rei 'Google Lens' 'Uploading the area to uguu.se (kept for about 3 hours)'; "
-            "url=$(curl -sf -m 30 -F \"files[]=@$f\" https://uguu.se/upload | jq -r '.files[0].url // empty'); rm -f \"$f\"; "
-            "if [ -n \"$url\" ]; then xdg-open \"https://lens.google.com/uploadbyurl?url=$url\"; else notify-send -a rei 'Google Lens' 'The upload failed'; fi";
         runDetached({"bash", "-c", kScript, "bash", file.c_str()});
         return;
     }
@@ -1067,7 +1058,7 @@ void captureButton(App& app, uint32_t button, bool pressed) {
         if (b >= 0) {
             if (b == bCopy) { captureFinish(app, false); return; }
             if (b == bSave) { captureFinish(app, true); return; }
-            if (b == bOcr || b == bLens || b == bQr) { captureRecognize(app, b == bLens ? 1 : b == bQr ? 2 : 0); return; }
+            if (b == bOcr || b == bQr) { captureRecognize(app, b == bQr ? 1 : 0); return; }
             if (b == bClose) { closeCapture(app); return; }
             if (b == bUndo) capUndo(c);
             else if (b == bRedo) capRedo(c);
@@ -1143,7 +1134,7 @@ void captureButton(App& app, uint32_t button, bool pressed) {
                 if (window >= 0) { capPickWindow(app, window); return; }
             }
         }
-        if (created && c.has && c.autoAct) { captureRecognize(app, c.autoAct == 2 ? 1 : c.autoAct == 3 ? 2 : 0); return; }  // "screenshot ocr": letting go of the area is the action
+        if (created && c.has && c.autoAct) { captureRecognize(app, c.autoAct == 2 ? 1 : 0); return; }  // "screenshot ocr": letting go of the area is the action
         c.hoverBtn = capButtonAt(c, x, y);
         captureRedraw(app);
         updateCursor(app);

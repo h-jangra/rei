@@ -322,6 +322,42 @@ double headingScale(int level) {
 }
 double mdTableRowH() { return std::ceil(g.fontPx * 2.0); }
 
+// Column widths and wrapped row heights of a table, shared by the height pass
+// (computeSingleLineHeight) and the drawing pass so both agree exactly.
+struct MdTableGeom {
+    std::vector<double> colW, rowH;
+    double totalW = 0, totalH = 0;
+};
+
+MdTableGeom mdTableGeom(const t3::MdTable& tbl, double maxW, double fontPx, double minRowH) {
+    MdTableGeom geo;
+    const size_t cols = tbl.header.size();
+    if (cols == 0) return geo;
+    const double viewW = std::max(140.0, maxW - 12.0);  // gutter for the horizontal scrollbar
+    geo.colW.assign(cols, 84.0);
+    for (size_t c = 0; c < cols; c++) {
+        geo.colW[c] = std::max(geo.colW[c], textWidth(notes_ui::mdPlain(tbl.header[c]), fontPx, true) + 26.0);
+        for (const auto& r : tbl.rows)
+            if (c < r.size()) geo.colW[c] = std::max(geo.colW[c], textWidth(notes_ui::mdPlain(r[c]), fontPx, false) + 26.0);
+        geo.colW[c] = std::min(geo.colW[c], 360.0);
+    }
+    geo.colW = t3::mdFitTableCols(std::move(geo.colW), viewW, 56.0);
+    for (double w : geo.colW) geo.totalW += w;
+    auto rowHeight = [&](const std::vector<std::string>& cells, bool bold) {
+        double h = minRowH;
+        for (size_t c = 0; c < cols && c < cells.size(); c++) {
+            if (cells[c].empty()) continue;
+            const double th = textHeight(notes_ui::mdPlain(cells[c]), fontPx, bold, std::max(10.0, geo.colW[c] - 18.0));
+            h = std::max(h, std::ceil(th + 10.0));
+        }
+        return h;
+    };
+    geo.rowH.push_back(rowHeight(tbl.header, true));
+    for (const auto& r : tbl.rows) geo.rowH.push_back(rowHeight(r, false));
+    for (double h : geo.rowH) geo.totalH += h;
+    return geo;
+}
+
 const t3::Lang* fenceLangOf(const std::string& name) {
     if (name.empty()) return &t3::languages().at("plain");
     const std::string low = t3::lowerStr(name);
@@ -408,7 +444,8 @@ double computeSingleLineHeight(t3::Doc& d, int l, bool md, int fmEnd, double bas
     if (g.mdTableOfLine[static_cast<size_t>(l)] >= 0) {
         const auto& tbl = g.mdTables[static_cast<size_t>(g.mdTableOfLine[static_cast<size_t>(l)])];
         if (l == tbl.startLine) {
-            return (1.0 + static_cast<double>(tbl.rows.size())) * mdTableRowH() + 14.0;
+            const double maxW = g.textRect.w > 0 ? g.textRect.w - 28.0 : 600.0;
+            return mdTableGeom(tbl, maxW, g.fontPx * 0.96, mdTableRowH()).totalH + 14.0;
         }
         return 0.0;
     }
@@ -861,26 +898,28 @@ void drawMdText(cairo_t* cr, const std::string& raw, size_t from, double x, doub
     g_object_unref(l);
 }
 
-// Draws a formatted Markdown table with crisp 1px borders, natural column widths, horizontal scrolling,
-// in-place cell editing with selection, and hover/focus contextual +Row/+Col controls.
-void drawMdTable(cairo_t* cr, const t3::MdTable& tbl, int tblIdx, double x, double y, double maxW, double rowH, double fontPx,
+// Draws a formatted Markdown table with crisp 1px borders, wrapped rows, horizontal scrolling
+// when columns hit their floor, in-place cell editing with selection, and hover/focus contextual
+// +Row/+Col controls.
+void drawMdTable(cairo_t* cr, const t3::MdTable& tbl, int tblIdx, double x, double y, double maxW, double minRowH, double fontPx,
                  const Color& fg, const Color& bg, const Color& accent, const Color& border, bool interactive) {
     const size_t cols = tbl.header.size();
     if (cols == 0) return;
-    const double totalH = (1.0 + static_cast<double>(tbl.rows.size())) * rowH;
-    std::vector<double> colW(cols, 84.0);
-    auto measureCell = [&](const std::string& cell, bool bold) {
-        return textWidth(notes_ui::mdPlain(cell), fontPx, bold) + 26.0;
-    };
-    double sumW = 0;
-    for (size_t c = 0; c < cols; c++) {
-        colW[c] = std::max(colW[c], measureCell(tbl.header[c], true));
-        for (const auto& r : tbl.rows) if (c < r.size()) colW[c] = std::max(colW[c], measureCell(r[c], false));
-        colW[c] = std::min(colW[c], 360.0);
-        sumW += colW[c];
-    }
     const double viewW = std::max(140.0, maxW - 12.0);
+    MdTableGeom geo = mdTableGeom(tbl, maxW, fontPx, minRowH);
     const bool editingThis = interactive && g.tableEdit.active && g.tableEdit.docPtr == reinterpret_cast<size_t>(&doc()) && g.tableEdit.startLine == tbl.startLine;
+    // While a cell is edited, widen its column to the field (up to the view) so the text stays readable;
+    // the horizontal scroll below keeps it on screen and the field slides only past that.
+    if (editingThis && g.tableEdit.col >= 0 && g.tableEdit.col < static_cast<int>(cols)) {
+        double& cw = geo.colW[static_cast<size_t>(g.tableEdit.col)];
+        const double need = std::min(viewW, textWidth(g.tableEdit.cell.s, fontPx, g.tableEdit.row == 0) + 26.0);
+        if (need > cw) { geo.totalW += need - cw; cw = need; }
+    }
+    const std::vector<double>& colW = geo.colW;
+    const std::vector<double>& rowH = geo.rowH;
+    const double sumW = geo.totalW, totalH = geo.totalH;
+    std::vector<double> rowY(rowH.size());
+    for (size_t r = 1; r < rowH.size(); r++) rowY[r] = rowY[r - 1] + rowH[r - 1];
 
     double scrollX = 0;
     if (interactive) {
@@ -909,13 +948,13 @@ void drawMdTable(cairo_t* cr, const t3::MdTable& tbl, int tblIdx, double x, doub
     cairo_rectangle(cr, box.x, box.y, box.w, box.h);
     cairo_fill(cr);
     src(cr, color("surface_container_high"));
-    cairo_rectangle(cr, box.x, box.y, box.w, rowH);
+    cairo_rectangle(cr, box.x, box.y, box.w, rowH[0]);
     cairo_fill(cr);
 
     src(cr, border, 0.55);
     cairo_set_line_width(cr, 1.0);
-    for (size_t r = 1; r <= tbl.rows.size(); r++) {
-        const double ly = box.y + r * rowH + 0.5;
+    for (size_t r = 1; r < rowH.size(); r++) {
+        const double ly = box.y + rowY[r] + 0.5;
         cairo_move_to(cr, box.x, ly); cairo_line_to(cr, box.x + box.w, ly); cairo_stroke(cr);
     }
     double cx = box.x;
@@ -925,7 +964,8 @@ void drawMdTable(cairo_t* cr, const t3::MdTable& tbl, int tblIdx, double x, doub
     }
 
     auto drawCell = [&](const std::string& raw, double cellX, double cellY, double cellW, int rowIdx, int colIdx, bool bold, int align) {
-        const Rect cr_{cellX, cellY, cellW, rowH};
+        const double ch = rowH[static_cast<size_t>(rowIdx)];
+        const Rect cr_{cellX, cellY, cellW, ch};
         if (interactive) {
             const int hi = static_cast<int>(g.mdTableCells.size());
             g.mdTableCells.push_back({cr_, tblIdx, rowIdx, colIdx});
@@ -943,20 +983,29 @@ void drawMdTable(cairo_t* cr, const t3::MdTable& tbl, int tblIdx, double x, doub
                 const double tx = cr_.x + 8.0, tw = std::max(8.0, cr_.w - 16.0);
                 const Field& f = g.tableEdit.cell;
                 const size_t lo = std::min(g.tableEdit.cellAnc, f.cur), hiS = std::max(g.tableEdit.cellAnc, f.cur);
+                const double caretX = textWidth(f.s.substr(0, std::min(f.cur, f.s.size())), fontPx, bold);
+                // Slide the field under the cell instead of ellipsizing it, so the caret stays in view while editing.
+                const double off = std::max(0.0, caretX - tw + 6.0);
+                cairo_save(cr);
+                cairo_rectangle(cr, cr_.x + 6, cr_.y + 1, cr_.w - 12, cr_.h - 2);
+                cairo_clip(cr);
                 if (hiS > lo) {
                     const double sx0 = textWidth(f.s.substr(0, std::min(lo, f.s.size())), fontPx, bold);
                     const double sx1 = textWidth(f.s.substr(0, std::min(hiS, f.s.size())), fontPx, bold);
-                    src(cr, accent, 0.28);
-                    cairo_rectangle(cr, tx + std::min(sx0, tw), cr_.y + 4, std::max(2.0, std::min(sx1, tw) - std::min(sx0, tw)), rowH - 8);
-                    cairo_fill(cr);
+                    const double a = std::max(0.0, sx0 - off), b = std::max(0.0, std::min(sx1 - off, tw));
+                    if (b > a) {
+                        src(cr, accent, 0.28);
+                        cairo_rectangle(cr, tx + a, cr_.y + 4, b - a, ch - 8);
+                        cairo_fill(cr);
+                    }
                 }
-                text(cr, f.s, tx, cr_.y + (rowH - fontPx * 1.3) / 2.0, fontPx, bold, fg, 1.0, tw);
+                text(cr, f.s, tx - off, cr_.y + (ch - fontPx * 1.3) / 2.0, fontPx, bold, fg);
                 if (g.focus == 6 && g.caretOn) {
-                    const double cw = textWidth(f.s.substr(0, std::min(f.cur, f.s.size())), fontPx, bold);
                     src(cr, accent);
-                    cairo_rectangle(cr, tx + std::min(cw, tw), cr_.y + (rowH - fontPx - 4) / 2.0, 1.8, fontPx + 4);
+                    cairo_rectangle(cr, tx + caretX - off, cr_.y + (ch - fontPx - 4) / 2.0, 1.8, fontPx + 4);
                     cairo_fill(cr);
                 }
+                cairo_restore(cr);
                 return;
             }
             if (hov) {
@@ -971,8 +1020,7 @@ void drawMdTable(cairo_t* cr, const t3::MdTable& tbl, int tblIdx, double x, doub
         PangoLayout* l = pango_cairo_create_layout(cr);
         setFont(l, fontPx, bold);
         pango_layout_set_width(l, static_cast<int>(std::max(10.0, cellW - 18.0) * PANGO_SCALE));
-        pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
-        pango_layout_set_single_paragraph_mode(l, TRUE);
+        pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
         pango_layout_set_alignment(l, align == 1 ? PANGO_ALIGN_CENTER : align == 2 ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
         pango_layout_set_text(l, plain.c_str(), static_cast<int>(plain.size()));
         PangoAttrList* attrs = pango_attr_list_new();
@@ -982,7 +1030,7 @@ void drawMdTable(cairo_t* cr, const t3::MdTable& tbl, int tblIdx, double x, doub
         int pw = 0, ph = 0;
         pango_layout_get_pixel_size(l, &pw, &ph);
         src(cr, fg, bold ? 1.0 : 0.94);
-        cairo_move_to(cr, cellX + 9.0, cellY + (rowH - ph) / 2.0);
+        cairo_move_to(cr, cellX + 9.0, cellY + (ch - ph) / 2.0);
         pango_cairo_show_layout(cr, l);
         g_object_unref(l);
     };
@@ -994,7 +1042,7 @@ void drawMdTable(cairo_t* cr, const t3::MdTable& tbl, int tblIdx, double x, doub
     for (size_t r = 0; r < tbl.rows.size(); r++) {
         cx = box.x;
         for (size_t c = 0; c < cols; c++) {
-            drawCell(c < tbl.rows[r].size() ? tbl.rows[r][c] : std::string(), cx, box.y + (r + 1) * rowH, colW[c], static_cast<int>(r) + 1, static_cast<int>(c), false, tbl.aligns[c]);
+            drawCell(c < tbl.rows[r].size() ? tbl.rows[r][c] : std::string(), cx, box.y + rowY[r + 1], colW[c], static_cast<int>(r) + 1, static_cast<int>(c), false, tbl.aligns[c]);
             cx += colW[c];
         }
     }
@@ -1205,7 +1253,9 @@ void drawEditor(cairo_t* cr, const Rect& card) {
                 if (isBot) { cairo_move_to(cr, tx - 2, y + lh - 0.5); cairo_line_to(cr, tx + bw - 2, y + lh - 0.5); cairo_stroke(cr); }
                 std::vector<uint8_t> ytoks(s.size(), t3::TPlain);
                 t3::highlightYaml(t3::languages().at("yaml"), s, t3::LineState{}, ytoks);
-                drawHighlightedLine(cr, s, ytoks, tx + 8, y, lh, -1, curCol);
+                const int c0 = lineSel ? (l == selA.line ? selA.col : 0) : -1;
+                const int c1 = lineSel ? (l == selB.line ? selB.col : static_cast<int>(s.size())) : -1;
+                drawHighlightedLine(cr, s, ytoks, tx + 8, y, lh, -1, curCol, c0, c1);
                 drewCustom = true;
             }
             // 2. Fenced code block
@@ -1389,9 +1439,10 @@ void drawEditor(cairo_t* cr, const Rect& card) {
         text(cr, vm, vr.x, vr.y + 2.5, 10.5, true, color(active ? "on_secondary_container" : "on_surface_variant"), 0.95, vr.w, 1);
     }
 
-    // Center: Ln/Col indicator
+    // Center: file name when a single file is open (no tabs then), then Ln/Col
     const int vcol = t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) + 1;
-    std::string center = "Ln " + std::to_string(d.cur.line + 1) + ", Col " + std::to_string(vcol);
+    std::string center = g.docs.size() == 1 ? d.title() + "  ·  " : "";
+    center += "Ln " + std::to_string(d.cur.line + 1) + ", Col " + std::to_string(vcol);
     if (hasSel) center += "  ·  " + std::to_string(d.selectedText().size()) + " sel";
     text(cr, center, bar.x, bar.y + (bar.h - 15) / 2, 12, false, color("on_surface_variant"), 0.92, bar.w, 1);
 
@@ -1812,7 +1863,7 @@ void drawSlideContent(cairo_t* cr, const std::string& slideSrc, int W, int H, co
             mdDocs[i]->layout(contentW, px, mdSt, static_cast<unsigned>(g_colorsStamp));
             heights[i] = mdDocs[i]->height;
         } else if (segs[i].kind == 1) {
-            heights[i] = (1.0 + segs[i].tbl.rows.size()) * (px * 1.9);
+            heights[i] = mdTableGeom(segs[i].tbl, contentW, px * 0.88, px * 1.9).totalH;
         } else {
             const MdImg* img = loadMdImage(doc(), segs[i].path);
             if (img && img->origW > 0 && img->origH > 0) {
@@ -2023,16 +2074,19 @@ void drawHelp(cairo_t* cr, int W, int H) {
         {"Control", "Esc / jk / kj", "Leave Insert mode"},
         {"Modes", "i a I A", "Insert before / after, line start / end"},
         {"Modes", "o O", "New line below / above"},
-        {"Modes", "v", "Visual mode (Esc back to Normal)"},
+        {"Modes", "v V", "Visual mode / Visual line mode"},
         {"Motions", "h j k l", "Move left, down, up, right"},
         {"Motions", "w b e", "Next word, back, word end"},
-        {"Motions", "0 $", "Line start / end"},
+        {"Motions", "0 ^ $", "Line start, first non-blank, end"},
         {"Motions", "gg / G", "Top / bottom of file"},
+        {"Motions", "f F t T ; ,", "Find character, repeat"},
+        {"Motions", "( ) { }", "Sentence / paragraph"},
         {"Motions", "Ctrl+D / Ctrl+U", "Half page down / up"},
-        {"Editing", "x / dd", "Delete character / line"},
-        {"Editing", "yy / p", "Yank line / paste"},
-        {"Editing", "d / y in Visual", "Delete / yank selection"},
-        {"Editing", "u / Ctrl+R", "Undo / redo"},
+        {"Editing", "d c y > <", "Operators + motion or text object"},
+        {"Editing", "iw aw iW i\" i( ip", "Text objects (inner / around)"},
+        {"Editing", "x s r D C S J", "Delete, substitute, replace, change to end, join"},
+        {"Editing", "p P u Ctrl+R .", "Paste, undo / redo, repeat change"},
+        {"Editing", "yy / dd / cc", "Yank / delete / change line"},
         {"Editing", "/", "Find"},
     };
     static const ScItem kSlides[] = {

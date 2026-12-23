@@ -59,6 +59,16 @@ inline bool validUtf8(const std::string& in, std::string* fixed = nullptr) {
     return ok;
 }
 inline bool isWordByte(unsigned char c) { return std::isalnum(c) || c == '_' || c >= 0x80; }
+// What a double click selects at `col`: the word around it, or one character when it is not a word.
+inline void wordBoundsAt(const std::string& s, int col, int& a, int& b) {
+    a = b = std::clamp(col, 0, static_cast<int>(s.size()));
+    if (a < static_cast<int>(s.size()) && isWordByte(static_cast<unsigned char>(s[static_cast<size_t>(a)]))) {
+        while (a > 0 && isWordByte(static_cast<unsigned char>(s[static_cast<size_t>(a - 1)]))) a = prevCol(s, a);
+        while (b < static_cast<int>(s.size()) && isWordByte(static_cast<unsigned char>(s[static_cast<size_t>(b)]))) b = nextCol(s, b);
+    } else if (a < static_cast<int>(s.size())) {
+        b = nextCol(s, a);
+    }
+}
 
 // The column on screen of a byte offset (tabs go to the next multiple of kTabWidth).
 inline int visualColumn(const std::string& s, int col) {
@@ -298,12 +308,8 @@ struct Doc {
     }
     void selectWordAt(Pos p) {
         p = clampPos(p);
-        const std::string& s = lines[static_cast<size_t>(p.line)];
-        int a = p.col, b = p.col;
-        if (a < static_cast<int>(s.size()) && isWordByte(static_cast<unsigned char>(s[static_cast<size_t>(a)])) ) {
-            while (a > 0 && isWordByte(static_cast<unsigned char>(s[static_cast<size_t>(a - 1)]))) a = prevCol(s, a);
-            while (b < static_cast<int>(s.size()) && isWordByte(static_cast<unsigned char>(s[static_cast<size_t>(b)]))) b = nextCol(s, b);
-        } else if (a < static_cast<int>(s.size())) b = nextCol(s, a);
+        int a = 0, b = 0;
+        wordBoundsAt(lines[static_cast<size_t>(p.line)], p.col, a, b);
         anchor = {p.line, a};
         cur = {p.line, b};
         wantVis = -1;

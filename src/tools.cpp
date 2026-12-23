@@ -12,6 +12,7 @@
 #include "fileutil.h"
 #include "oled.h"
 #include "phone_share.h"
+#include "qr/qr.h"
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <ifaddrs.h>
@@ -198,6 +199,8 @@ public:
     virtual bool key(const KeyEvent&) { return false; }
     virtual bool tick() { return false; }
     virtual bool animating() const { return false; }
+    // Closing the window keeps the app running while this page has work that must not stop (Phone Share serving).
+    virtual bool keepsRunning() const { return false; }
     virtual bool mouseButton(uint32_t) { return false; }  // a press of any button (Linux code), before the click is handled; true: taken
     virtual bool grabsKeys() const { return false; }  // true: every key, shortcuts of the window included, goes to key()
     virtual void blur() {}
@@ -241,6 +244,7 @@ struct App {
     bool solo = false;  // `rei-tools tasks`: the window of the Task Manager alone (no tabs)
     bool fullscreen = false;  // the compositor made the window fullscreen: no top bar, the page takes the window
     bool running = true, configured = false, dirty = true;
+    bool hidden = false;  // the window is unmapped: the app runs on in the background (Phone Share while sharing)
     int width = kWinW, height = kWinH;
 
     std::map<std::string, Color, std::less<>> colors;  // transparent lookup: no temporary string
@@ -619,6 +623,46 @@ int buildPages() {
 
 ToolPage& cur() { return *g.pages[g.page]; }
 int pageCount() { return static_cast<int>(g.pages.size()); }
+
+bool anyKeepsRunning() {
+    for (const ToolPage* p : g.pages)
+        if (p->keepsRunning()) return true;
+    return false;
+}
+// The window goes away but the app keeps running (Phone Share still serves the phone); a later launch asks it back.
+void hideWindow() {
+    if (g.hidden || !g.surface) return;
+    g.hidden = true;
+    g.dirty = false;
+    if (g.animationFrame) {
+        wl_callback_destroy(g.animationFrame);
+        g.animationFrame = nullptr;
+    }
+    wl_surface_attach(g.surface, nullptr, 0, 0);
+    wl_surface_commit(g.surface);
+}
+void showWindow() {
+    if (!g.hidden) return;
+    g.hidden = false;
+    g.inside = false;
+    // The compositor may have dropped the window's identity while it was unmapped: send it again with the remap.
+    xdg_toplevel_set_title(g.toplevel, g.solo ? "Task Manager" : "Tools");
+    xdg_toplevel_set_app_id(g.toplevel, g.solo ? "rei-tasks" : "rei-tools");
+    // Like the first map: a commit with no buffer asks for a configure, and no buffer goes out before it is acked.
+    g.configured = false;
+    g.dirty = true;
+    wl_surface_commit(g.surface);
+}
+void closeWindow() {
+    if (anyKeepsRunning()) hideWindow();
+    else g.running = false;
+}
+// SIGUSR2 from the shell's toggle: hidden comes back, a sharing window goes to the background, anything else closes.
+void toggleWindow() {
+    if (g.hidden) showWindow();
+    else if (anyKeepsRunning()) hideWindow();
+    else g.running = false;
+}
 
 Rect contentRect() { return g.fullscreen ? Rect{kPad, kPad, g.width - 2.0 * kPad, g.height - 2.0 * kPad} : Rect{kPad, kBarH, g.width - 2.0 * kPad, g.height - kBarH - kPad}; }
 Rect closeRect() { return {g.width - kPad - kCloseSize, (kBarH - kCloseSize) / 2, kCloseSize, kCloseSize}; }
@@ -1019,6 +1063,7 @@ ToolsBuffer* acquireToolsBuffer(int width, int height, double scale) {
 }
 
 void render() {
+    if (g.hidden) { g.dirty = false; return; }  // no window: nothing is drawn until it comes back
     if (!g.configured || !g.surface || g.animationFrame) return;
     const int W = g.width, H = g.height;
     ToolsBuffer* slot = acquireToolsBuffer(W, H, g.scale.factor());
@@ -1236,7 +1281,7 @@ void click(bool press) {
         }
         return;
     }
-    if (press && g.hoverClose) { g.running = false; return; }
+    if (press && g.hoverClose) { closeWindow(); return; }
     if (press && (g.hoverGear || g.tabMenu)) {
         g.tabMenuClick = true;
         if (g.hoverGear) showTabMenu(!g.tabMenu);
@@ -1342,7 +1387,7 @@ void onTopConfigure(void*, xdg_toplevel*, int32_t w, int32_t h, wl_array* states
     setFullscreen(fullscreen);
     g.dirty = true;
 }
-void onTopClose(void*, xdg_toplevel*) { g.running = false; }
+void onTopClose(void*, xdg_toplevel*) { closeWindow(); }
 const xdg_toplevel_listener kToplevelListener = {onTopConfigure, onTopClose, nullptr, nullptr};
 
 void onPEnter(void*, wl_pointer*, uint32_t serial, wl_surface*, wl_fixed_t x, wl_fixed_t y) {
@@ -1483,7 +1528,7 @@ bool connectWayland() {
 
 int pollTimeoutMs() {
     int timeout = 500;
-    if (!g.animationFrame && (g.switchT < 1 || g.menuStamp != Clock::time_point{} ||
+    if (!g.hidden && !g.animationFrame && (g.switchT < 1 || g.menuStamp != Clock::time_point{} ||
             (g.tabDragFrom < 0 && cur().animating()))) timeout = 16;
     if (g.repeatKey) {
         const long left = std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - Clock::now()).count();
@@ -1547,15 +1592,33 @@ void teardown() {
 }
 
 volatile sig_atomic_t g_term = 0;  // (pkill from the toggle: leave the loop, so a shortcut capture in progress can give the keys back)
+volatile sig_atomic_t g_show = 0, g_toggle = 0;  // another launch asked for the window, or the shell toggled it
 void onTermSignal(int) { g_term = 1; }
+void onShowSignal(int) { g_show = 1; }
+void onToggleSignal(int) { g_toggle = 1; }
 
 int main(int argc, char** argv) {
     g.solo = argc > 1 && std::string(argv[1]) == "tasks";
     if (g.solo) prctl(PR_SET_NAME, "rei-tasks");  // (its own process name: the toggle of Tools does not close it)
     {
         const int lock = open((runtimeDir() + (g.solo ? "/rei-tasks.lock" : "/rei-tools.lock")).c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
-        if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0) return 0;
+        if (lock >= 0 && flock(lock, LOCK_EX | LOCK_NB) != 0) {
+            // The running Tools may be hidden in the background (Phone Share): ask it for its window.
+            char buf[32] = {};
+            const ssize_t n = pread(lock, buf, sizeof buf - 1, 0);
+            const pid_t other = n > 0 ? static_cast<pid_t>(std::atoi(buf)) : 0;
+            if (other > 0) kill(other, SIGUSR1);
+            return 0;
+        }
+        if (lock >= 0) {  // the pid in the lock file: a later launch or the shell finds this window by it
+            const std::string pid = std::to_string(getpid());
+            (void)ftruncate(lock, 0);
+            (void)pwrite(lock, pid.data(), pid.size(), 0);
+        }
     }
+    // Another process may signal this one as soon as the pid is readable: handle it before any other setup.
+    std::signal(SIGUSR1, onShowSignal);
+    std::signal(SIGUSR2, onToggleSignal);
     applyShellFont(fontFamilyFromConfig(configPath()), fontWeightFromConfig(configPath(), "fontWeightText", 450), fontWeightFromConfig(configPath(), "fontWeightTitle", 550));
     if (!connectWayland()) return 1;
     cairo_surface_t* dummy = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
@@ -1581,6 +1644,8 @@ int main(int argc, char** argv) {
         wl_display_dispatch_pending(g.display);
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
         if (fds[1].revents & POLLIN) { eventfd_t count; eventfd_read(g.sampleEvent, &count); }
+        if (g_show) { g_show = 0; showWindow(); }
+        if (g_toggle) { g_toggle = 0; toggleWindow(); }
         tickAll();
         if (g.dirty) {
             render();

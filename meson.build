@@ -51,6 +51,9 @@ endforeach
 # The generated Wayland protocol code, compiled once and linked into every binary (was: recompiled per binary).
 wlproto = static_library('wlproto', generated)
 wlproto_dep = declare_dependency(link_with: wlproto)
+# QR codes (src/qr/): qrcodegen, behind the shell's QR card, the launcher's clipboard QR and Phone Share.
+qrcodegen = static_library('qrcodegen', 'src/qr/qrcodegen.c')
+qrcodegen_dep = declare_dependency(link_with: qrcodegen)
 common_deps = [wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb]
 
 wallpaper_egl_deps = [dependency('egl', version: '>=1.5', required: false), dependency('glesv2', required: false),
@@ -66,7 +69,7 @@ endif
 
 executable('rei', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', wallpaper_egl_sources,
   cpp_args: wallpaper_egl_args + capture_png_args + (udev.found() ? ['-DREI_HAVE_UDEV'] : []),
-  dependencies: [wlproto_dep, common_deps, sdbus, threads, udev, capture_png] + wallpaper_egl_deps,
+  dependencies: [wlproto_dep, common_deps, sdbus, threads, udev, capture_png, qrcodegen_dep] + wallpaper_egl_deps,
   install: true)
 
 executable('rei-settings', 'src/settings.cpp',
@@ -84,7 +87,7 @@ text_input = [
 gio = dependency('gio-2.0')
 gio_unix = dependency('gio-unix-2.0')
 executable('rei-tools', 'src/tools.cpp', text_input,
-  dependencies: [wlproto_dep, common_deps, threads, gio],
+  dependencies: [wlproto_dep, common_deps, threads, gio, qrcodegen_dep],
   install: true)
 
 executable('rei-lock', 'src/lock.cpp',
@@ -175,21 +178,21 @@ endif
 test('media', executable('media-test', 'tests/media/test_media.cpp',
   'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c',
   cpp_args: ['-O0', '-g0'],
-  dependencies: [wlproto_dep, common_deps, sdbus, threads],
+  dependencies: [wlproto_dep, common_deps, sdbus, threads, qrcodegen_dep],
   install: false))
 
 # Application lifecycle, session D-Bus discovery, SNI tray watcher and window restoration.
 test('lifecycle', executable('lifecycle-test', 'tests/lifecycle/test_lifecycle.cpp',
   'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c',
   cpp_args: ['-O0', '-g0'],
-  dependencies: [wlproto_dep, common_deps, sdbus, threads],
+  dependencies: [wlproto_dep, common_deps, sdbus, threads, qrcodegen_dep],
   install: false), timeout: 60)
 
 # The bar layout cache (src/parts/02_layout_data.inc): a layout is reused while its inputs are equal.
 test('layout', executable('layout-test', 'tests/layout/test_layout.cpp',
   'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c',
   cpp_args: ['-O0', '-g0'],
-  dependencies: [wlproto_dep, common_deps, sdbus, threads],
+  dependencies: [wlproto_dep, common_deps, sdbus, threads, qrcodegen_dep],
   install: false), timeout: 60)
 
 # The separate programs of the shell are optional (meson_options.txt): `apps` says which ones are built.

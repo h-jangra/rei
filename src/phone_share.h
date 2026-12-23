@@ -159,7 +159,7 @@ private:
     bool failed_ = false, done_ = false;
 };
 
-// The HTTP server of Phone Share: one page (GET) and one upload (POST), both under /<token>/.
+// The HTTP server of Phone Share: the page, its files and colors (GET) and one upload (POST), all under /<token>/.
 class ShareServer {
 public:
     struct Active {
@@ -291,6 +291,14 @@ public:
         state_->revision++;
     }
 
+    // The page's colors as JSON: the page reads them again (GET /<token>/theme) so it follows the shell theme.
+    // The text is the caller's (built on the main thread), stored as is and sent back untouched.
+    void setTheme(std::string json) {
+        if (!state_) return;
+        std::lock_guard lock(state_->m);
+        state_->theme = std::move(json);
+    }
+
     // Every IPv4 address a phone could try, the interface of the default route first, then the others.
     static std::vector<std::string> localAddresses() {
         std::string best;
@@ -338,6 +346,7 @@ private:
         std::atomic<int> live{0};  // connections handled now: a LAN peer cannot make the shell start threads without end
         int listenFd = -1;
         std::string dest, token, page;
+        std::string theme;  // the page's colors as JSON, served at /<token>/theme
         uint16_t port = 0;
         mutable std::mutex m;
         std::string url, error;
@@ -524,6 +533,13 @@ private:
             }
             json += "]";
             reply(fd, 200, json, "application/json");
+        } else if (method == "GET" && route == "theme") {
+            std::string theme;
+            {
+                std::lock_guard lock(st->m);
+                theme = st->theme;
+            }
+            reply(fd, 200, theme.empty() ? "{}" : theme, "application/json");
         } else if (method == "GET" && route.rfind("file/", 0) == 0) {
             serveFile(st, fd, route.substr(5));
         } else if (method == "POST" && route.rfind("upload", 0) == 0) {

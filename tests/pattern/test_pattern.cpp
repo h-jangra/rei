@@ -1,5 +1,5 @@
-// The Pattern Wallpaper styles (src/pattern.h): solid paints nothing, dots are a precise varied grid,
-// honeycomb is the lock screen's even lattice.
+// The Pattern Wallpaper styles (src/pattern.h): solid paints nothing, dots are yami's dithered corner
+// glow under a sparse square grid, honeycomb is the lock screen's even lattice.
 #include "../../src/pattern.h"
 
 #include <cstdio>
@@ -48,14 +48,16 @@ int main() {
         CHECK(!any);
     }
 
-    // Dots: a precise square grid (no stagger), with soft variation between the dots.
+    // Dots: a precise square grid (no stagger) of pixel squares over yami's Bayer-dithered corner glow
+    // (strongest bottom-right, then top-left).
     {
         const int w = 100;
         const std::vector<unsigned> px = render("dots", w, w, 20, 4, 1.0);
-        CHECK(lit(at(px, w, 10, 10)) && lit(at(px, w, 30, 10)) && lit(at(px, w, 10, 30)));
-        CHECK(!lit(at(px, w, 20, 10)) && !lit(at(px, w, 20, 30)));  // a staggered grid would light these
-        const unsigned a = at(px, w, 10, 10), b = at(px, w, 30, 10), c = at(px, w, 50, 10), d = at(px, w, 10, 30), e = at(px, w, 30, 30);
-        CHECK(!(a == b && b == c && c == d && d == e));
+        auto ch = [&](int x, int y) { return at(px, w, x, y) & 0xffu; };
+        CHECK(ch(10, 10) > ch(20, 10) && ch(10, 10) > ch(10, 20));  // the dots sit on the grid corners
+        CHECK(ch(30, 10) > ch(20, 10) && ch(10, 30) > ch(10, 20));  // a staggered grid would put dots here
+        CHECK(ch(96, 96) > ch(40, 40));  // the glow is in the bottom-right corner
+        CHECK(ch(4, 4) > ch(40, 40));    // and a weaker one top-left
     }
 
     // Honeycomb: the lock screen's lattice, centers empty, edges inked.

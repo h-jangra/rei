@@ -36,10 +36,8 @@ xdg-desktop-portal
 mesa-dri
 
 # --- fonts (the shell's look)
-font-hack-ttf
 noto-fonts-ttf
 noto-fonts-emoji
-dejavu-fonts-ttf
 
 # --- theming and scripts
 matugen
@@ -74,7 +72,6 @@ power-profiles-daemon
 
 # --- screen recording, QR sharing, OCR (shell features, on by default)
 wf-recorder
-qrencode
 tesseract-ocr
 tesseract-ocr-eng
 

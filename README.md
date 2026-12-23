@@ -34,7 +34,7 @@ Target platform: **Void Linux** running **MangoWC** (`mangowc`, `mmsg`).
 - `mangowc`, `dbus`, `elogind`, `polkit`, `greetd`, `xdg-desktop-portal`, `mesa-dri`
 - `pipewire`, `wireplumber`, `pulseaudio-utils`, `NetworkManager`, `bluez`, `upower`, `power-profiles-daemon`
 - `matugen`, `python3`, `foot`, `grim`, `slurp`, `wl-clipboard`, `cliphist`, `libnotify`, `brightnessctl`, `playerctl`, `jq`
-- `wf-recorder`, `qrencode`, `tesseract-ocr`, `tesseract-ocr-eng`, `udisks2`, `fd`, `ImageMagick`, `ffmpeg6`, `gnome-keyring`, `libsecret`, `curl`, `xtools`
+- `wf-recorder`, `tesseract-ocr`, `tesseract-ocr-eng`, `udisks2`, `fd`, `ImageMagick`, `ffmpeg6`, `gnome-keyring`, `libsecret`, `curl`, `xtools`
 
 The full package list is in [installer/packages/xbps.txt](installer/packages/xbps.txt).
 

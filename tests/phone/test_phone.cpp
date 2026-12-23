@@ -168,6 +168,11 @@ static void server() {
     CHECK(page.find("<p>" + token + "</p>") != std::string::npos);
     CHECK(request(port, "GET /deadbeef/ HTTP/1.1\r\nHost: x\r\n\r\n").find("403") != std::string::npos);
     CHECK(request(port, "GET /" + token + "/nope HTTP/1.1\r\nHost: x\r\n\r\n").find("404") != std::string::npos);
+    CHECK(request(port, "GET /" + token + "/theme HTTP/1.1\r\nHost: x\r\n\r\n").find("{}") != std::string::npos);  // none set yet
+    s.setTheme("{\"bg\":\"#2e3440\"}");
+    const std::string theme = request(port, "GET /" + token + "/theme HTTP/1.1\r\nHost: x\r\n\r\n");
+    CHECK(theme.find("application/json") != std::string::npos);
+    CHECK(theme.find("{\"bg\":\"#2e3440\"}") != std::string::npos);
 
     const std::string boundary = "----ReiTest";
     auto body = [&](const std::string& name, const std::string& content) {
