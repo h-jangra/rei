@@ -93,10 +93,12 @@ struct Doc {
     std::vector<std::string> lines{""};
     std::string path;
     bool modified = false, crlf = false, readOnly = false;
+    bool useTabs = false;
+    int indentWidth = kTabWidth;
     const Lang* lang = &languages().at("plain");
     Pos cur, anchor;
     int wantVis = -1;                   // the column the cursor tries to keep going up and down
-    double scrollY = 0, scrollX = 0;
+    double scrollY = 0, scrollTarget = 0, scrollX = 0;
     time_t diskMtime = 0;
     std::vector<Edit> undoStack, redoStack;
     int groupId = 0;
@@ -498,6 +500,26 @@ struct Doc {
         highlightLine(*lang, lines[static_cast<size_t>(line)], states[static_cast<size_t>(line)], out);
     }
     void detect() { lang = &detectLanguage(path, lines.empty() ? "" : lines[0]); invalidateFrom(0); }
+    void detectIndent() {
+        useTabs = false;
+        indentWidth = kTabWidth;
+        int tabs = 0, sp2 = 0, sp4 = 0;
+        const size_t lim = std::min<size_t>(lines.size(), 400);
+        for (size_t i = 0; i < lim; i++) {
+            const std::string& s = lines[i];
+            if (s.empty()) continue;
+            if (s[0] == '\t') { tabs++; continue; }
+            size_t sp = 0;
+            while (sp < s.size() && s[sp] == ' ') sp++;
+            if (sp == 0 || sp == s.size()) continue;
+            if (sp == 2) sp2++;
+            else if (sp % 4 == 0) sp4++;
+            else if (sp % 2 == 0) sp2++;
+        }
+        if (tabs > sp2 + sp4 && tabs >= 2) useTabs = true;
+        else if (sp2 > sp4 && sp2 >= 2) indentWidth = 2;
+    }
+    std::string indentUnit() const { return useTabs ? "\t" : std::string(static_cast<size_t>(indentWidth), ' '); }
 
     // ---- files -----------------------------------------------------------------------------------------------------------------------
     // Loads a file into this document. On failure returns false and says why in `error`.
@@ -533,6 +555,7 @@ struct Doc {
         statesValid = 1;
         states.assign(1, LineState{});
         detect();
+        detectIndent();
         return true;
     }
     // Saves to `target` (this document's path when empty): written beside it and renamed, so a failure never leaves half a file.
@@ -568,6 +591,7 @@ struct Doc {
         struct stat now{};
         if (stat(real.c_str(), &now) == 0) diskMtime = now.st_mtime;
         detect();
+        detectIndent();
         return true;
     }
     std::string title() const { const size_t s = path.rfind('/'); return path.empty() ? "Untitled" : path.substr(s == std::string::npos ? 0 : s + 1); }

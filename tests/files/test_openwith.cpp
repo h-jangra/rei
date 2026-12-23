@@ -61,6 +61,8 @@ int main() {
         CHECK(!openwith::parse("   ", path).error.empty());
         CHECK(!openwith::parse("foo 'bar", path).error.empty());
         CHECK(!openwith::parse("foo \\", path).error.empty());
+        CHECK(!openwith::parse("foo\nExec=id", path).error.empty());
+        CHECK(!openwith::parse("foo\rExec=id", path).error.empty());
     }
     if (failures == 0) std::printf("files openwith: all passed\n");
     return failures == 0 ? 0 : 1;

@@ -121,18 +121,17 @@ void drawControls(cairo_t* cr, int W, int H, bool overVideo) {
         icon(cr, g.paused ? "play" : "pause", b.x + 14, b.y + 14, 28, color("on_primary"));
     }
     flatButton(cr, {mid + 28 + 12, rowY, 44, 44}, BtnNext, "skip-next", ink, g.siblings.size() > 1);
-    // left: volume
-    flatButton(cr, {kPad, rowY, 44, 44}, BtnMute, g.muted || g.volume <= 0 ? "volume-cross" : g.volume < 40 ? "volume-small" : "volume-loud", ink);
-    g.volumeBar = {kPad + 50, rowY, 96, 44};
+    // left: subtitles, then volume
+    flatButton(cr, {kPad, rowY, 44, 44}, BtnSubs, "subtitles", ink);
+    flatButton(cr, {kPad + 48, rowY, 44, 44}, BtnMute, g.muted || g.volume <= 0 ? "volume-cross" : g.volume < 40 ? "volume-small" : "volume-loud", ink);
+    g.volumeBar = {kPad + 98, rowY, 96, 44};
     hot(g.volumeBar, Volume);
     drawBar(cr, {g.volumeBar.x, g.volumeBar.y + 10, g.volumeBar.w, 24}, g.muted ? 0 : g.volume / 130.0, ink, g.hoverId == Volume || g.draggingVolume);
-    // right: fullscreen, screenshot, subtitles, speed
+    // right: fullscreen, screenshot, continuous playback, speed
     rx = W - kPad - 44;
     flatButton(cr, {rx, rowY, 44, 44}, BtnFull, g.fullscreen ? "quit-full-screen" : "full-screen", ink);
     rx -= 48;
     flatButton(cr, {rx, rowY, 44, 44}, BtnShot, "camera", ink, g.loaded && g.hasVideo);
-    rx -= 48;
-    flatButton(cr, {rx, rowY, 44, 44}, BtnSubs, "subtitles", ink);
     rx -= 48;
     {  // continuous playback: a soft pill behind the icon while it is on
         const Rect b{rx, rowY, 44, 44};
@@ -146,11 +145,33 @@ void drawControls(cairo_t* cr, int W, int H, bool overVideo) {
         const std::string label = vid::speedLabel(g.speed);
         const double w = textWidth(label, 14, true) + 28;
         const Rect b{rx - w, rowY + 4, w, 36};
+        g.speedBtn = b;
         const bool hov = hot(b, BtnSpeed);
-        src(cr, ink, hov ? 0.22 : 0.12);
+        src(cr, ink, g.speedMenu ? 0.26 : hov ? 0.22 : 0.12);
         rrect(cr, b.x, b.y, b.w, b.h, uimetric::kControl);
         cairo_fill(cr);
-        text(cr, label, b.x, b.y + 8, 14, true, ink, 1, b.w, 1);
+        text(cr, label, b.x, b.y + 8, 14, true, ink, 1, b.w - 18, 1);
+        icon(cr, g.speedMenu ? "alt-arrow-down" : "alt-arrow-up", b.x + b.w - 18, b.y + 10, 16, ink, 0.9);
+    }
+    if (g.speedMenu) {  // the speeds, a list above the button
+        const auto& speeds = vid::speeds();
+        const double ih = 34, iw = std::max(104.0, g.speedBtn.w), x0 = g.speedBtn.x + g.speedBtn.w - iw;
+        const double y0 = g.speedBtn.y - 8 - ih * static_cast<double>(speeds.size());
+        src(cr, color("surface_container_high"), 0.98);
+        rrect(cr, x0, y0, iw, ih * speeds.size() + 8, uimetric::kControl);
+        cairo_fill(cr);
+        for (size_t i = 0; i < speeds.size(); i++) {
+            const Rect item{x0 + 4, y0 + 4 + i * ih, iw - 8, ih};
+            const bool on = std::fabs(speeds[i] - g.speed) < 1e-6, hov = hot(item, kSpeedItem + static_cast<int>(i));
+            if (on || hov) {
+                src(cr, on ? color("secondary_container") : mix(ink, color("surface_container_high"), 0.12));
+                rrect(cr, item.x, item.y, item.w, item.h - 2, uimetric::kControl);
+                cairo_fill(cr);
+            }
+            const Color fg = on ? color("on_secondary_container") : color("on_surface");
+            const std::string l = vid::speedLabel(speeds[i]);
+            text(cr, l, item.x, item.y + (item.h - 18) / 2, 13.5, on, fg, 1, item.w, 1);
+        }
     }
 }
 
@@ -176,5 +197,6 @@ void drawWindow(cairo_t* cr, int W, int H, cairo_surface_t* video) {
         cairo_restore(cr);
     } else drawIdle(cr, W, H);
     if (controlsShown()) drawControls(cr, W, H, overVideo);
+    else g.speedMenu = false;
     drawToast(cr, W, H);
 }

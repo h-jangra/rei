@@ -96,6 +96,8 @@ libsecret
 # --- small tools used by core scripts
 curl
 glib
+# xhog (xtools): the fast installed-package lookup of Software and the package manager script
+xtools
 
 # --- repositories
 void-repo-nonfree

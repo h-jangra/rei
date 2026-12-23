@@ -24,7 +24,7 @@ static void table() {
         CHECK(ids.insert(id).second);
         CHECK(t.label && *t.label);
     }
-    CHECK(std::string(tabs[Notes].id) == "notes" && std::string(tabs[Phone].id) == "phone");
+    CHECK(std::string(tabs[Freeform].id) == "freeform" && std::string(tabs[Phone].id) == "phone");
 }
 
 static void parsing() {
@@ -32,62 +32,62 @@ static void parsing() {
     CHECK(permutation(d));
     for (int i = 0; i < Count; i++) CHECK(d[i] == i);
     CHECK(permutation(parseOrder("garbage,,,x")) && parseOrder("garbage,,,x") == d);
-    const Order partial = parseOrder("phone,notes");
-    CHECK(permutation(partial) && partial[0] == Phone && partial[1] == Notes);
-    CHECK(partial[2] == Freeform && partial[3] == Units);
-    const Order dup = parseOrder("notes,notes,freeform,notes");
-    CHECK(permutation(dup) && dup[0] == Notes && dup[1] == Freeform);
-    const Order empties = parseOrder(",,notes,");
-    CHECK(permutation(empties) && empties[0] == Notes);
-    CHECK(parseOrder("Notes,PHONE") == d);
-    CHECK(parseOrder("notes2,notesx") == d);
-    CHECK(permutation(parseOrder(std::string(5000, ',') + "units")));
-    const Order old = parseOrder("notes,converter,video,units,timers,stopwatch,reminders");
-    CHECK(permutation(old) && old[0] == Notes);
+    const Order partial = parseOrder("phone,freeform");
+    CHECK(permutation(partial) && partial[0] == Phone && partial[1] == Freeform);
+    CHECK(partial[2] == Timers && partial[3] == Stopwatch);
+    const Order dup = parseOrder("freeform,freeform,timers,freeform");
+    CHECK(permutation(dup) && dup[0] == Freeform && dup[1] == Timers);
+    const Order empties = parseOrder(",,freeform,");
+    CHECK(permutation(empties) && empties[0] == Freeform);
+    CHECK(parseOrder("Freeform,PHONE") == d);
+    CHECK(parseOrder("freeform2,freeformx") == d);
+    CHECK(permutation(parseOrder(std::string(5000, ',') + "timers")));
+    const Order old = parseOrder("notes,converter,video,timers,stopwatch,reminders");
+    CHECK(permutation(old) && old[0] == Timers);
 }
 
 static void formatting() {
-    CHECK(formatOrder(defaults()).rfind("notes,freeform,units,", 0) == 0);
-    for (const char* list : {"", "phone,notes", "autostart,phone,keybinds,notes", "x,y"}) {
+    CHECK(formatOrder(defaults()).rfind("freeform,timers,stopwatch,", 0) == 0);
+    for (const char* list : {"", "phone,freeform", "autostart,phone,keybinds,freeform", "x,y"}) {
         const std::string once = formatOrder(parseOrder(list));
         CHECK(formatOrder(parseOrder(once)) == once);
         CHECK(parseOrder(once) == parseOrder(list));
     }
-    CHECK(formatOrder(parseOrder("phone")).rfind("phone,notes,freeform,", 0) == 0);
+    CHECK(formatOrder(parseOrder("phone")).rfind("phone,freeform,timers,", 0) == 0);
 }
 
 static void moving() {
     Order o = defaults();
     moveTab(o, 0, 3);
-    CHECK(permutation(o) && o[3] == Notes && o[0] == Freeform && o[1] == Units && o[2] == Timers);
+    CHECK(permutation(o) && o[3] == Freeform && o[0] == Timers && o[1] == Stopwatch && o[2] == Reminders);
     moveTab(o, 3, 0);
     CHECK(o == defaults());
     moveTab(o, 4, 4);
     CHECK(o == defaults());
     moveTab(o, Count - 1, 0);
-    CHECK(permutation(o) && o[0] == Phone && o[1] == Notes && o[Count - 1] == Autostart);
+    CHECK(permutation(o) && o[0] == Phone && o[1] == Freeform && o[Count - 1] == Autostart);
     moveTab(o, 0, Count - 1);
     CHECK(o == defaults());
     moveTab(o, 2, 3);
-    CHECK(permutation(o) && o[2] == Timers && o[3] == Units);
+    CHECK(permutation(o) && o[2] == Reminders && o[3] == Stopwatch);
     for (int from = 0; from < Count; from++)
         for (int to = 0; to < Count; to++) { Order p = defaults(); moveTab(p, from, to); CHECK(permutation(p) && p[to] == from); }
 }
 
 static void hidden() {
-    CHECK(!isHidden("", "notes"));
-    CHECK(isHidden("notes", "notes") && isHidden("converter,notes", "notes") && isHidden("notes,converter", "notes"));
-    CHECK(!isHidden("notes2", "notes") && !isHidden("mynotes", "notes") && !isHidden("converter,video", "notes"));
-    CHECK(!isHidden("Notes", "notes"));
-    CHECK(isHidden("a,,notes", "notes") && !isHidden(",,", "notes"));
-    CHECK(!isHidden("notes", ""));
+    CHECK(!isHidden("", "freeform"));
+    CHECK(isHidden("freeform", "freeform") && isHidden("converter,freeform", "freeform") && isHidden("freeform,converter", "freeform"));
+    CHECK(!isHidden("freeform2", "freeform") && !isHidden("myfreeform", "freeform") && !isHidden("converter,video", "freeform"));
+    CHECK(!isHidden("Freeform", "freeform"));
+    CHECK(isHidden("a,,freeform", "freeform") && !isHidden(",,", "freeform"));
+    CHECK(!isHidden("freeform", ""));
     {
         std::string l;
-        appendHidden(l, "notes", true);
+        appendHidden(l, "freeform", true);
         appendHidden(l, "units", false);
-        CHECK(l == "notes");
-        appendHidden(l, "notes", false);
-        CHECK(l == "notes" || l == "");
+        CHECK(l == "freeform");
+        appendHidden(l, "freeform", false);
+        CHECK(l == "freeform" || l == "");
     }
 }
 

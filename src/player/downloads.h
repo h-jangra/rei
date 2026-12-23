@@ -17,6 +17,7 @@ struct Job {
     int format = 0, quality = 1;
     double fraction = 0, speed = 0;
     bool queued = false;  // its file is in the queue already
+    bool active = false;  // a worker thread is currently running for this job
     pid_t pid = 0;
     bool running() const { return state == Starting || state == Downloading || state == Converting; }
 };
@@ -44,10 +45,13 @@ struct Downloader {
     int nextId = 1, notifyFd = -1;
 
     void start(int fd) { notifyFd = fd; }
+    static void killGroup(pid_t pid) {
+        if (pid > 0 && kill(-pid, SIGTERM) != 0) kill(pid, SIGTERM);
+    }
     ~Downloader() {
         {
             std::lock_guard<std::mutex> lock(mutex);
-            for (Job& j : jobs) if (j.running() && j.pid > 0) { j.state = Job::Cancelled; kill(j.pid, SIGTERM); }
+            for (Job& j : jobs) if (j.running() && j.pid > 0) { j.state = Job::Cancelled; killGroup(j.pid); }
         }
         for (Worker& w : threads) if (w.thread.joinable()) w.thread.join();
     }
@@ -79,6 +83,7 @@ struct Downloader {
             j.format = format;
             j.quality = quality;
             j.title = url;
+            j.active = true;
             jobs.push_back(j);
         }
         reap();
@@ -87,14 +92,18 @@ struct Downloader {
     }
     void cancel(int id) {
         std::lock_guard<std::mutex> lock(mutex);
-        for (Job& j : jobs) if (j.id == id && j.running()) { j.state = Job::Cancelled; if (j.pid > 0) kill(j.pid, SIGTERM); }
+        for (Job& j : jobs) if (j.id == id && j.running()) { j.state = Job::Cancelled; killGroup(j.pid); }
     }
     // A job that failed or was stopped starts again (what it had downloaded is kept by yt-dlp).
     void retry(int id) {
         {
             std::lock_guard<std::mutex> lock(mutex);
             bool found = false;
-            for (Job& j : jobs) if (j.id == id && (j.state == Job::Failed || j.state == Job::Cancelled)) { j = Job{id, Job::Starting, j.url, j.dir, j.url, "", "", j.format, j.quality}; found = true; }
+            for (Job& j : jobs) if (j.id == id && !j.active && (j.state == Job::Failed || j.state == Job::Cancelled)) {
+                j = Job{id, Job::Starting, j.url, j.dir, j.url, "", "", j.format, j.quality};
+                j.active = true;
+                found = true;
+            }
             if (!found) return;
         }
         reap();
@@ -132,6 +141,7 @@ struct Downloader {
         std::lock_guard<std::mutex> lock(mutex);
         if (Job* j = find(id)) {
             j->pid = 0;
+            j->active = false;
             if (j->state != Job::Cancelled) { j->state = state; j->error = error; }
         }
         ping();
@@ -167,17 +177,18 @@ struct Downloader {
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
         int out[2];
-        if (pipe(out) != 0) { finish(id, Job::Failed, "pipe"); return; }
+        if (pipe2(out, O_CLOEXEC) != 0) { finish(id, Job::Failed, "pipe"); return; }
         std::vector<char*> args;
         for (const std::string& a : argv) args.push_back(const_cast<char*>(a.c_str()));
         args.push_back(nullptr);
         const pid_t pid = fork();
         if (pid < 0) { close(out[0]); close(out[1]); finish(id, Job::Failed, "fork"); return; }
         if (pid == 0) {
+            setpgid(0, 0);
             dup2(out[1], 1);
             dup2(out[1], 2);
-            const int null = open("/dev/null", O_RDONLY);
-            if (null >= 0) dup2(null, 0);
+            const int null = open("/dev/null", O_RDONLY | O_CLOEXEC);
+            if (null >= 0) { dup2(null, 0); if (null > 2) close(null); }
             close(out[0]);
             close(out[1]);
             execvp(args[0], args.data());
@@ -186,7 +197,7 @@ struct Downloader {
         close(out[1]);
         {
             std::lock_guard<std::mutex> lock(mutex);
-            if (Job* j = find(id)) { j->pid = pid; if (j->state == Job::Cancelled) kill(pid, SIGTERM); }
+            if (Job* j = find(id)) { j->pid = pid; if (j->state == Job::Cancelled) killGroup(pid); }
         }
         std::string pending;
         char buf[4096];

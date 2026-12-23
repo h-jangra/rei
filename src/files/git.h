@@ -28,7 +28,9 @@ bool isRepoRoot(const std::string& folder) {
 }
 
 std::vector<std::string> gitCommand(const std::string& root, std::vector<std::string> args) {
-    std::vector<std::string> argv = {"env", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "git", "-C", root, "--no-pager"};
+    std::vector<std::string> argv = {"env", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "git", "-C", root, "--no-pager",
+                                     "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+                                     "-c", "diff.external=", "-c", "core.pager=cat"};
     argv.insert(argv.end(), args.begin(), args.end());
     return argv;
 }
@@ -84,7 +86,7 @@ void refreshRepository(const std::string& root, GitSnapshot& snapshot) {
     }
     gitm::Info& info = snapshot.info;
     gitm::parseStatus(gitOutput(root, {"status", "--porcelain"}), info);
-    gitm::parseShortstat(gitOutput(root, {"diff", "HEAD", "--shortstat"}), info);
+    gitm::parseShortstat(gitOutput(root, {"diff", "HEAD", "--no-ext-diff", "--no-textconv", "--shortstat"}), info);
 }
 
 void gitWake() { const char c = 1; if (g_wakeFd >= 0 && write(g_wakeFd, &c, 1) < 0) {} }

@@ -294,7 +294,7 @@ void drawSpecialWorkspace(cairo_t* cr, PangoContext* context, const Bar& bar, co
     const bool closed = badge == HitSpecialWsClosed;
     const bool localUnfocused = badge == HitSpecialWsCompact && bar.connector != monitors.focusedConnector && monitors.special.contains(bar.connector);
     const Color fg = app.color(name ? "on_primary_container" : localUnfocused ? "on_secondary_container" : "on_surface_variant");
-    roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kSmall);
+    roundedRect(cr, r.x, r.y, r.w, r.h, r.h / 2);
     setSource(cr, app.color(name ? "primary_container" : localUnfocused ? "secondary_container" : "surface_container_high"));
     cairo_fill(cr);
     PangoLayout* layout = wsSpecialLayout(context);

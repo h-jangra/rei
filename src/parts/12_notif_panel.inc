@@ -61,20 +61,9 @@ void drawNotifPanel(App& app) {
     if (P.rendering.defer([&app] { drawNotifPanel(app); })) return;
     const int W = kPanelSurfW, H = kPanelSurfH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&P.rendering, true, app.shm, W, H, P.scale.factor(), "rei-notif-panel")) return;
-    cairo_t* windowCr = mkcr(frame.pixels().surface);
-    const double rev = std::max(0.0, P.anim.reveal);
-    double ph = P.pillHeight > 0 ? P.pillHeight : 190;
-    double py = P.originY > 0 ? P.originY : (P.anchoredBottom ? H - kPanelRoom - ph : kPanelRoom);
-    const std::string nkey = std::to_string(app.notifs.size()) + ":" + std::to_string(P.hoverId) + ":" + std::to_string(P.hoverButton) + ":" + std::to_string(static_cast<int>(P.scroll)) + ":" + std::to_string(app.cfg.doNotDisturb);
-    static std::string lastNpKey;
-    const bool npDynamic = P.band.busy();
-    if (!npDynamic && nkey != lastNpKey) { lastNpKey = nkey; P.rendering.invalidateCache(); }
-    double growOx = 0, growOy = 0;
-    popGrowOrigin(app, P.pillX, py, kPanelW, ph, P.along, growOx, growOy);
-    popPaintCached(P.rendering, windowCr, P.scale.factor(), P.anim.phase, rev, growOx, growOy,
-                   P.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8),
-                   0, 0, W, H, W / 2.0, H / 2.0, [&](cairo_t* cr) {
+    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "rei-notif-panel")) return;
+    cairo_t* cr = mkcr(frame.pixels().surface);
+    popGroupBegin(cr);
 
     PangoLayout* layout = pango_cairo_create_layout(cr);
     auto useFont = [&](const char* name) {
@@ -97,14 +86,12 @@ void drawNotifPanel(App& app) {
         maxViewport = std::min(maxViewport, std::max(0.0, P.side.length - 2 * P.side.inset - kPanelHeaderH - kPanelItemPad));
     const double viewportH = std::min(maxViewport, empty ? 190.0 - kPanelItemPad : contentH);
     const double listH = viewportH + kPanelItemPad;
-    const double phLocal = kPanelHeaderH + listH;
-    ph = phLocal;
+    const double ph = kPanelHeaderH + listH;
     P.contentH = contentH;
     P.maxScroll = std::max(0.0, contentH - viewportH);
     P.scroll = std::clamp(P.scroll, 0.0, P.maxScroll);
 
-    const double pyLocal = P.side.length > 0 ? barPopupSideCardY(P.side, ph) : P.anchoredBottom ? H - kPanelRoom - ph : kPanelRoom;
-    py = pyLocal;
+    const double py = P.side.length > 0 ? barPopupSideCardY(P.side, ph) : P.anchoredBottom ? H - kPanelRoom - ph : kPanelRoom;
     if (!P.shadow || P.shadowH != static_cast<int>(ph)) {
         if (P.shadow) cairo_surface_destroy(P.shadow);
         P.shadow = makeShadowMask(kPanelW, ph, kPanelRadius);
@@ -337,20 +324,20 @@ void drawNotifPanel(App& app) {
     P.pillHeight = ph;
 
     g_object_unref(layout);
-    }, !npDynamic);
+    const double rev = std::max(0.0, P.anim.reveal);
     double ox = 0, oy = 0;
-    popGrowOrigin(app, P.pillX, P.originY, kPanelW, P.pillHeight > 0 ? P.pillHeight : ph, P.along, ox, oy);
-    cairo_destroy(windowCr);
+    popGrowOrigin(app, P.pillX, py, kPanelW, ph, P.along, ox, oy);
+    cairo_identity_matrix(cr);
+    if (rev > 0.001) popGroupEnd(cr, rev, ox, oy, P.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8));
+    else cairo_pattern_destroy(cairo_pop_group(cr));
+    cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    const std::string blurSig = (rev >= 1.0 && P.anim.phase == kPopOpen) ? ("np:" + std::to_string(static_cast<int>(P.pillX)) + "," + std::to_string(static_cast<int>(P.originY)) + ":" + std::to_string(static_cast<int>(P.pillHeight))) : "";
-    updateBlurRegionCached(app, P.surface, P.blur, blurSig, W, H, [&](cairo_t* m) {
-        if (rev <= 0.001) return;
-        popPaintMask(m, rev, ox, oy, P.pillX + kPanelW / 2.0, P.originY + P.pillHeight / 2.0, [&] {
-            cairo_translate(m, P.pillX, P.originY);
-            roundedRect(m, 0, 0, kPanelW, ph, kPanelRadius);
-            cairo_fill(m);
-        });
+    const std::string sig = "np:" + std::to_string(static_cast<int>(P.pillX)) + "," + std::to_string(static_cast<int>(P.originY)) + ":" + std::to_string(static_cast<int>(P.pillHeight)) + ":" + std::to_string(static_cast<int>(py)) + "x" + std::to_string(static_cast<int>(ph));
+    updateBlurRegionPop(app, P.surface, P.blur, sig, rev, ox, oy, W, H, [&](cairo_t* m) {
+        cairo_translate(m, P.pillX, py);
+        roundedRect(m, 0, 0, kPanelW, ph, kPanelRadius);
+        cairo_fill(m);
     });
     frame.present(&P.rendering, P.surface, buffer, P.scale);
 }
@@ -458,7 +445,8 @@ void tickNotifPanel(App& app, std::chrono::steady_clock::time_point now) {
 std::chrono::steady_clock::time_point notifPanelWake(const App& app) {
     const NotifPanel& P = app.panel;
     if (!P.open() || !P.configured) return std::chrono::steady_clock::time_point::max();
-    return popupAnimWake(P.rendering, P.anim.phase, P.anim.settleAt, P.band.busy(), app, std::chrono::steady_clock::now());
+    const auto now = std::chrono::steady_clock::now(), wake = popWake(P.anim.phase, P.anim.settleAt, now, frameStepMs(app));
+    return P.band.busy() ? std::min(wake, now + std::chrono::milliseconds(16)) : wake;
 }
 
 void alarmStop();  // (14u_timers.inc)

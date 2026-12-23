@@ -106,10 +106,14 @@ void loadXbps() {
     g.loadedXbps = false;
     std::thread([] {
         bool ok = false;
-        auto all = sw::parseXbpsInstalled(runCapture({"env", "LC_ALL=C", "xbps-query", "-l"}, 30000, ok));
-        // The size of what is installed (the package database in one call), so Size sorting has something to sort.
-        const auto sizes = sw::parseXbpsInstalledSizes(runCapture({"env", "LC_ALL=C", "xbps-query", "-s", "", "-p", "installed_size"}, 30000, ok));
-        for (Pkg& p : all) if (const auto it = sizes.find(p.id); it != sizes.end()) p.installedSize = it->second;
+        // xhog (xtools) lists every installed package and its size in one fast pass; xbps-query when it is not there.
+        std::vector<Pkg> all = haveTool("xhog") ? sw::parseXhog(runCapture({"xhog"}, 30000, ok)) : std::vector<Pkg>();
+        if (all.empty()) {
+            all = sw::parseXbpsInstalled(runCapture({"env", "LC_ALL=C", "xbps-query", "-l"}, 30000, ok));
+            // The size of what is installed (the package database in one call), so Size sorting has something to sort.
+            const auto sizes = sw::parseXbpsInstalledSizes(runCapture({"env", "LC_ALL=C", "xbps-query", "-s", "", "-p", "installed_size"}, 30000, ok));
+            for (Pkg& p : all) if (const auto it = sizes.find(p.id); it != sizes.end()) p.installedSize = it->second;
+        }
         std::set<std::string> manual;
         for (const std::string& l : sw::lines(runCapture({"env", "LC_ALL=C", "xbps-query", "-m"}, 15000, ok))) {
             std::istringstream in(l);
@@ -119,6 +123,13 @@ void loadXbps() {
         std::map<std::string, const Pkg*> byName;
         std::vector<Pkg> installed;
         for (const Pkg& p : all) { byName[p.id] = &p; if (manual.empty() || manual.count(p.id)) installed.push_back(p); }
+        // The list shows before the updates are looked for: that check fetches the repository index and can be slow.
+        post([installed = std::move(installed)]() mutable {
+            g.xbpsInstalled = std::move(installed);
+            g.loadedXbps = true;
+            rebuildIndex();
+            g.dirty = true;
+        });
         // updates against a freshly fetched index (in memory only); fall back to the cached one when offline
         auto updates = sw::parseXbpsUpdates(runCapture({"xbps-install", "-Mun"}, 120000, ok));
         if (!ok && updates.empty()) updates = sw::parseXbpsUpdates(runCapture({"xbps-install", "-un"}, 120000, ok));
@@ -129,11 +140,9 @@ void loadXbps() {
                 if (p.origin.empty()) p.origin = it->second->origin;
             }
         }
-        post([installed = std::move(installed), updates = std::move(updates)]() mutable {
-            g.xbpsInstalled = std::move(installed);
+        post([updates = std::move(updates)]() mutable {
             g.updXbps = std::move(updates);
             g.loadingXbps = false;
-            g.loadedXbps = true;
             rebuildIndex();
             g.dirty = true;
         });
@@ -221,7 +230,6 @@ void openDetail(const Pkg& p) {
     g.detailInstalledVersion.clear();
     const uint64_t serial = ++g.detailSerial;
     g.detailOpen = true;
-    g.detailInfo.clear();
     g.detailLoading = false;
     if (p.src == Source::Xbps) {
         if (!sw::validPackageName(p.id)) return;
@@ -279,8 +287,8 @@ std::vector<std::string> jobArgv(const Job& j) {
 // Keep the package tools' normal confirmation prompts while logging output in the app.
 // Authentication stays with Polkit. Input is limited to package confirmations and numeric choices.
 bool runTransactionCommand(const std::vector<std::string>& command) {
-    std::vector<std::string> env = {"env", "-u", "PACMAN_AUTH", "TERM=dumb", "LC_ALL=C", "PAGER=/usr/bin/cat",
-        "PARU_PAGER=/usr/bin/cat", "GIT_PAGER=/usr/bin/cat"};
+    std::vector<std::string> env = {"env", "TERM=dumb", "LC_ALL=C", "PAGER=/usr/bin/cat",
+        "GIT_PAGER=/usr/bin/cat"};
     env.insert(env.end(), command.begin(), command.end());
     std::vector<char*> argv;
     for (std::string& arg : env) argv.push_back(arg.data());
@@ -449,11 +457,10 @@ size_t nextChar(const std::string& s, size_t i) { if (i >= s.size()) return s.si
 
 void closeTopDialog() {
     if (g.transactionOpen) { if (!g.jobRunning) { if (g.popup) g.running = false; else g.transactionOpen = false; } }
-    else if (g.helpOpen) g.helpOpen = false;
     else if (g.detailOpen) g.detailOpen = false;
     g.dirty = true;
 }
-bool dialogsOpen() { return g.transactionOpen || g.helpOpen || g.detailOpen; }
+bool dialogsOpen() { return g.transactionOpen || g.detailOpen; }
 
 // Closing during a job stops the package manager first (its process group), then leaves once it is gone.
 void requestClose() {
@@ -482,6 +489,7 @@ bool handleKey(uint32_t key) {
         return false;
     }
     if (g.transactionOpen) {
+        if (!g.jobRunning && (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter)) { closeTopDialog(); return false; }
         const auto prompt = sw::packagePrompt(g.transactionPartial);
         if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) sendTransactionReply(g.transactionInput);
         else if (prompt == sw::Prompt::YesNo && (sym == XKB_KEY_y || sym == XKB_KEY_n)) {
@@ -567,7 +575,6 @@ void onClick(uint32_t button) {
 
     if (g.detailOpen) {
         const Pkg p = g.detail;
-        if (g.helpOpen) return;
         if (id == BtnClose) g.running = false;
         else if (id == PackageWebsite && hasPackageWebsite(p)) {
             spawn({"xdg-open", p.url});
@@ -582,9 +589,9 @@ void onClick(uint32_t button) {
         g.dirty = true;
         return;
     }
-    if (g.helpOpen) return;
     switch (id) {
         case BtnClose: g.running = false; break;
+        case BtnSettings: goToTab(g.tab == Tab::Settings ? Tab::Discover : Tab::Settings); break;
         case SearchClear: g.query.clear(); g.cursor = 0; queryChanged(); break;
         case SearchBox: break;
         case TabBtn: goToTab(static_cast<Tab>(arg)); break;

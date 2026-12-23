@@ -4,6 +4,10 @@
 #include <fstream>
 
 #include "../../src/editor/document.h"
+#include "../../src/editor/markdown.h"
+#include "../../src/editor/vim.h"
+#include "../../src/gui/trash.h"
+#include "../../src/vaults.h"
 
 static int failures = 0;
 #define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAILED line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
@@ -159,12 +163,264 @@ static void testFiles() {
     unlink(file.c_str()); unlink((dir + "/bad.txt").c_str()); unlink((dir + "/bin.dat").c_str()); rmdir(dir.c_str());
 }
 
+static void testMarkdown() {
+    // Presentation frontmatter detection
+    {
+        std::vector<std::string> lines = {
+            "---", "title: \"Hello Deck\"", "author: Ada # lead", "theme: dark", "transition: fade", "presentation: true", "---",
+            "# Slide 1", "Body", "---", "# Slide 2", "```md", "---", "```", "After fence", "---", "Slide 3"
+        };
+        const PresMeta pm = parsePresentationMeta(lines);
+        CHECK(pm.hasFrontmatter && pm.fmEndLine == 6 && pm.valid);
+        CHECK(pm.title == "Hello Deck" && pm.author == "Ada" && pm.theme == "dark" && pm.transition == "fade");
+        const auto slides = splitSlides(lines, pm);
+        CHECK(slides.size() == 3);
+        CHECK(slides[1].find("After fence") != std::string::npos);  // --- inside code fence must not split
+    }
+    {
+        // Explicitly disabled frontmatter must NOT show Play button
+        std::vector<std::string> off = {"---", "title: Draft", "theme: dark", "presentation: false", "---", "# Hi"};
+        CHECK(!parsePresentationMeta(off).valid);
+        // Non-presentation YAML frontmatter (e.g. blog post with title + date) must NOT enable presentation
+        std::vector<std::string> blog = {"---", "title: Notes", "date: 2026-01-01", "---", "Hello"};
+        const PresMeta bp = parsePresentationMeta(blog);
+        CHECK(bp.hasFrontmatter && !bp.valid);
+        // Unclosed frontmatter is ignored
+        std::vector<std::string> unclosed = {"---", "title: Oops", "presentation: true"};
+        CHECK(!parsePresentationMeta(unclosed).hasFrontmatter);
+        // Implicit presentation when title + theme/transition are present
+        std::vector<std::string> implicit = {"---", "title: Talk", "theme: accent", "---", "# Intro"};
+        CHECK(parsePresentationMeta(implicit).valid);
+        // Generated Create Slides template has valid frontmatter and 3 slides
+        Doc tplDoc;
+        tplDoc.insertText(mdSlidesTemplate(), 0);
+        const PresMeta tpm = parsePresentationMeta(tplDoc.lines);
+        CHECK(tpm.hasFrontmatter && tpm.valid && tpm.transition == "fade");
+        CHECK(splitSlides(tplDoc.lines, tpm).size() == 3);
+    }
+    // Headings & rules & fences
+    {
+        size_t start = 0;
+        CHECK(mdHeadingLevel("## Sub", &start) == 2 && start == 3);
+        CHECK(mdHeadingLevel("#NoSpace") == 0);
+        CHECK(mdIsRuleLine("---") && mdIsRuleLine("* * *") && !mdIsRuleLine("--"));
+        char ch = 0; std::string lang;
+        CHECK(mdIsFenceLine("```cpp", &ch, &lang) && ch == '`' && lang == "cpp");
+    }
+    // Images
+    {
+        std::string alt, path;
+        CHECK(mdParseImageLine("![Logo](assets/logo.png)", alt, path) && alt == "Logo" && path == "assets/logo.png");
+        CHECK(mdParseImageLine("![Shot](img.png \"Caption\")", alt, path) && path == "img.png");
+        CHECK(!mdParseImageLine("text ![a](b.png)", alt, path));
+    }
+    // Tables + round-trip serializer
+    {
+        std::vector<std::string> tblLines = {"| A | B | C |", "| :--- | :---: | ---: |", "| 1 | a\\|b | 3 |", ""};
+        MdTable tbl;
+        CHECK(mdParseTableAt(tblLines, 0, tbl));
+        CHECK(tbl.startLine == 0 && tbl.endLine == 2);
+        CHECK(tbl.header.size() == 3 && tbl.aligns[0] == 0 && tbl.aligns[1] == 1 && tbl.aligns[2] == 2);
+        CHECK(tbl.rows.size() == 1 && tbl.rows[0][1] == "a|b");
+        const std::string ser = mdFormatTable(tbl);
+        CHECK(ser == "| A | B | C |\n| --- | :---: | ---: |\n| 1 | a\\|b | 3 |");
+        mdTableInsertRow(tbl, 0);
+        CHECK(tbl.rows.size() == 2 && tbl.rows[0].size() == 3 && tbl.rows[0][0].empty());
+        mdTableInsertCol(tbl, 1);
+        CHECK(tbl.header.size() == 4 && tbl.header[1] == "Column" && tbl.rows[1].size() == 4);
+        CHECK(mdTableDeleteRow(tbl, 0) && tbl.rows.size() == 1);
+        CHECK(mdTableDeleteCol(tbl, 1) && tbl.header.size() == 3);
+        CHECK(!mdTableDeleteCol(tbl, 0) || tbl.header.size() == 2);
+        CHECK(mdTableDeleteCol(tbl, 0) && tbl.header.size() == 1);
+        CHECK(!mdTableDeleteCol(tbl, 0));  // never delete the last remaining column
+        // Structural table edit via Doc::replaceRange is cleanly undoable in one step.
+        Doc td;
+        td.lines = {"| H1 | H2 |", "| --- | --- |", "| a | b |"};
+        MdTable dt;
+        CHECK(mdParseTableAt(td.lines, 0, dt));
+        mdTableInsertRow(dt, 1);
+        td.replaceRange({dt.startLine, 0}, {dt.endLine, static_cast<int>(td.lines[dt.endLine].size())}, mdFormatTable(dt), true, 0);
+        CHECK(td.lineCount() == 4);
+        CHECK(td.undo() && td.lineCount() == 3 && td.lines[2] == "| a | b |");
+        CHECK(td.redo() && td.lineCount() == 4);
+    }
+    // Inline live-preview mapping: hidden, all-revealed, element-level cursorCol reveal, ==highlight==, and exact heading/list/quote offsets
+    {
+        const std::string raw = "hi **bold** [lnk](https://x.io) `c` ~~no~~ ==hl== *it*";
+        std::string out; std::vector<int> map; std::vector<InlineSpan> spans;
+        mdFormatInlineMapped(raw, 0, raw.size(), out, map, spans, false, -1);
+        CHECK(out == "hi bold lnk c no hl it");
+        CHECK(map.size() == out.size());
+        CHECK(map[3] == 5);  // 'b' of bold maps back to byte 5 in raw
+        bool sawHl = false;
+        for (const auto& sp : spans) if (sp.kind == InlineKind::Highlight && out.substr(sp.start, sp.end - sp.start) == "hl") sawHl = true;
+        CHECK(sawHl);
+        // Cursor inside ==hl== reveals ONLY ==...== delimiters!
+        out.clear(); map.clear(); spans.clear();
+        mdFormatInlineMapped(raw, 0, raw.size(), out, map, spans, false, 46);
+        CHECK(out == "hi bold lnk c no ==hl== it");
+        out.clear(); map.clear(); spans.clear();
+        mdFormatInlineMapped(raw, 0, raw.size(), out, map, spans, true);
+        CHECK(out == raw);
+        CHECK(map[5] == 5);
+        // Element-level: cursor inside **bold** reveals ONLY **...**, keeping link/code/strike/highlight/italic rendered!
+        out.clear(); map.clear(); spans.clear();
+        mdFormatInlineMapped(raw, 0, raw.size(), out, map, spans, false, 6);
+        CHECK(out == "hi **bold** lnk c no hl it");
+        // Heading / list / blockquote / checkbox exact raw offset regression test (must NOT double-add prefix offset!)
+        const std::string h = "## Title";
+        size_t hs = 0;
+        CHECK(mdHeadingLevel(h, &hs) == 2 && hs == 3);
+        out.clear(); map.clear(); spans.clear();
+        mdFormatInlineMapped(h, hs, h.size(), out, map, spans, false, -1);
+        CHECK(out == "Title" && map[0] == 3 && map[2] == 5 && map[4] == 7);
+        const std::string cb = "- [x] Done";
+        out.clear(); map.clear(); spans.clear();
+        mdFormatInlineMapped(cb, 6, cb.size(), out, map, spans, false, -1);
+        CHECK(out == "Done" && map[0] == 6 && map[3] == 9);
+    }
+    // Sidebar filename & path safety validation
+    {
+        CHECK(validEntryName("notes.md") && validEntryName("src"));
+        CHECK(!validEntryName("") && !validEntryName("  ") && !validEntryName(".") && !validEntryName("..") && !validEntryName("a/b"));
+        CHECK(mdIsSameOrSubdir("/a/foo", "/a/foo"));
+        CHECK(mdIsSameOrSubdir("/a/foo", "/a/foo/bar"));
+        CHECK(!mdIsSameOrSubdir("/a/foo", "/a/foobar"));
+        CHECK(!mdIsSameOrSubdir("/a/foo", "/a/other"));
+        std::string ext;
+        CHECK(mdSplitExtStem("note.md", false, ext) == "note" && ext == ".md");
+        CHECK(mdSplitExtStem(".env", false, ext) == ".env" && ext.empty());
+        CHECK(mdSplitExtStem("v1.0", true, ext) == "v1.0" && ext.empty());
+    }
+    // Indentation detection
+    {
+        Doc s2; s2.lines = {"fn a() {", "  x();", "  y();", "}"}; s2.detectIndent();
+        CHECK(!s2.useTabs && s2.indentWidth == 2);
+        Doc s4; s4.lines = {"fn a() {", "    x();", "    y();", "}"}; s4.detectIndent();
+        CHECK(!s4.useTabs && s4.indentWidth == 4);
+        Doc tb; tb.lines = {"fn a() {", "\tx();", "\ty();", "}"}; tb.detectIndent();
+        CHECK(tb.useTabs);
+    }
+}
+
+static void testVaultsAndTrash() {
+    const std::string base = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/rei-vt-" + std::to_string(getpid());
+    const std::string vdir = base + "/myvault";
+    std::filesystem::create_directories(vdir);
+
+    // Vaults persistence round-trip & empty Markdown creation
+    {
+        const std::string store = base + "/notes-vaults.txt";
+        std::vector<reivaults::Vault> vs;
+        std::string active;
+        CHECK(reivaults::add(vs, vdir));
+        CHECK(!reivaults::add(vs, vdir));  // dedupe
+        active = reivaults::canonicalDir(vdir);
+        CHECK(reivaults::rename(vs, vdir, "Work"));
+        CHECK(reivaults::save(store, vs, active));
+        std::vector<reivaults::Vault> loaded;
+        std::string loadedAct;
+        reivaults::load(store, loaded, loadedAct);
+        CHECK(loaded.size() == 1 && loaded[0].name == "Work" && loadedAct == active);
+        std::string p1, p2, err;
+        CHECK(reivaults::createEmptyMarkdown(vdir, p1, err));
+        CHECK(reivaults::createEmptyMarkdown(vdir, p2, err));
+        CHECK(p1 != p2 && std::filesystem::exists(p1) && std::filesystem::exists(p2));
+        CHECK(reivaults::remove(loaded, vdir, loadedAct));
+        CHECK(loaded.empty() && std::filesystem::is_directory(vdir));  // remove never deletes files
+    }
+
+    // XDG Trash (isolated via XDG_DATA_HOME)
+    {
+        const char* prev = std::getenv("XDG_DATA_HOME");
+        const std::string keep = prev ? prev : "";
+        const std::string xdg = base + "/xdg";
+        setenv("XDG_DATA_HOME", xdg.c_str(), 1);
+        const std::string f = vdir + "/note.md";
+        { std::ofstream out(f); out << "hello"; }
+        std::string err;
+        CHECK(reitrash::moveToTrash(f, err));
+        CHECK(!std::filesystem::exists(f));
+        CHECK(std::filesystem::exists(xdg + "/Trash/files/note.md"));
+        CHECK(std::filesystem::exists(xdg + "/Trash/info/note.md.trashinfo"));
+        if (prev) setenv("XDG_DATA_HOME", keep.c_str(), 1);
+        else unsetenv("XDG_DATA_HOME");
+    }
+
+    std::error_code ec;
+    std::filesystem::remove_all(base, ec);
+}
+
+static void testVim() {
+    Doc d;
+    d.lines = {"  hello world", "second line", "third"};
+    VimState v;
+    // Disabled by default: never consumes keys.
+    CHECK(!v.enabled);
+    CHECK(!v.handleKey(d, XKB_KEY_j, false, false, nullptr, nullptr));
+
+    v.enabled = true;
+    CHECK(v.isBlockCursor());
+    // Motions: l, w, b, 0, $, gg, G
+    CHECK(v.handleKey(d, XKB_KEY_I, false, true, nullptr, nullptr));
+    CHECK(v.mode == VimMode::Insert && !v.isBlockCursor() && d.cur == (Pos{0, 2}));  // first non-blank
+    CHECK(v.handleKey(d, XKB_KEY_Escape, false, false, nullptr, nullptr));
+    CHECK(v.mode == VimMode::Normal && d.cur == (Pos{0, 1}));
+    CHECK(v.handleKey(d, XKB_KEY_A, false, true, nullptr, nullptr));
+    CHECK(v.mode == VimMode::Insert && d.cur == (Pos{0, 13}));  // end of line
+    // Zero-latency jk chord exits Insert mode and removes the 'j'.
+    const auto t0 = VimState::Clock::now();
+    CHECK(!v.tryInsertChord(d, "j", t0));
+    d.insertText("j", 1);
+    CHECK(v.tryInsertChord(d, "k", t0 + std::chrono::milliseconds(80)));
+    CHECK(v.mode == VimMode::Normal && d.lines[0] == "  hello world");
+    // kj chord too.
+    CHECK(v.handleKey(d, XKB_KEY_A, false, true, nullptr, nullptr));
+    CHECK(!v.tryInsertChord(d, "k", t0));
+    d.insertText("k", 1);
+    CHECK(v.tryInsertChord(d, "j", t0 + std::chrono::milliseconds(80)));
+    CHECK(v.mode == VimMode::Normal && d.lines[0] == "  hello world");
+    // gg / G / dd / p / u / Ctrl+r
+    v.handleKey(d, XKB_KEY_G, false, true, nullptr, nullptr);
+    CHECK(d.cur.line == 2);
+    v.handleKey(d, XKB_KEY_g, false, false, nullptr, nullptr);
+    v.handleKey(d, XKB_KEY_g, false, false, nullptr, nullptr);
+    CHECK(d.cur == (Pos{0, 0}));
+    v.handleKey(d, XKB_KEY_j, false, false, nullptr, nullptr);
+    v.handleKey(d, XKB_KEY_d, false, false, nullptr, nullptr);
+    v.handleKey(d, XKB_KEY_d, false, false, nullptr, nullptr);
+    CHECK(d.lineCount() == 2 && d.lines[1] == "third");
+    v.handleKey(d, XKB_KEY_p, false, false, nullptr, nullptr);
+    CHECK(d.lineCount() == 3 && d.lines[2] == "second line");
+    v.handleKey(d, XKB_KEY_u, false, false, nullptr, nullptr);
+    CHECK(d.lineCount() == 2);
+    v.handleKey(d, XKB_KEY_r, true, false, nullptr, nullptr);
+    CHECK(d.lineCount() == 3);
+    // Visual mode character-wise select + yank + delete
+    v.handleKey(d, XKB_KEY_0, false, false, nullptr, nullptr);
+    v.handleKey(d, XKB_KEY_v, false, false, nullptr, nullptr);
+    v.handleKey(d, XKB_KEY_l, false, false, nullptr, nullptr);
+    v.handleKey(d, XKB_KEY_l, false, false, nullptr, nullptr);
+    CHECK(v.mode == VimMode::Visual && d.selectedText() == "se");
+    v.handleKey(d, XKB_KEY_d, false, false, nullptr, nullptr);
+    CHECK(v.mode == VimMode::Normal && v.yank == "se" && d.lines[2] == "cond line");
+    // Vim `/` find and Ctrl+D / Ctrl+U half-page callbacks
+    int finds = 0, halfSum = 0;
+    CHECK(v.handleKey(d, XKB_KEY_slash, false, false, nullptr, nullptr, nullptr, [&] { finds++; }, [&](int dir) { halfSum += dir; }));
+    CHECK(v.handleKey(d, XKB_KEY_d, true, false, nullptr, nullptr, nullptr, [&] { finds++; }, [&](int dir) { halfSum += dir; }));
+    CHECK(v.handleKey(d, XKB_KEY_u, true, false, nullptr, nullptr, nullptr, [&] { finds++; }, [&](int dir) { halfSum += dir; }));
+    CHECK(finds == 1 && halfSum == 0);
+}
+
 int main() {
     testSyntax();
     testEditing();
     testLines();
     testFind();
     testFiles();
+    testMarkdown();
+    testVaultsAndTrash();
+    testVim();
     if (failures) { std::fprintf(stderr, "%d checks failed\n", failures); return 1; }
     std::puts("editor: all checks passed");
     return 0;

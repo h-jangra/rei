@@ -81,6 +81,7 @@ KEYS = {
     "trackpadNatural": ("bool", ("trackpad_natural_scrolling",)),
     "tapToClick": ("bool", ("tap_to_click",)),
     "cursorSize": ("int", 8, 64, ("cursor_size",)),
+    "monitorScale": ("monitorScale", 50, 300, ("monitor_rule",)),
 }
 ANIM_KEYS = ("animation_duration_move", "animation_duration_open", "animation_duration_tag", "animation_duration_close")
 ANIM_PRESETS = {
@@ -199,9 +200,80 @@ def convert_conf(raw, kind):
     return raw
 
 
+# ---- monitor scale: a monitor_rule in rei.toml (name:<monitor>,scale:<n>)
+def monitors():
+    """(name, scale, focused) of each monitor from mmsg, or [] outside a Mango session."""
+    try:
+        out = subprocess.run(["mmsg", "get", "all-monitors"], capture_output=True, text=True, timeout=5).stdout
+        return [(str(m.get("name", "")), float(m.get("scale") or 1), bool(m.get("active"))) for m in json.loads(out).get("monitors", [])]
+    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError, TypeError):
+        return []
+
+
+def current_monitor():
+    """(name, scale) of the focused monitor, or the first one."""
+    mons = monitors()
+    name, scale, _ = next((m for m in mons if m[2]), mons[0] if mons else ("", 1, True))
+    return name, scale
+
+
+def rule_fields(rule):
+    return [tuple(t.split(":", 1)) for t in rule.split(",") if ":" in t]
+
+
+def rule_matches(rule, name):
+    fields = dict(rule_fields(rule))
+    if "name" in fields:
+        try:
+            return re.search(fields["name"], name) is not None
+        except re.error:
+            return fields["name"] == name
+    return not any(k in fields for k in ("make", "model", "serial"))
+
+
+def set_rule_scale(lines, name, scale):
+    """Set scale on the first monitor_rule that matches `name` (or add one), as one TOML key in [global]. scale None removes it."""
+    # shortcut: one monitor_rule per line, fields split on commas; a multi-line array is left alone (and the
+    # change is refused by the validation), split it if a config ever writes one.
+    start, end = find_global_span(lines, True)
+    if start is None:
+        lines[0:0] = ["[global]"]
+        start, end = 0, 1
+    rules = []
+    for line in lines[start:end]:
+        m = re.match(r"\s*monitor_rule\s*=\s*(.+)$", line)
+        if not m:
+            continue
+        try:
+            v = tomllib.loads("v = " + m.group(1))["v"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        rules += [v] if isinstance(v, str) else [str(x) for x in v] if isinstance(v, list) else []
+    idx = next((i for i, r in enumerate(rules) if rule_matches(r, name)), None)
+    if idx is None:
+        if scale is not None:
+            rules.append("name:^%s$,scale:%g" % (re.escape(name or ".*").replace("\\-", "-"), scale))
+    else:
+        fields = [f for f in rule_fields(rules[idx]) if f[0] != "scale"]
+        if scale is not None:
+            fields.append(("scale", "%g" % scale))
+        if any(k not in ("name", "make", "model", "serial") for k, _ in fields):
+            rules[idx] = ",".join("%s:%s" % f for f in fields)
+        else:
+            del rules[idx]
+    lines = [l for i, l in enumerate(lines) if i not in range(start, end) or not re.match(r"\s*monitor_rule\s*=", l)]
+    start, end = find_global_span(lines, True)
+    if rules:
+        rendered = json.dumps(rules[0]) if len(rules) == 1 else "[" + ", ".join(json.dumps(r) for r in rules) + "]"
+        lines.insert(end, "monitor_rule = " + rendered)
+    return lines
+
+
 def dump_value(key, glob):
     spec = KEYS[key]
     kind = spec[0]
+    if kind == "monitorScale":
+        return str(round(current_monitor()[1] * 100))
     if kind == "anim":
         if not glob.get("animations", DEFAULTS["animations"]):
             return "off"
@@ -394,6 +466,8 @@ def save_rei(get_lines):
 def parse_value(key, raw):
     spec = KEYS[key]
     kind = spec[0]
+    if kind == "monitorScale":
+        return max(spec[1], min(spec[2], int(float(raw)))) / 100.0
     if kind == "bool":
         return 1 if raw in ("1", "true", "on", "yes") else 0
     if kind == "int":
@@ -434,7 +508,9 @@ def cmd_set(args):
     def apply(lines, is_toml):
         for key, value in changes:
             spec = KEYS[key]
-            if spec[0] == "anim":
+            if spec[0] == "monitorScale":
+                lines = set_rule_scale(lines, current_monitor()[0], value)
+            elif spec[0] == "anim":
                 if value == "off":
                     lines = set_key(lines, "animations", render_value("animations", 0, is_toml), is_toml)
                 else:
@@ -461,6 +537,9 @@ def cmd_reset(keys):
     def apply(lines):
         for key in keys:
             spec = KEYS[key]
+            if spec[0] == "monitorScale":
+                lines = set_rule_scale(lines, current_monitor()[0], None)
+                continue
             mkeys = ANIM_KEYS + ("animations",) if spec[0] == "anim" else spec[-1]
             for mk in mkeys:
                 lines = reset_key(lines, mk, True)

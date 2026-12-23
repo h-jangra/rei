@@ -34,4 +34,4 @@ Open **Tools > Keybinds** (`SUPER + /`): search them, turn any on or off, edit o
 
 **Run a command** also offers **Choose an app**. Search your installed apps, select one, and save the keybind. The command field stays editable so you can still enter your own command.
 
-The binds live in your MangoWC config (`~/.config/mango/config.toml`) as `[bind.*]` tables. Edit them in **Settings > Mango** (Keybinds editor) or by hand; REI validates with `mango -c -d -p` before saving and reloads with `mmsg dispatch reload_config`. The repo template is `installer/templates/mango/config.toml`.
+The binds live in your MangoWC config (`~/.config/mango/config.toml`) as `[bind.*]` tables. Edit them in **Settings > Mango** (Keybinds editor) or by hand; REI validates with `mango -c -d -p` before saving and reloads with `mmsg dispatch reload_config`. The repo template is `installer/mango/config.toml`.

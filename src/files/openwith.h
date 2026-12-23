@@ -22,7 +22,7 @@ inline Parsed parse(const std::string& command, const std::string& path) {
     char quote = 0;
     for (size_t i = 0; i < command.size(); ++i) {
         const char c = command[i];
-        if (c == '\0') { out.error = "The command has an invalid character"; return out; }
+        if (c == '\0' || c == '\n' || c == '\r') { out.error = "The command has an invalid character"; return out; }
         if (quote) {
             if (c == quote) { quote = 0; started = true; }
             else if (c == '\\' && quote == '"' && i + 1 < command.size()) { word += command[++i]; started = true; }

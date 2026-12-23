@@ -5,7 +5,7 @@
 std::string tkT(const char* s) { return std::string((s)); }
 
 constexpr int kTkHistory = 60;
-constexpr double kTkSampleSec = 1.0, kTkRowH = 50, kTkChildH = 38, kTkHeadH = 60, kTkTileH = 124, kTkEdge = 14, kTkPillH = 36, kTkGap = 12;
+constexpr double kTkSampleSec = 2.0, kTkRowH = 50, kTkChildH = 38, kTkHeadH = 60, kTkTileH = 124, kTkEdge = 14, kTkPillH = 36, kTkGap = 12;
 
 struct TkProc {
     int pid = 0, ppid = 0;

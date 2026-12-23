@@ -112,12 +112,13 @@ void loadColors() {
     std::stringstream cs;
     cs << cf.rdbuf();
     const std::string ct = cs.str();
-    const size_t k = ct.find("\"uiBackground\"");
-    const size_t cm = ct.find("\"colorMode\"");
-    const bool light = cm != std::string::npos && ct.compare(ct.find('"', ct.find(':', cm)), 7, "\"light\"") == 0;
-    if (k != std::string::npos && light && ct.compare(ct.find('"', ct.find(':', k)), 7, "\"white\"") == 0)
+    std::string uiBg, colorMode;
+    jsonValue(ct, "uiBackground", uiBg);
+    jsonValue(ct, "colorMode", colorMode);
+    const bool light = colorMode == "light";
+    if (light && uiBg == "white")
         for (const char* n : {"background", "surface", "surface_container_lowest"}) g_colors[n] = {1, 1, 1};
-    if (k != std::string::npos && !light && ct.compare(ct.find('"', ct.find(':', k)), 6, "\"oled\"") == 0) {
+    if (!light && uiBg == "oled") {
         for (const char* n : {"background", "surface", "surface_dim", "surface_container_lowest"}) g_colors[n] = {0, 0, 0};
         for (const char* n : {"surface_container_low", "surface_container", "surface_container_high", "surface_container_highest", "surface_variant", "surface_bright"}) {
             auto it = g_colors.find(n);
@@ -410,8 +411,8 @@ bool pamCheck(const std::string& user, std::string password, const std::function
         }
         ok = rc == PAM_SUCCESS;
         pam_end(h, ok ? PAM_SUCCESS : PAM_AUTH_ERR);
-        if (onResult) onResult(ok);
         if (ok) unlockKeyring(password);
+        if (onResult) onResult(ok);
     } else {
         std::fprintf(stderr, "rei-lock: PAM start failed (%d) for user %s\n", startRc, user.c_str());
         if (onResult) onResult(false);
@@ -445,7 +446,12 @@ std::string fpConfDir() {
     if (fd < 0) return "";
     struct stat st {};
     if (fstat(fd, &st) != 0 || st.st_uid != geteuid()) { close(fd); return ""; }
-    const char* content = "auth sufficient pam_fprintd.so\nauth required pam_deny.so\n";
+    const char* content =
+        access("/etc/pam.d/system-local-login", R_OK) == 0
+            ? "auth sufficient pam_fprintd.so\nauth required pam_deny.so\naccount include system-local-login\n"
+        : access("/etc/pam.d/system-auth", R_OK) == 0
+            ? "auth sufficient pam_fprintd.so\nauth required pam_deny.so\naccount include system-auth\n"
+            : "auth sufficient pam_fprintd.so\nauth required pam_deny.so\naccount required pam_unix.so\n";
     const bool wrote = write(fd, content, std::strlen(content)) == static_cast<ssize_t>(std::strlen(content));
     close(fd);
     return wrote ? dir : "";
@@ -563,7 +569,6 @@ struct App {
     bool locked = false, finished = false, done = false;
     std::string password;
     enum { Idle, Checking, Wrong } status = Idle;
-    std::atomic<int> authResult{-1};
     std::atomic<bool> fingerprint{false};  // a reader with an enrolled finger was found: the finger unlocks too
     std::chrono::steady_clock::time_point lockedAt;
     LockAnim animMode = LockAnim::None;
@@ -1243,11 +1248,14 @@ void fingerprintLoop(std::string user) {
         int rc = pam_start_confdir(kFpService, user.c_str(), &conv, dir.c_str(), &h);
         if (rc == PAM_SUCCESS) {
             rc = pam_authenticate(h, 0);
+            if (rc == PAM_SUCCESS) {
+                const int acct = pam_acct_mgmt(h, 0);
+                rc = (acct == PAM_SUCCESS || acct == PAM_NEW_AUTHTOK_REQD) ? PAM_SUCCESS : acct;
+            }
             pam_end(h, rc);
         }
         if (rc == PAM_SUCCESS) {
-            g.authResult = 2;  // (2: the finger; no password to unlock the keyring with)
-            const char b = 'a';
+            const char b = '2';  // (2: the finger; no password to unlock the keyring with)
             (void)!write(g_wake[1], &b, 1);
             return;
         }
@@ -1262,15 +1270,13 @@ void fingerprintLoop(std::string user) {
 void submit() {
     if (g.password.empty() || g.status == App::Checking || g.pendingUnlock || g.unlocking) return;
     g.status = App::Checking;
-    g.authResult = -1;
     g.grid.onChecking(std::chrono::steady_clock::now());
     std::string pw = g.password;
     const std::string user = g_profile.user;
     wipeStr(g.password);
     std::thread([pw, user]() mutable {
         pamCheck(user, pw, [](bool ok) {
-            g.authResult = ok ? 1 : 0;
-            const char b = 'a';
+            const char b = ok ? '1' : '0';
             (void)!write(g_wake[1], &b, 1);
         });
         explicit_bzero(pw.data(), pw.size());
@@ -1825,15 +1831,15 @@ int main(int argc, char** argv) {
             const ssize_t n = read(g_wake[0], b, sizeof b);
             for (ssize_t i = 0; i < n; i++) {
                 if (b[i] == 'w') g.dirty = true;
-                if (b[i] == 'a') {
-                    if (g.authResult == 1 || g.authResult == 2) {
-                        if (!g.pendingUnlock && !g.unlocking) {
-                            g.pendingUnlock = true;
-                            g.grid.onUnlock(tickNow);
-                            g.dirty = true;
-                        }
-                        break;
+                if (b[i] == '1' || b[i] == '2') {
+                    if (!g.pendingUnlock && !g.unlocking) {
+                        g.pendingUnlock = true;
+                        g.grid.onUnlock(tickNow);
+                        g.dirty = true;
                     }
+                    break;
+                }
+                if (b[i] == '0' && !g.pendingUnlock && !g.unlocking) {
                     g.status = App::Wrong;
                     g.grid.onWrong(tickNow);
                     g.dirty = true;

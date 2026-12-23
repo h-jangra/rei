@@ -508,6 +508,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
             return;
         }
         else if (rh >= kHitWs && rh < kHitQuick) { if (app->hoverBar) toggleWorkspace(*app, wsIdOf(*app->hoverBar, rh - kHitWs)); }
+        else if (rh >= kHitRes && rh < kHitRes + 5) toggleTasks();
         else if (rh == HitNone && app->hoverBar)  // the empty part of the bar: the control center opens where it was clicked
             toggleControlCenter(*app, false, app->hoverBar->connector, sideBar(*app) ? app->pointerY : app->pointerX);
         else if (rh == HitNotif) setDoNotDisturb(*app, !app->cfg.doNotDisturb);  // the alternate action of each widget
@@ -549,6 +550,8 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
     const Hit hit = hitTest(*app->hoverBar, app->pointerX, app->pointerY);
     if (hit == HitIsland) {
         if (app->cfg.islandClick && !app->ic.open() && !anyPopupOpen(*app)) openIslandCard(*app, app->hoverBar);
+    } else if (hit == HitSpecialWs || hit == HitSpecialWsCompact || hit == HitSpecialWsClosed) {
+        if (wmKind() == Wm::Mango) runDetached({"mmsg", "dispatch", "toggle_scratchpad"});  // (the special workspace is the scratchpad)
     } else if (hit == HitSettings) {
         toggleSettings();
     } else if (hit == HitLauncher) {

@@ -145,7 +145,6 @@ struct MangoMonitorInfo {
     bool hasActiveClient = false;
     long long activeClientId = -1;
     std::string activeAppid, activeTitle;
-    bool hasActiveFullscreen = false, activeFullscreen = false;
 };
 
 struct MangoClientInfo {
@@ -307,11 +306,6 @@ std::vector<MangoMonitorInfo> parseMangoMonitorsJson(const std::string& json) {
                             std::string s;
                             if (mangoReadInt64(json, acp, v)) { m.activeClientId = v; return true; }
                             if (mangoReadStr(json, acp, s)) { m.activeClientId = std::strtoll(s.c_str(), nullptr, 0); return true; }
-                            return false;
-                        }
-                        if (ack == "is_fullscreen") {
-                            bool fs = false;
-                            if (mangoReadBool(json, acp, fs)) { m.hasActiveFullscreen = true; m.activeFullscreen = fs; return true; }
                             return false;
                         }
                         return false;
@@ -778,7 +772,6 @@ struct WmEvents {
     bool layout = false;
     std::string activeMonitor, tagsSig;
     long long activeClientId = -1;
-    bool hasActiveFullscreen = false, activeFullscreen = false;
     std::vector<MangoMonitorInfo> parsedMonitors;
 };
 
@@ -790,8 +783,6 @@ void mangoParseWatch(const std::string& line, WmEvents& e) {
     e.tagsSig.clear();
     e.activeMonitor.clear();
     e.activeClientId = -1;
-    e.hasActiveFullscreen = false;
-    e.activeFullscreen = false;
     for (const auto& m : e.parsedMonitors) {
         if (!m.name.empty() && !m.layoutSymbol.empty()) {
             e.monitorLayout[m.name] = m.layoutSymbol;
@@ -828,8 +819,6 @@ void mangoParseWatch(const std::string& line, WmEvents& e) {
         if (m.hasActiveClient) {
             e.activeTitle = std::pair{m.activeAppid, m.activeTitle};
             e.activeClientId = m.activeClientId;
-            e.hasActiveFullscreen = m.hasActiveFullscreen;
-            e.activeFullscreen = m.activeFullscreen;
         } else {
             e.activeTitle.reset();
         }

@@ -242,6 +242,18 @@ plan_pam() {
   else warn "no polkit PAM config found; polkit prompts may fail"; fi
 }
 
+plan_fonts() {
+  section "Fonts"
+  local dir="$ROOT/installer/fonts" dst=/usr/local/share/fonts/rei f
+  [ -d "$dir" ] || { note "no bundled fonts"; return; }
+  if ((DRY)); then note "would install the fonts in $dir to $dst"; return; fi
+  for f in "$dir"/*; do
+    [ -f "$f" ] || continue
+    sync_file "$f" "$dst/$(basename "$f")" 644 1 || fail "could not install font: $(basename "$f")"
+  done
+  command -v fc-cache >/dev/null 2>&1 && asroot fc-cache -f "$dst" >/dev/null 2>&1 || true
+}
+
 mkdir_user() {
   [ -d "$1" ] && { pass "directory $1"; return 0; }
   mkdir -p "$1"; chown_target "$1"; fixed "created $1"
@@ -359,7 +371,7 @@ plan_config() {
   else fail "could not install the runtime files in $RUNTIME"; fi
 
   mkdir_user "$CONFIG/mango"
-  local tpl="$ROOT/installer/templates/mango/config.toml" dst="$CONFIG/mango/config.toml"
+  local tpl="$ROOT/installer/mango/config.toml" dst="$CONFIG/mango/config.toml"
   if [ -f "$CONFIG/mango/config.conf" ] && [ -f "$CONFIG/mango/config.toml" ]; then
     warn "both configs exist; MangoWC uses config.conf and ignores config.toml"
   fi
@@ -404,6 +416,12 @@ plan_greetd() {
     asroot install -Dm755 "$ROOT/installer/greetd/greet-session" "$gs_dst" || { fail "could not install greet-session"; return; }
     fixed "installed greet-session"
   else pass "greet-session up to date"; fi
+  local is_dst=/usr/local/lib/rei/install-system.sh
+  if [ ! -f "$is_dst" ] || ! cmp -s "$ROOT/installer/greetd/install-system.sh" "$is_dst"; then
+    asroot mkdir -p /usr/local/lib/rei || { fail "could not create /usr/local/lib/rei"; return; }
+    asroot install -Dm755 "$ROOT/installer/greetd/install-system.sh" "$is_dst" || { fail "could not install install-system.sh"; return; }
+    fixed "installed install-system.sh"
+  else pass "install-system.sh up to date"; fi
   local conf=/etc/greetd/config.toml
   # The greeter user must really exist (greetd has no user named greetd; the
   # candidates below mirror installer/greetd/install-system.sh's greeter_user).
@@ -427,7 +445,7 @@ plan_greetd() {
     fixed "created $conf"
   elif ! cmp -s "$TMPDIR_INSTALL/config.toml" "$conf"; then
     [ -f "$conf.rei-orig" ] || asroot cp -p "$conf" "$conf.rei-orig" || { fail "could not back up $conf"; return; }
-    asroot mv "$TMPDIR_INSTALL/config.toml" "$conf" || { fail "could not install $conf"; return; }
+    asroot install -Dm644 "$TMPDIR_INSTALL/config.toml" "$conf" || { fail "could not install $conf"; return; }
     fixed "updated $conf (backup: $conf.rei-orig)"
   else pass "greetd config up to date"; fi
   local runit_dir=""
@@ -487,6 +505,10 @@ plan_verify() {
     else fail "$label: service not enabled"; fi
   done
   [ -f "$CONFIG/mango/config.toml" ] && pass "MangoWC config" || fail "MangoWC config missing"
+  for f in "$ROOT/installer/fonts"/*; do
+    [ -f "$f" ] || continue
+    [ -f "/usr/local/share/fonts/rei/$(basename "$f")" ] && pass "font $(basename "$f")" || fail "font missing: $(basename "$f")"
+  done
   [ -x "$RUNTIME/scripts/watchdog.sh" ] && pass "shell runtime files" || fail "shell runtime files missing: $RUNTIME"
   local b
   for b in rei rei-settings rei-tools rei-lock rei-greet; do
@@ -507,6 +529,10 @@ uninstall() {
     [ -f "$f" ] && { asroot mv "$f" /etc/greetd/config.toml; fixed "restored /etc/greetd/config.toml"; }
   done
   if [ -d "$RUNTIME" ]; then rm -rf "$RUNTIME"; fixed "removed $RUNTIME"; fi
+  if [ -d /usr/local/share/fonts/rei ]; then
+    asroot rm -rf /usr/local/share/fonts/rei; fixed "removed /usr/local/share/fonts/rei"
+    command -v fc-cache >/dev/null 2>&1 && asroot fc-cache -f >/dev/null 2>&1 || true
+  fi
   for f in "$DATA/applications"/rei-*.desktop; do
     [ -e "$f" ] && { rm -f "$f"; fixed "removed $f"; }
   done
@@ -543,6 +569,7 @@ plan_packages
 plan_services
 plan_audio
 plan_pam
+plan_fonts
 plan_config
 plan_greetd
 plan_build

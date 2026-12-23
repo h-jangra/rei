@@ -149,6 +149,13 @@ int main() {
     const auto startedAt = std::find(kinds.begin(), kinds.end(), Ev::Started);
     assert(failedAt != kinds.end() && startedAt != kinds.end() && failedAt < startedAt);
 
+    // Spoofed key inside auth_message must not leak secret input as visible.
+    {
+        const auto r = greetproto::parseReply(
+            "{\"auth_message\":\"x \\\"auth_message_type\\\":\\\"visible\\\"\",\"type\":\"auth_message\",\"auth_message_type\":\"secret\"}");
+        assert(r.type == "auth_message" && r.authMessageType == "secret");
+    }
+
     std::cout << "greetdata: ok\n";
     return 0;
 }

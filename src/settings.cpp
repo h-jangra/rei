@@ -62,8 +62,8 @@ static cairo_t* mkcr(cairo_surface_t* s) {
     if (!fo) {
         fo = cairo_font_options_create();
         cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
-        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
-        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
+        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_FULL);
+        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_ON);
     }
     cairo_t* c = cairo_create(s);
     cairo_set_font_options(c, fo);
@@ -184,11 +184,12 @@ std::string compositorName() {
     return "Compositor";
 }
 
-pid_t spawn(const std::vector<std::string>& args);
+pid_t spawn(const std::vector<std::string>& args, const std::string& out = "");
 std::string scriptPath(const char* name);
 bool isMangoKey(const std::string& k) { return k.compare(0, 6, "mango:") == 0; }
 std::vector<Row> mangoRows() {
     return {
+        {Slider, "mango:monitorScale", "Screen scale", "How big everything is on the screen this window is on. Saved as a monitor rule in rei.toml; the screen redraws at that scale.", {}, 100, 300, 5, "%"},
         {Slider, "mango:gapsIn", "Gaps in", "Space between windows.", {}, 0, 40, 1, "px"},
         {Info, "mango:status", "Not saved", ""},
         {Slider, "mango:gapsOut", "Gaps out", "Space between windows and the screen edge.", {}, 0, 60, 1, "px"},
@@ -261,8 +262,6 @@ std::vector<Page> makePages() {
     p.push_back({"Bar", "slider-minimalistic-horizontal", {
         {Choice, "barPosition", "Position", "Which edge of the screen the bar sits on.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
         {Choice, "barStyle", "Style", "Shape of the bar.", {{"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"hug", "Hug"}, {"notch", "Notch"}, {"split", "Split hug"}}},
-        {Choice, "barAutoHide", "Bar visibility", "Off: the bar is always shown. Auto: the bar hides while the active window of the current workspace is fullscreen or maximized; it shows when there is a floating window or no window at all.", {{"0", "Off"}, {"1", "Auto"}}},
-        {Toggle, "barHidden", "Bar manual hidden", "The bar is hidden even in Off mode. `rei bar toggle` flips it.", {}},
         {Slider, "notchWidth", "Notch width", "How wide the Notch bar is, as a share of the screen. 0 makes it only as wide as its widgets need.", {}, 0, 100, 5, "%"},
         {Slider, "islandRounding", "Island rounding", "How round the corners of each island are, as a share of its height. 50 makes them fully round.", {}, 0, 50, 1, "%"},
         {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of the bar that replaces the avatar, the clock and the media widget: the avatar and the time, or the cover and a visualizer while music plays. Island and Split hug bars only.", {}},
@@ -416,7 +415,6 @@ std::vector<Page> makePages() {
         {Toggle, "screenshotCopy", "Copy screenshots", "Also put each screenshot in the clipboard, ready to paste."},
         {Toggle, "screenshotWindows", "Select windows in snip", "Highlight windows under the pointer and browse regular and special workspaces with W."},
         {Choice, "recordFps", "Recording frame rate", "Frames per second. Automatic lets the recorder decide. It can also be changed before recording starts.", {{"0", "Auto"}, {"24", "24"}, {"30", "30"}, {"60", "60"}}},
-        {Toggle, "recordEditorCompatible", "Editor-friendly recordings", "Fix MP4 timing after recording so video editors such as Kdenlive can import the clip directly. Requires FFmpeg and a fixed recording frame rate. Audio and video are copied without re-encoding."},
         {Text, "recordDir", "Recordings folder", "Where screen recordings are saved. Empty: Videos."},
         {Toggle, "recordDesktop", "Record the computer's sound", "Include what the speakers play (music, a video, a call) in screen recordings. It can also be switched before recording starts."},
         {Toggle, "recordAudio", "Record the microphone", "Include your voice in screen recordings. With both on, the two are mixed."},
@@ -432,10 +430,9 @@ std::vector<Page> makePages() {
         {Slider, "peripheralCritical", "Critical at", "The second, urgent notification.", {}, 1, 20, 1, "%"},
     }});
     p.push_back({"General", "settings", {
-        {Text, "preferredPlayer", "Preferred player", "The music player the bar and the player card follow first."},
         {Slider, "volumeMax", "Volume limit", "The loudest the volume can be set by shell controls and volume shortcuts. Above 100% the sound can distort and hurt your ears.", {}, 30, 150, 5, "%"},
         {Slider, "volumeStep", "Volume step", "How much the volume changes per key press or wheel notch.", {}, 1, 10, 1, "%"},
-        {Slider, "safeEarphoneVolume", "Safe earphone volume", "Caps connected wired earphones and Bluetooth audio devices at this volume. 0 turns it off.", {}, 0, 50, 1, "%"},
+        {Slider, "safeEarphoneVolume", "Safe earphone volume", "Caps wired earphones and Bluetooth audio devices at this volume when they connect, so the volume you set afterwards stays. 0 turns it off.", {}, 0, 50, 1, "%"},
         {Choice, "volumeOsdPosition", "Volume OSD position", "Choose a screen edge for the volume indicator, or follow the shared OSD and Dynamic Island behavior.", {{"default", "Follow OSD settings"}, {"left", "Left"}, {"right", "Right"}, {"top", "Top"}, {"bottom", "Bottom"}}},
         {Split, "sys:sink", "Output device", "Where the sound comes out.", {}},
         {Split, "sys:source", "Input device", "The microphone that apps use by default.", {}},
@@ -490,12 +487,12 @@ std::vector<Page> makePages() {
         {Action, "avatarReset", "Default avatar", "Go back to the picture of your Quickshell config, or ~/.face.", {}, 0, 100, 1, "Reset"},
     }, false, true});
     for (auto& pg : p) {
-        if (pg.name == "General") sections(pg, {{"preferredPlayer", "Apps"}, {"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
+        if (pg.name == "General") sections(pg, {{"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
-        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"barAutoHide", "Position & Style"}, {"barHidden", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"clock24", "Time"}});
-        else if (pg.name == "Mango") sections(pg, {{"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"rule:add", "Rules"}, {"mangoImport", "Config"}});
+        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"clock24", "Time"}});
+        else if (pg.name == "Mango") sections(pg, {{"mango:monitorScale", "Display"}, {"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"rule:add", "Rules"}, {"mangoImport", "Config"}});
         else if (pg.name == "Desktop") sections(pg, {{"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
-        else if (pg.name == "System") sections(pg, {{"sys:cursor", "Cursor"}, {"sys:icons", "Icons"}, {"sys:font", "Fonts"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
+        else if (pg.name == "System") sections(pg, {{"sys:cursor", "Appearance"}, {"sys:icons", "Appearance"}, {"sys:font", "Appearance"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
@@ -711,7 +708,6 @@ void loadConfig() {
     g.val.insert({"lockPlayer", "1"});
     g.val.insert({"frameColor", "black"});
     g.val.insert({"barFollowsFrame", "0"});
-    g.val.insert({"barAutoHide", "0"});
     g.val.insert({"barHidden", "0"});
     g.val.insert({"lockOnStart", "0"});
     g.val.insert({"lockAnimation", "none"});
@@ -741,7 +737,6 @@ void loadConfig() {
     g.val.insert({"wallpaperAutoFavs", "0"});
     g.val.insert({"fakeRoundingSize", "0"});
     g.val.insert({"cookieTime", "1"});
-    g.val.insert({"barAutoHide", "0"});
     g.val.insert({"barHidden", "0"});
     g.val.insert({"cookieDial", "full"});
     g.val.insert({"cookieHour", "fill"});
@@ -2051,7 +2046,10 @@ std::string ago(time_t then) {
 }
 
 std::string descOf(const Row& r) {
-    if (r.key == "webappAdd" && g.createPid > 0) return "Creating the webapp, getting its icon…";
+    if (r.key == "webappAdd") {
+        if (g.createPid > 0) return "Creating the webapp, getting its icon…";
+        if (g.val.count("webappStatus")) return g.val["webappStatus"];
+    }
     if (r.key == "updSummary") {
         if (g.updChecking) return "Checking…";
         const time_t t = static_cast<time_t>(std::atol(g.val.count("updTime") ? g.val["updTime"].c_str() : "0"));
@@ -2060,7 +2058,7 @@ std::string descOf(const Row& r) {
     return r.desc;
 }
 
-pid_t spawn(const std::vector<std::string>& args) {
+pid_t spawn(const std::vector<std::string>& args, const std::string& out) {
     std::vector<char*> argv;
     for (const auto& a : args) argv.push_back(const_cast<char*>(a.c_str()));
     argv.push_back(nullptr);
@@ -2068,7 +2066,9 @@ pid_t spawn(const std::vector<std::string>& args) {
     if (pid == 0) {
         setsid();
         const int nul = open("/dev/null", O_RDWR);
-        if (nul >= 0) { dup2(nul, 0); dup2(nul, 1); dup2(nul, 2); }
+        int fd = !out.empty() ? open(out.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644) : -1;
+        if (fd < 0) fd = nul;
+        if (nul >= 0) { dup2(nul, 0); dup2(fd, 1); dup2(fd, 2); }
         execvp(argv[0], argv.data());
         _exit(127);
     }
@@ -2111,7 +2111,10 @@ void createWebapp(const std::string& raw) {
     std::string url;
     for (char c : raw) if (!std::isspace(static_cast<unsigned char>(c))) url += c;
     if (url.empty() || g.createPid > 0) return;
-    g.createPid = spawn({"bash", scriptPath("webapp.sh"), "create", url});
+    const std::string log = cachePath() + "/webapp.log";
+    unlink(log.c_str());
+    g.val.erase("webappStatus");
+    g.createPid = spawn({"bash", scriptPath("webapp.sh"), "create", url}, log);
     if (g.createPid > 0) g.webPids.insert(g.createPid);
     else g.createPid = 0;
 }
@@ -5866,7 +5869,14 @@ int main() {
             const pid_t p = waitpid(-1, &st, WNOHANG);
             if (p <= 0) break;
             if (g.webPids.erase(p)) {
-                if (p == g.createPid) g.createPid = 0;
+                if (p == g.createPid) {
+                    g.createPid = 0;
+                    const std::string log = readFile(cachePath() + "/webapp.log"), line = log.substr(0, log.find('\n'));
+                    std::string msg;
+                    if (line.rfind("ERR ", 0) == 0) msg = "Couldn't create it: " + line.substr(4);
+                    else if (line.rfind("OK ", 0) == 0) msg = "Webapp created.";
+                    if (msg.empty()) g.val.erase("webappStatus"); else g.val["webappStatus"] = msg;
+                }
                 loadWebapps();
                 g.scroll = std::clamp(g.scroll, 0.0, maxScroll(layoutPage(g.page)));
             }

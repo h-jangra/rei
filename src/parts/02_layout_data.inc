@@ -589,11 +589,27 @@ Hit hitTestRaw(const Bar& bar, double x, double y) {
         if (!hasSlot(bar, key.c_str())) break;
         if (x >= slotX(bar, key.c_str()) && x < slotX(bar, key.c_str()) + moduleWidth(app, bar, "visualizer")) return kHitViz + (k % 2);
     }
-    if (hasSlot(bar, "workspaces"))
+    if (hasSlot(bar, "workspaces")) {
+        const WsPlacement placement = wsPlacement(bar, wsTotalW(app, bar), false);
+        const double base = slotX(bar, "workspaces");
+        // The special workspace badges are drawn over the workspaces: they take the click first.
+        if (const auto* name = wsSpecialName(bar)) {
+            const double len = wsSpecialLength(app, *name);
+            if (x >= base + placement.overlay && x < base + placement.overlay + len) return HitSpecialWs;
+        }
+        if (placement.showCompact) {
+            const double w = wsSpecialCompactWidth(bar, app.monitorWorkspaces.special.size());
+            if (x >= base + placement.compact && x < base + placement.compact + w) return HitSpecialWsCompact;
+        }
+        if (placement.showClosed) {
+            const double w = wsSpecialCompactWidth(bar, app.closedSpecial);
+            if (x >= base + placement.closed && x < base + placement.closed + w) return HitSpecialWsClosed;
+        }
         for (int id = 1; id <= wsVisibleCount(bar); id++) {
             const double wx = wsXOf(bar, id);
             if (x >= wx - wsGap(app) / 2 && x < wx + wsWidth(app, id, wsIsActive(bar, id)) + wsGap(app) / 2) return kHitWs + id;
         }
+    }
     for (int k = 0; k < 32; k++) {  // (last: a divider is thin, and what is next to it wins)
         const std::string dv = "divider#" + std::to_string(k);
         if (!hasSlot(bar, dv.c_str())) break;

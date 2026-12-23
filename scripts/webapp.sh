@@ -7,7 +7,7 @@ PREFIX="shell-webapp-"
 
 find_browser() {
     local candidate
-    for candidate in chromium google-chrome-stable google-chrome chrome; do
+    for candidate in chromium google-chrome-stable google-chrome chrome helium; do
         if command -v "$candidate" >/dev/null 2>&1; then
             command -v "$candidate"
             return 0
@@ -213,12 +213,13 @@ list_all() {
     jq -c 'sort_by(.name | ascii_downcase)' <<<"$items"
 }
 
+valid_id() {
+    [[ "$1" =~ ^${PREFIX}[a-z0-9-]+$ ]]
+}
+
 remove_one() {
     local id="$1" file
-    case "$id" in
-        "$PREFIX"*) ;;
-        *) echo "ERR not a shell webapp"; return 1 ;;
-    esac
+    valid_id "$id" || { echo "ERR not a shell webapp"; return 1; }
     file="$APPS/$id.desktop"
     [ -f "$file" ] && grep -q '^X-Shell-Webapp=true' "$file" || { echo "ERR not found"; return 1; }
     rm -f "$file" "$ICONS/${id#"$PREFIX"}.png"
@@ -227,9 +228,15 @@ remove_one() {
 
 open_one() {
     local id="$1" file url browser
+    valid_id "$id" || { echo "ERR not a shell webapp"; return 1; }
     file="$APPS/$id.desktop"
     [ -f "$file" ] || { echo "ERR not found"; return 1; }
     url="$(sed -n 's/^X-Shell-Webapp-Url=//p' "$file" | head -n1)"
+    case "$url" in
+        http://*|https://*) ;;
+        *) echo "ERR invalid url"; return 1 ;;
+    esac
+    [[ "$url" != *$'\r'* && "$url" != *$'\n'* ]] || { echo "ERR invalid url"; return 1; }
     browser="$(find_browser)" || { echo "ERR no chromium or chrome found"; return 1; }
     nohup "$browser" --app="$url" >/dev/null 2>&1 &
 }

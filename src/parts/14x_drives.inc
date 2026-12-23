@@ -214,10 +214,8 @@ std::chrono::steady_clock::time_point drivesWake(const App& app) {
     auto when = std::chrono::steady_clock::time_point::max();
     if (drivesShown(app)) when = std::min(when, app.drives.nextPoll);
     if (app.drives.nextRead != std::chrono::steady_clock::time_point{}) when = std::min(when, app.drives.nextRead);
-    if (app.drivesMenu.open() && app.drivesMenu.configured) {
-        const bool extra = app.drivesMenu.bubbleMoving || app.drivesMenu.marquee;
-        when = std::min(when, popupAnimWake(app.drivesMenu.rendering, app.drivesMenu.anim.phase, app.drivesMenu.anim.settleAt, extra, app, std::chrono::steady_clock::now()));
-    }
+    if (app.drivesMenu.open() && app.drivesMenu.marquee) when = std::min(when, std::chrono::steady_clock::now() + std::chrono::milliseconds(16));
+    if (app.drivesMenu.open() && app.drivesMenu.configured) when = std::min(when, popWake(app.drivesMenu.anim.phase, app.drivesMenu.anim.settleAt, std::chrono::steady_clock::now(), frameStepMs(app)));
     return when;
 }
 
@@ -336,20 +334,14 @@ void drivesDrawItem(App& app, cairo_t* cr, PangoLayout* L, size_t k) {
 void drawDrivesMenu(App& app) {
     DrivesMenu& M = app.drivesMenu;
     if (!M.open() || !M.configured) return;
-    if (M.rendering.defer([&app] { drawDrivesMenu(app); })) return;
     PopupFrame frame;
-    if (!popupCanvasBegin(frame, "rei-drives-menu", M.cardW, M.cardH, M.scale, &app, &M.rendering)) return;
+    if (!popupCanvasBegin(frame, "rei-drives-menu", M.cardW, M.cardH, M.scale)) return;
     const double rev = std::max(0.0, M.anim.reveal);
-    if (rev > 0.001 || M.anim.phase == kPopIn) {
+    if (rev > 0.001) {
         cairo_identity_matrix(frame.cr);
         const double room = kTmRoom;
-        const std::string dkey = std::to_string(M.hover) + ":" + std::to_string(M.pressed) + ":" + std::to_string(M.copied) + ":" + std::to_string(M.items.size()) + ":" + std::to_string(M.cardW) + "x" + std::to_string(M.cardH);
-        static std::string lastDrKey;
-        const bool dDynamic = M.bubbleMoving || M.marquee;
-        if (!dDynamic && dkey != lastDrKey) { lastDrKey = dkey; M.rendering.invalidateCache(); }
-        popPaintCached(M.rendering, frame.cr, M.scale.factor(), M.anim.phase, rev, M.ox + room, M.oy + room,
-                       M.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8),
-                       0, 0, frame.W, frame.H, frame.W / 2.0, frame.H / 2.0, [&](cairo_t* cr) {
+        popPaintGrown(frame.cr, rev, M.ox + room, M.oy + room, M.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8), [&] {
+            cairo_t* cr = frame.cr;
             cairo_save(cr);
             cairo_translate(cr, room, room);
             popupCardPaint(app, cr, M.cardW, M.cardH, kClkRadius);
@@ -373,7 +365,7 @@ void drawDrivesMenu(App& app) {
             g_object_unref(L);
             if (!M.bubble.key.empty()) M.bubbleMoving = bubbleDraw(cr, M.bubble, {app.color("surface").r, app.color("surface").g, app.color("surface").b}, {app.color("on_surface").r, app.color("on_surface").g, app.color("on_surface").b});
             cairo_restore(cr);
-        }, !dDynamic);
+        });
     }
     popupFrameCommit(app, frame, M.surface, M.blur, M.cardW, M.cardH, kClkRadius);
 }

@@ -6,6 +6,7 @@ void say(const std::string& msg) { g.toast = msg; g.toastAt = Clock::now(); g.di
 void resetCropState() {
     g.cropping = g.cropDragging = g.cropHasSel = g.cropPrevHas = false;
     g.cropSel = g.cropPrevSel = {};
+    g.cropHandle = -1;
 }
 
 // The tool, the colour and the thickness of the drawing are kept between runs (~/.local/share/rei/images.txt).
@@ -38,12 +39,8 @@ void findExtensions() {
         g_strfreev(ext);
     }
     // (a loader may be missing; the rest are not reachable by name anyway)
-}
-std::string lowerExt(const std::string& path) {
-    std::string e = fs::path(path).extension().string();
-    if (!e.empty()) e.erase(0, 1);
-    for (char& c : e) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return e;
+    g.extensions.insert("svg");  // these two are drawn by librsvg itself
+    g.extensions.insert("svgz");
 }
 bool isPicturePath(const std::string& path) { return g.extensions.count(lowerExt(path)) > 0; }
 
@@ -88,13 +85,37 @@ cairo_surface_t* pixbufToSurface(GdkPixbuf* pb) {
 // its animation (the surface is its first frame).
 cairo_surface_t* decodePicture(const std::string& path, uint64_t& bytes, std::string& error, GdkPixbufAnimation*& anim) {
     anim = nullptr;
-    int w = 0, h = 0;
-    if (!gdk_pixbuf_get_file_info(path.c_str(), &w, &h)) { error = ("This file is not a picture that can be shown"); return nullptr; }
-    if (double(w) * double(h) > kMaxPixels) { error = ("This picture is too big to open"); return nullptr; }
     struct stat st{};
     bytes = stat(path.c_str(), &st) == 0 ? static_cast<uint64_t>(st.st_size) : 0;
     const std::string ext = lowerExt(path);
     GError* err = nullptr;
+    if (ext == "svg" || ext == "svgz") {  // vectors: drawn at a high resolution instead of the small raster gdk-pixbuf gives
+        RsvgHandle* handle = rsvg_handle_new_from_file(path.c_str(), &err);
+        if (!handle) { if (err) g_error_free(err); error = ("This file is not a picture that can be shown"); return nullptr; }
+        double iw = 256, ih = 256;
+        if (!rsvg_handle_get_intrinsic_size_in_pixels(handle, &iw, &ih) || iw <= 0 || ih <= 0) { iw = 256; ih = 256; }
+        double scale = std::clamp(2048.0 / std::max(iw, ih), 1.0, 64.0);
+        while (iw * scale * ih * scale > kMaxPixels) scale *= 0.5;
+        const int w = std::max(1, static_cast<int>(std::lround(iw * scale))), h = std::max(1, static_cast<int>(std::lround(ih * scale)));
+        cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+        if (cairo_surface_status(img) != CAIRO_STATUS_SUCCESS) { cairo_surface_destroy(img); g_object_unref(handle); error = ("This picture is too big to open"); return nullptr; }
+        cairo_t* cr = cairo_create(img);
+        RsvgRectangle viewport{0, 0, static_cast<double>(w), static_cast<double>(h)};
+        const bool ok = rsvg_handle_render_document(handle, cr, &viewport, &err);
+        cairo_destroy(cr);
+        g_object_unref(handle);
+        if (!ok) {
+            if (err) g_error_free(err);
+            cairo_surface_destroy(img);
+            error = ("This file is not a picture that can be shown");
+            return nullptr;
+        }
+        cairo_surface_mark_dirty(img);
+        return img;
+    }
+    int w = 0, h = 0;
+    if (!gdk_pixbuf_get_file_info(path.c_str(), &w, &h)) { error = ("This file is not a picture that can be shown"); return nullptr; }
+    if (double(w) * double(h) > kMaxPixels) { error = ("This picture is too big to open"); return nullptr; }
     if ((ext == "gif" || ext == "webp") && bytes < 96u * 1024 * 1024 && double(w) * double(h) < 40e6) {
         GdkPixbufAnimation* a = gdk_pixbuf_animation_new_from_file(path.c_str(), &err);
         if (err) { g_error_free(err); err = nullptr; }
@@ -583,6 +604,13 @@ void updateCursor() {
     if (!g.cursorDev) g.cursorDev = wp_cursor_shape_manager_v1_get_pointer(g.cursorMgr, g.pointer);
     int shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT;
     if (g.panning) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRABBING;
+    else if (g.cropping && g.hoverId == CropHandle) {
+        const int h = g.hoverArg;
+        shape = h == 1 || h == 5 ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE
+              : h == 3 || h == 7 ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE
+              : h == 0 || h == 4 ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NWSE_RESIZE
+              : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NESW_RESIZE;
+    }
     else if (g.hoverId == Canvas && g.image) {
         if (modActive(XKB_MOD_NAME_CTRL)) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_GRAB;
         else if (g.cropping) shape = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_CROSSHAIR;
@@ -602,21 +630,42 @@ void startCropDrag(double x, double y) {
     g.cropStart = clampToDisplay(toDisplay(x, y));
     g.cropPrevSel = g.cropSel;
     g.cropPrevHas = g.cropHasSel;
+    g.cropHandle = -1;
     g.cropSel = {g.cropStart.x, g.cropStart.y, 0, 0};
     g.cropHasSel = false;
     g.cropDragging = true;
     g.dirty = true;
 }
+void startCropResize(int handle) {
+    g.cropStart = clampToDisplay(toDisplay(g.px, g.py));
+    g.cropPrevSel = g.cropSel;
+    g.cropPrevHas = g.cropHasSel;
+    g.cropHandle = handle;
+    g.cropDragging = true;
+    g.dirty = true;
+}
 void updateCropDrag(double x, double y) {
     const im::Pt p = clampToDisplay(toDisplay(x, y));
-    const double x0 = std::min(g.cropStart.x, p.x), x1 = std::max(g.cropStart.x, p.x);
-    const double y0 = std::min(g.cropStart.y, p.y), y1 = std::max(g.cropStart.y, p.y);
-    g.cropSel = {x0, y0, x1 - x0, y1 - y0};
+    if (g.cropHandle >= 0) {  // one edge (or two) follows the pointer, the opposite one stays
+        double l = g.cropPrevSel.x, r = l + g.cropPrevSel.w, t = g.cropPrevSel.y, b = t + g.cropPrevSel.h;
+        const int h = g.cropHandle;
+        if (h == 0 || h == 6 || h == 7) l = p.x;
+        else if (h == 2 || h == 3 || h == 4) r = p.x;
+        if (h == 0 || h == 1 || h == 2) t = p.y;
+        else if (h == 4 || h == 5 || h == 6) b = p.y;
+        g.cropSel = {std::min(l, r), std::min(t, b), std::abs(r - l), std::abs(b - t)};
+        g.cropHasSel = true;
+    } else {
+        const double x0 = std::min(g.cropStart.x, p.x), x1 = std::max(g.cropStart.x, p.x);
+        const double y0 = std::min(g.cropStart.y, p.y), y1 = std::max(g.cropStart.y, p.y);
+        g.cropSel = {x0, y0, x1 - x0, y1 - y0};
+    }
     g.dirty = true;
 }
 void finishCropDrag() {
     if (!g.cropDragging) return;
     g.cropDragging = false;
+    g.cropHandle = -1;
     if (g.cropSel.w * g.zoom < 4 || g.cropSel.h * g.zoom < 4) {  // (a click, not a drag: keep what was chosen before)
         g.cropSel = g.cropPrevSel;
         g.cropHasSel = g.cropPrevHas;
@@ -656,6 +705,7 @@ void onClick(uint32_t button) {
         g.dirty = true;
         return;
     }
+    if (g.cropping && button == 0x110 && id == CropHandle) { startCropResize(arg); return; }
     if (id == Canvas && g.image) {
         if (button == 0x111 || button == 0x112 || (button == 0x110 && modActive(XKB_MOD_NAME_CTRL))) { commitText(); beginPan(); return; }  // right, middle or Ctrl+left: always drag the picture
         if (button != 0x110) return;

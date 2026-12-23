@@ -826,6 +826,7 @@ void applySelectorSetting(App& app, const std::string& key, const std::string& v
     const std::string err = setConfig(app, key, value);
     if (!err.empty()) { app.sel.onlineError = "Could not change " + key + ": " + err; return; }
     if (key == "selectorFolders") selectorCategories(app, wallpaperFolders(expandHome(app.cfg.wallpaperDir)));  // the sidebar follows at once
+    if (key == "patternWallpaper" && value == "1") runPalette(app, app.wallpaper);  // a pattern takes no picture colors: back to the theme's
     if (key.rfind("pattern", 0) == 0) redrawWallpapers(app);  // the wallpaper follows the click at once, not on the next tick
 }
 
@@ -923,6 +924,11 @@ bool selSetShown(const App& app, const std::string& key) {
     return true;
 }
 
+// A pattern wallpaper has no picture to change: the automatic change is paused (and says so) instead of disappearing.
+bool selSetDisabled(const App& app, const std::string& key) {
+    return key == "wallpaperAuto" && app.cfg.patternWallpaper != 0;
+}
+
 std::string selSetValue(const App& app, const std::string& key) {
     const Config& c = app.cfg;
     if (key == "wallpaperTransition") return c.wallpaperTransition;
@@ -1015,6 +1021,7 @@ SelSetHit selSetHitAt(const App& app, double x, double y) {
     SelSetHit hit;
     for (const SelSetRow& r : selSetRows(app, app.sel.setScroll)) {
         if (!r.row.contains(x, y)) continue;
+        if (selSetDisabled(app, r.spec->key)) break;
         if (r.ctrl.contains(x, y)) hit.row = r.index;
         if (r.spec->kind == SelSetChoice || r.spec->kind == SelSetSwatch)
             for (size_t i = 0; i < r.chips.size(); i++)
@@ -1051,6 +1058,7 @@ void selSetActivate(App& app, int index, int section) {
     if (index < 0 || index >= static_cast<int>(rows.size())) return;
     const SelSetRow& r = rows[index];
     const SelSetSpec& s = *r.spec;
+    if (selSetDisabled(app, s.key)) return;
     if (s.kind == SelSetToggle) applySelectorSetting(app, s.key, selSetValue(app, s.key) == "1" ? "0" : "1");
     else if (s.kind == SelSetChoice) {
         if (section >= 0 && section < static_cast<int>(s.opts.size())) applySelectorSetting(app, s.key, s.opts[section].first);
@@ -1068,10 +1076,14 @@ void selSetDraw(App& app, cairo_t* cr, PangoLayout* layout) {
     const Color onSurf = app.color("on_surface"), variant = app.color("on_surface_variant"), primary = app.color("primary");
     const Color onPrimary = app.color("on_primary"), tonal = app.color("secondary_container"), onTonal = app.color("on_secondary_container");
     const auto rows = selSetRows(app, sel.setScroll);
+    cairo_save(cr);
+    // The page scrolls under the search bar: keep it in its viewport (same one the scrollbar uses).
+    cairo_rectangle(cr, 0, kHeroY + 4, kSelW, kSelH - 24 - (kHeroY + 4));
+    cairo_clip(cr);
     bool first = true;
     for (const SelSetRow& r : rows) {
         const SelSetSpec& s = *r.spec;
-        const bool hot = sel.setHover == r.index;
+        const bool off = selSetDisabled(app, s.key), hot = !off && sel.setHover == r.index;
         if (!first) {
             setSource(cr, app.color("outline_variant"), 0.3);
             cairo_rectangle(cr, r.row.x, r.row.y, r.row.w, 1);
@@ -1080,6 +1092,7 @@ void selSetDraw(App& app, cairo_t* cr, PangoLayout* layout) {
         first = false;
         const std::string value = selSetValue(app, s.key);
         if (s.kind == SelSetPreview) { drawPatternPreview(app, cr, {r.row.x, r.row.y + 8, r.row.w, 110}); continue; }
+        if (off) cairo_push_group(cr);
         const double titleY = (s.kind == SelSetSwatch || s.kind == SelSetChoice) ? r.row.y + 16 : r.row.y + (r.row.h - 17) / 2.0;
         selText(cr, layout, s.label, "Sans 13", r.row.x, titleY, onSurf);
         if (s.kind == SelSetToggle) {
@@ -1173,7 +1186,9 @@ void selSetDraw(App& app, cairo_t* cr, PangoLayout* layout) {
             drawIcon(cr, "folder_open", r.ctrl.x + 12, r.ctrl.y + (r.ctrl.h - 18) / 2, 18, variant);
             selText(cr, layout, baseName(expandHome(value), false), "Sans 11", r.ctrl.x + 38, r.ctrl.y + 10, onSurf, 1, r.ctrl.w - 50);
         }
+        if (off) { cairo_pop_group_to_source(cr); cairo_paint_with_alpha(cr, 0.38); }
     }
+    cairo_restore(cr);
 }
 
 void drawSelector(App& app) {
@@ -1182,7 +1197,7 @@ void drawSelector(App& app) {
     if (sel.rendering.defer([&app] { drawSelector(app); })) return;
     const int W = kSelW, H = kSelH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&sel.rendering, true, app.shm, W, H, sel.scale.factor(), "rei-selector")) return;
+    if (!frame.begin(&sel.rendering, app.cfg.renderOptimizations, app.shm, W, H, sel.scale.factor(), "rei-selector")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
 
     const bool grown = sel.anim.phase != kPopOpen;
@@ -1590,7 +1605,7 @@ void drawSelector(App& app) {
                 cairo_set_line_width(cr, 2.5);
                 cairo_stroke(cr);
             }
-            if (!patternTile && sel.files[idx] == wallpaper) {
+            if (!patternTile && !app.cfg.patternWallpaper && sel.files[idx] == wallpaper) {
                 roundedRect(cr, t.x + 1.5, t.y + 1.5, t.w - 3, t.h - 3, uimetric::kControl - 1);
                 setSource(cr, app.color("primary"));
                 cairo_set_line_width(cr, 3);
@@ -1739,12 +1754,9 @@ void drawSelector(App& app) {
     cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    const std::string blurSig = grown ? "" : ("sel:" + std::to_string(W) + "x" + std::to_string(H));
-    updateBlurRegionCached(app, sel.surface, sel.blur, blurSig, W, H, [&](cairo_t* m) {
-        if (grown && rev <= 0.001) return;
-        const auto panel = [&] { roundedRect(m, 0, 0, W, H, kSelRadius); cairo_fill(m); };
-        if (grown) popPaintMask(m, rev, W / 2.0, H / 2.0, W / 2.0, H / 2.0, panel);
-        else panel();
+    updateBlurRegionPop(app, sel.surface, sel.blur, "sel:" + std::to_string(W) + "x" + std::to_string(H), grown ? rev : 1.0, W / 2.0, H / 2.0, W, H, [&](cairo_t* m) {
+        roundedRect(m, 0, 0, W, H, kSelRadius);
+        cairo_fill(m);
     });
     frame.present(&sel.rendering, sel.surface, buffer, sel.scale);
 }
@@ -1902,8 +1914,10 @@ void tickSelector(App& app, std::chrono::steady_clock::time_point now) {
 std::chrono::steady_clock::time_point selectorWake(const App& app) {
     const Selector& sel = app.sel;
     if (!sel.open() || !sel.configured) return std::chrono::steady_clock::time_point::max();
+    const auto now = std::chrono::steady_clock::now();
+    const auto wake = popWake(sel.anim.phase, sel.anim.settleAt, now, frameStepMs(app));
     const bool extra = sel.bubbleMoving || sel.navAnim.moving() || sel.modeT != sel.modeTarget;
-    return popupAnimWake(sel.rendering, sel.anim.phase, sel.anim.settleAt, extra, app, std::chrono::steady_clock::now());
+    return extra ? std::min(wake, now + std::chrono::milliseconds(16)) : wake;
 }
 
 void rememberWallpaper(App& app, const std::string& wallpaper) {

@@ -170,6 +170,26 @@ class SafeVolumeTests(unittest.TestCase):
         ad.cap_volume(backend, 0)
         self.assertEqual(backend.calls, [])
 
+    def test_a_connected_device_is_capped_once(self):
+        backend = ad.Fixture(FIXTURE)
+        ad.cap_volume(backend, 20)
+        calls = len(backend.calls)
+        ad.cap_volume(backend, 20)  # the user raised the volume: same device, nothing to do
+        self.assertEqual(len(backend.calls), calls)
+        sinks = backend.data["sinks"]
+        backend.data["sinks"] = [d for d in sinks if d["name"] != "bluez_output.AA_BB_CC_DD_EE_FF.1"]
+        ad.cap_volume(backend, 20)  # unplugged and plugged again: the volume the user chose is kept
+        backend.data["sinks"] = sinks
+        ad.cap_volume(backend, 20)
+        self.assertEqual(len(backend.calls), calls)
+
+    def test_force_caps_what_is_connected_now(self):
+        backend = ad.Fixture(FIXTURE)
+        ad.cap_volume(backend, 20)
+        ad.cap_volume(backend, 10, force=True)
+        self.assertIn(["pactl", "set-sink-volume", "bluez_output.AA_BB_CC_DD_EE_FF.1", "10%"], backend.calls)
+        self.assertIn(["pactl", "set-sink-volume", "alsa_output.pci-0000_00_1b.0.analog-stereo", "10%"], backend.calls)
+
 
 class AvailTests(unittest.TestCase):
     def test_availability_forms(self):

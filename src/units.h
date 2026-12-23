@@ -1,5 +1,5 @@
 // Unit and currency data and the parser for conversions written as text ("1usd to eur", "cuanto es 100 dolares a pesos mexicanos").
-// Shared by the Tools page (src/tools/page_units.inc) and the launcher (src/parts/09_launcher.inc).
+// Shared by the Calculator, the launcher and the unit dropdown (src/gui/unit_dropdown.h).
 #pragma once
 #include <algorithm>
 #include <cctype>

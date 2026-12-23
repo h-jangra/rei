@@ -51,6 +51,7 @@ namespace fs = std::filesystem;
 
 #include "../gui/draw.h"
 #include "../gui/proc.h"
+#include "../gui/unit_dropdown.h"
 
 constexpr int kDefaultW = 980, kDefaultH = 720, kMinW = 560, kMinH = 600;
 constexpr double kPad = 16, kHead = 44, kGap = 8;

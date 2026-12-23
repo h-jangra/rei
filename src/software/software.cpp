@@ -68,12 +68,10 @@ constexpr int kPopupW = 560, kPopupH = 230;  // --update: the System Update dial
 constexpr int kTxnPopupW = 860, kTxnPopupH = 640;  // ... and the transaction dialog over it
 constexpr double kPad = 16, kHead = 44, kTabsY = 76, kTabH = 36, kContentY = 126;
 
-enum Id { None, BtnSettings, BtnHelp, BtnClose, SearchBox, SearchClear, TabBtn, FilterBtn, SortBtn, CatBtn, Card, HeroCard, ToggleBtn, AurHelperBtn, DialogClose, DialogMain, DialogSecond, DialogThird, PackageWebsite, AurPageLink, AurConfirm, AurRetry,
-          AurCopy, UpdateAll, UpdateWithAur, Refresh, SyncBtn, TransactionDetails, TransactionClose, TransactionYes, TransactionNo, TransactionSend, Scrim, Content };
+enum Id { None, BtnSettings, BtnClose, SearchBox, SearchClear, TabBtn, FilterBtn, SortBtn, CatBtn, Card, HeroCard, ToggleBtn, DialogClose, DialogMain, DialogSecond, DialogThird, PackageWebsite,
+          UpdateAll, Refresh, SyncBtn, TransactionDetails, TransactionClose, TransactionYes, TransactionNo, TransactionSend, Scrim, Content };
 struct Hit { Rect r; int id, arg; };
 #include "../gui/pageslide.h"
-enum class AurAction { Install, Update, Rebuild };
-enum class PkgbuildCopy { Ready, Pending, Copied, Failed };
 enum class Tab { Discover = 0, Installed = 1, Updates = 2, Settings = 3 };
 
 struct Buffer {
@@ -130,7 +128,7 @@ struct App {
     PageSlide slide;  // the change of page (Discover, Installed, Updates, Settings)
 
     // What the user chose (Settings tab, kept in software.txt).
-    bool useFlatpak = true, showFeatured = true, useXbps = true;
+    bool useFlatpak = false, showFeatured = true, useXbps = true;
     bool haveFlatpak = false, haveXbps = false;
 
     // What the tools told us.
@@ -141,7 +139,6 @@ struct App {
     std::map<std::string, std::string> remoteInst;  // flatpak remote -> installation
     bool loadingFlatpak = false, loadingXbps = false;
     bool loadedFlatpak = false, loadedXbps = false;
-    std::string updatesNote;
     // Searching.
     std::string query;
     size_t cursor = 0;
@@ -166,11 +163,9 @@ struct App {
     // The dialog of one package, and the other dialogs.
     bool detailOpen = false;
     Pkg detail;
-    std::vector<std::pair<std::string, std::string>> detailInfo;
     bool detailLoading = false;
     std::string detailInstalledVersion;
     uint64_t detailSerial = 0;
-    bool helpOpen = false;
 
     // Jobs.
     bool transactionOpen = false, transactionOk = false;

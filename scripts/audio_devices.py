@@ -16,9 +16,11 @@
   audio_devices.py [--fixture FILE] set sink|source NAME [PORT]
   audio_devices.py [--fixture FILE] profile sink|source CARD PROFILE
   audio_devices.py [--fixture FILE] connect sink|source MAC
-  audio_devices.py [--fixture FILE] cap PERCENT
+  audio_devices.py [--fixture FILE] cap PERCENT [force]
       The actions. set makes NAME the default, sets its port, and moves the playing streams to it (sink inputs, and source
-      outputs that record a microphone, not a monitor). cap lowers wired earphones and Bluetooth outputs to PERCENT (0: off).
+      outputs that record a microphone, not a monitor). cap lowers wired earphones and Bluetooth outputs to PERCENT when
+      they connect (0: off; force applies it to the devices already connected too). A device that stays connected keeps
+      the volume the user chooses after that.
 
 Rules: monitor sources (what every sink exposes for recording) are left out. A device whose ports are all unplugged is left
 out, and so is a port that is unplugged. Card profiles that would give an output or an input (HDMI, DisplayPort...) are
@@ -27,6 +29,7 @@ offered when their availability is yes or unknown. Paired Bluetooth audio device
 """
 import glob
 import json
+import os
 import re
 import subprocess
 import sys
@@ -35,6 +38,12 @@ import time
 AUDIO_UUIDS = {"0000110b": "sink", "00001108": "sink", "0000111e": "sink", "0000110a": "source"}  # A2DP sink, headset, handsfree, A2DP source
 WAIT_SECONDS = 6.0
 WAIT_STEP = 0.2
+
+
+def state_path():
+    """Where the devices the safe volume already handled are remembered (between shell runs and logins)."""
+    base = os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state")
+    return os.path.join(base, "rei", "safe-audio")
 
 
 def avail(value):
@@ -94,6 +103,21 @@ class Live:
         except (OSError, subprocess.SubprocessError):
             pass
 
+    def seen(self):
+        try:
+            with open(state_path(), encoding="utf-8") as fh:
+                return set(fh.read().splitlines())
+        except OSError:
+            return set()
+
+    def remember(self, keys):
+        try:
+            os.makedirs(os.path.dirname(state_path()), exist_ok=True)
+            with open(state_path(), "w", encoding="utf-8") as fh:
+                fh.write("\n".join(sorted(keys)) + "\n")
+        except OSError:
+            pass
+
     def wait(self):
         time.sleep(WAIT_STEP)
 
@@ -106,6 +130,7 @@ class Fixture:
         with open(path, encoding="utf-8") as fh:
             self.data = json.load(fh)
         self.calls = []
+        self.seen_keys = set()
 
     def lists(self, what):
         return self.data.get(what, [])
@@ -125,6 +150,12 @@ class Fixture:
 
     def act(self, *args):
         self.calls.append(list(args))
+
+    def seen(self):
+        return set(self.seen_keys)
+
+    def remember(self, keys):
+        self.seen_keys = set(keys)
 
     def wait(self):
         pass  # a recorded system does not change: the wait looks once
@@ -356,16 +387,27 @@ def is_personal_audio(dev):
     return any(word in text for word in ("headphone", "headset", "earphone", "earbud"))
 
 
-def cap_volume(backend, limit):
-    """Lower the volume of connected earphones and Bluetooth outputs to `limit` percent (never raises another device)."""
+def personal_key(dev):
+    """A personal audio device and the port it plays through: a key never handled before means a new connection."""
+    return f"{dev.get('name', '')}|{dev.get('active_port') or ''}"
+
+
+def cap_volume(backend, limit, force=False):
+    """Lower the volume of earphones and Bluetooth outputs to `limit` percent when they connect.
+
+    What was capped is remembered in `state_path`, so the volume the user sets afterwards stays (also
+    across a replug or a login): only a device or port not seen before is capped. `force` caps the
+    devices already connected too (the setting itself changed). Never raises a quiet device, and 0 is
+    the off position of the slider."""
     limit = max(0, min(50, int(limit)))
-    if limit <= 0:  # 0 is the off position of the slider
+    if limit <= 0:
         return 0
-    for dev in backend.lists("sinks"):
-        if is_monitor(dev) or not is_personal_audio(dev):
-            continue
-        if volume_of(dev) > limit:
+    devices = {personal_key(dev): dev for dev in backend.lists("sinks") if not is_monitor(dev) and is_personal_audio(dev)}
+    seen = backend.seen()
+    for key, dev in devices.items():
+        if (force or key not in seen) and volume_of(dev) > limit:
             backend.act("pactl", "set-sink-volume", dev.get("name", ""), f"{limit}%")
+    backend.remember(seen | set(devices))
     return 0
 
 
@@ -399,7 +441,7 @@ def main(argv, backend=None):
         return run_action(backend, argv)
     if argv[:1] == ["cap"] and len(argv) >= 2:
         try:
-            return cap_volume(backend, int(argv[1]))
+            return cap_volume(backend, int(argv[1]), force=len(argv) > 2 and argv[2] == "force")
         except ValueError:
             return 2
     print(__doc__)

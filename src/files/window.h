@@ -945,15 +945,6 @@ void openToolbarMenu() {
     g.dirty = true;
 }
 
-void openSortMenu() {
-    g.menu = sortChoices(pane(), Act::SetSort, Act::SortOrder);
-    g.menu.push_back(separatorItem());
-    g.menu.push_back(checkedItem("Folders First", "folder", Act::FoldersFirst, 0, pane().foldersFirst));
-    g.menu.push_back(checkedItem("Favorites First", "star", Act::FavoritesFirst, 0, g.favoritesFirst));
-    g.menu.push_back(checkedItem("Hidden Files Last", "eye-closed", Act::HiddenLast, 0, pane().hiddenLast));
-    openToolbarMenu();
-}
-
 void openSettingsMenu() {
     auto view = item(("View"), "widget", Act::None);
     view.children = {
@@ -986,6 +977,9 @@ void openSettingsMenu() {
         sort.children = sortChoices(defaults, Act::SetDefaultSort, Act::DefaultSortOrder);
         g.menu.push_back(separatorItem());
         g.menu.push_back(std::move(sort));
+        g.menu.push_back(checkedItem("Folders First", "folder", Act::FoldersFirst, 0, pane().foldersFirst));
+        g.menu.push_back(checkedItem("Favorites First", "star", Act::FavoritesFirst, 0, g.favoritesFirst));
+        g.menu.push_back(checkedItem("Hidden Files Last", "eye-closed", Act::HiddenLast, 0, pane().hiddenLast));
     }
     openToolbarMenu();
 }
@@ -1180,8 +1174,6 @@ void runAct(const MenuItem& m) {
         case Act::SetView: setView(static_cast<ViewMode>(m.arg)); break;
         case Act::TogglePlacesView: togglePlacesView(); break;
         case Act::SetIconStyle: g.iconStyle = static_cast<IconStyle>(std::clamp(m.arg, 0, 5)); saveViewPrefs(); g.dirty = true; break;
-        case Act::SetSort: if (pane().sort != static_cast<Sort>(m.arg)) setSort(static_cast<Sort>(m.arg)); break;
-        case Act::SortOrder: applySort(pane().sort, m.arg != 0); break;
         case Act::SetDefaultSort: setDefaultSort(static_cast<Sort>(m.arg), std::nullopt); break;
         case Act::DefaultSortOrder: setDefaultSort(std::nullopt, m.arg != 0); break;
         case Act::ToggleFavorite: {
@@ -1758,7 +1750,6 @@ void onClick(uint32_t button) {
         case BtnGo: submitAddress(); break;
         case BtnSort:
             if (g.hoverArg >= 10) setSort(static_cast<Sort>(g.hoverArg - 10));
-            else openSortMenu();
             break;
         case SearchOpen: g.searchOpen = true; g.focus = 1; pane().search.cur = pane().search.s.size(); g.caretReset = Clock::now(); g.dirty = true; break;
         case SearchField: g.focus = 1; clickField(1); break;

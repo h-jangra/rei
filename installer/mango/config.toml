@@ -83,7 +83,7 @@ apps = "rei"
 # Shell panels
 "SUPER+B" = "spawn,$apps bar"
 "SUPER+Escape" = "spawn,$apps settings"
-"SUPER+k" = "spawn,$apps control"
+"SUPER+k" = "spawn,$apps osk toggle"
 "SUPER+slash" = "spawn,$apps tools"
 "SUPER+SHIFT+w" = "spawn,$apps selector"
 "SUPER+SHIFT+p" = "spawn,$apps power"
@@ -130,22 +130,21 @@ apps = "rei"
 "SUPER+t" = "togglefloating,"
 "SUPER+o" = "toggleworkspaceoverview,"
 
-"ALT+Tab" = "overcircle,next"
-"ALT+SHIFT+Tab" = "overcircle,previous"
-"ALT+CTRL+Tab" = "toggleoverview"
+"ALT+CTRL+Tab" = "overcircle,next"
+"SUPER+Tab" = "toggleoverview"
+"ALT+Tab" = "switcher,all_next"
 
 # Window Grouping
 "SUPER+G" = "groupjoin,right"
 "SUPER+ALT+G" = "groupjoin,left"
 "SUPER+SHIFT+G" = "groupleave"
-"SUPER+Tab" = "switcher,next"
 
 "SUPER+I" = "minimized"
 "SUPER+s" = "toggle_scratchpad"
 "SUPER+SHIFT+I" = "restore_minimized"
 "SUPER+SHIFT+S" = "spawn,rei screenshot"
 
-"SUPER+SHIFT+Return" = "toggle_named_scratchpad,foot-scratch,none,foot --app-id=foot-scratch"
+"SUPER+grave" = "toggle_named_scratchpad,foot-scratch,none,foot --app-id=foot-scratch"
 
 # OCR screenshot
 "SUPER+SHIFT+t" = "spawn,rei screenshot ocr"

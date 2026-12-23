@@ -21,11 +21,9 @@ struct Pkg {
     std::string name, summary, version, newVersion;
     std::string origin;   // flatpak: the remote; xbps: the repository
     std::string inst;     // flatpak: the installation (system, user...)
-    std::string maintainer, url, packageBase, downloadSize, installedSize, license;
-    std::vector<std::string> depends, makeDepends;
-    bool installed = false, update = false, outOfDate = false;
-    int votes = 0;
-    double popularity = 0;
+    std::string maintainer, url, downloadSize, installedSize, license;
+    std::vector<std::string> depends;
+    bool installed = false, update = false;
 };
 
 inline std::string lower(std::string s) {
@@ -188,6 +186,25 @@ inline std::map<std::string, std::string> parseXbpsInstalledSizes(const std::str
     return sizes;
 }
 
+// `xhog` (xtools): every installed package and its size in one fast pass, "pkgver size" per line
+// ("firefox-115.0_1  273MB"). It has no summary: the package page reads that when one is opened.
+inline std::vector<Pkg> parseXhog(const std::string& out) {
+    std::vector<Pkg> v;
+    for (const std::string& l : lines(out)) {
+        std::istringstream in(l);
+        std::string pkgver, size;
+        if (!(in >> pkgver >> size)) continue;
+        Pkg p;
+        p.src = Source::Xbps;
+        if (!xbpsNameVersion(pkgver, p.id, p.version)) continue;
+        p.name = p.id;
+        p.installed = true;
+        p.installedSize = size;
+        v.push_back(std::move(p));
+    }
+    return v;
+}
+
 // `xbps-query -S pkg` / `xbps-query -R -S pkg`: lines "key: value" with the property names (pkgname, pkgver, short_desc,
 // homepage, license, maintainer, repository, installed_size, filename-size); run_depends is a list on the lines after it.
 inline std::vector<Pkg> parseXbpsInfo(const std::string& out, bool installed) {
@@ -255,7 +272,6 @@ inline Prompt packagePrompt(const std::string& text) {
     const std::string line = lower(trim(text));
     const std::string question = line.ends_with(':') ? trim(line.substr(0, line.size() - 1)) : line;
     if (question.ends_with("[y/n]") || question.ends_with("(y/n)")) return Prompt::YesNo;
-    if (line == "==>") return Prompt::Selection;  // yay displays its choices on preceding lines.
     if (line.ends_with(':') && (line.find("enter a selection") != std::string::npos
         || line.find("enter a number") != std::string::npos
         || line.find("which do you want") != std::string::npos

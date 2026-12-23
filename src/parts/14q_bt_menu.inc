@@ -53,7 +53,7 @@ std::chrono::steady_clock::time_point btWake(const App& app) {
     if (B.nextRead != std::chrono::steady_clock::time_point{}) when = std::min(when, B.nextRead);
     if (app.btMenu.open()) {
         when = std::min(when, app.btMenu.nextList);
-        if (app.btMenu.configured) when = std::min(when, popupAnimWake(app.btMenu.rendering, app.btMenu.anim.phase, app.btMenu.anim.settleAt, app.btMenu.bubbleMoving, app, std::chrono::steady_clock::now()));
+        if (app.btMenu.configured) when = std::min(when, popWake(app.btMenu.anim.phase, app.btMenu.anim.settleAt, std::chrono::steady_clock::now(), frameStepMs(app)));
     }
     return when;
 }
@@ -314,20 +314,14 @@ void btDrawItem(App& app, cairo_t* cr, PangoLayout* L, size_t k) {
 void drawBtMenu(App& app) {
     BtMenu& M = app.btMenu;
     if (!M.open() || !M.configured) return;
-    if (M.rendering.defer([&app] { drawBtMenu(app); })) return;
     PopupFrame frame;
-    if (!popupCanvasBegin(frame, "rei-bt-menu", M.cardW, M.cardH, M.scale, &app, &M.rendering)) return;
+    if (!popupCanvasBegin(frame, "rei-bt-menu", M.cardW, M.cardH, M.scale)) return;
     const double rev = std::max(0.0, M.anim.reveal);
-    if (rev > 0.001 || M.anim.phase == kPopIn) {
+    if (rev > 0.001) {
         cairo_identity_matrix(frame.cr);
         const double room = kTmRoom;
-        const std::string bkey = std::to_string(M.hover) + ":" + std::to_string(M.pressed) + ":" + std::to_string(M.items.size()) + ":" + std::to_string(M.cardW) + "x" + std::to_string(M.cardH);
-        static std::string lastBtKey;
-        const bool bDynamic = M.bubbleMoving;
-        if (!bDynamic && bkey != lastBtKey) { lastBtKey = bkey; M.rendering.invalidateCache(); }
-        popPaintCached(M.rendering, frame.cr, M.scale.factor(), M.anim.phase, rev, M.ox + room, M.oy + room,
-                       M.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8),
-                       0, 0, frame.W, frame.H, frame.W / 2.0, frame.H / 2.0, [&](cairo_t* cr) {
+        popPaintGrown(frame.cr, rev, M.ox + room, M.oy + room, M.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8), [&] {
+            cairo_t* cr = frame.cr;
             cairo_save(cr);
             cairo_translate(cr, room, room);
             popupCardPaint(app, cr, M.cardW, M.cardH, kBtRadius);
@@ -341,7 +335,7 @@ void drawBtMenu(App& app) {
             g_object_unref(L);
             if (!M.bubble.key.empty()) M.bubbleMoving = bubbleDraw(cr, M.bubble, {app.color("surface").r, app.color("surface").g, app.color("surface").b}, {app.color("on_surface").r, app.color("on_surface").g, app.color("on_surface").b});
             cairo_restore(cr);
-        }, !bDynamic);
+        });
     }
     popupFrameCommit(app, frame, M.surface, M.blur, M.cardW, M.cardH, kBtRadius);
 }

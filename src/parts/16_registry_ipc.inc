@@ -182,8 +182,23 @@ void recordScreen(App& app) {
     startRecording(app, "", mon);
 }
 
+void ipcSendAll(int fd, const std::string& data) {
+    size_t sent = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+    while (sent < data.size()) {
+        const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+        if (rem <= 0) break;
+        pollfd p{fd, POLLOUT, 0};
+        const int pr = poll(&p, 1, static_cast<int>(rem));
+        if (pr <= 0) { if (pr < 0 && errno == EINTR) continue; break; }
+        const ssize_t w = send(fd, data.data() + sent, data.size() - sent, MSG_NOSIGNAL);
+        if (w <= 0) { if (w < 0 && errno == EINTR) continue; break; }
+        sent += static_cast<size_t>(w);
+    }
+}
+
 void handleClient(App& app, int listenFd) {
-    int c = accept4(listenFd, nullptr, nullptr, SOCK_CLOEXEC);
+    int c = accept4(listenFd, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK);
     if (c < 0) return;
     {   // the socket carries full shell control (set/lock/quit/launch): only our own uid may use it
         ucred cred{};
@@ -191,11 +206,18 @@ void handleClient(App& app, int listenFd) {
         if (getsockopt(c, SOL_SOCKET, SO_PEERCRED, &cred, &clen) != 0 || cred.uid != geteuid()) { close(c); return; }
     }
     timeval tv{0, 200000};
-    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
     char buf[kIpcRequestMax + 1];
     size_t len = 0;
-    ssize_t n = 0;
-    while (len < kIpcRequestMax && (n = read(c, buf + len, kIpcRequestMax - len)) > 0) {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+    while (len < kIpcRequestMax) {
+        const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+        if (rem <= 0) break;
+        pollfd p{c, POLLIN, 0};
+        const int pr = poll(&p, 1, static_cast<int>(rem));
+        if (pr <= 0) { if (pr < 0 && errno == EINTR) continue; break; }
+        const ssize_t n = read(c, buf + len, kIpcRequestMax - len);
+        if (n <= 0) { if (n < 0 && errno == EINTR) continue; break; }
         len += static_cast<size_t>(n);
         if (std::memchr(buf, '\n', len)) break;
     }
@@ -374,7 +396,7 @@ void handleClient(App& app, int listenFd) {
             for (const auto& r : app.launcher.results) reply += (reply.empty() ? "" : " | ") + r.type + ": " + r.name;
             if (reply.empty()) reply = "(none)";
             reply += '\n';
-            (void)!write(c, reply.data(), reply.size());
+            ipcSendAll(c, reply);
             close(c);
             return;
         } else toggleLauncher(app);
@@ -401,7 +423,7 @@ void handleClient(App& app, int listenFd) {
     else if (cmd == "notifs") {
         for (const auto& n : app.notifs)
             reply += "#" + std::to_string(n.id) + " app=[" + n.app + "] icon=[" + n.icon + "] entry=[" + n.desktopEntry + "] -> " + notifSolarIcon(n) + "\n";
-        (void)!write(c, reply.data(), reply.size());
+        ipcSendAll(c, reply);
         close(c);
         return;
     }
@@ -611,9 +633,9 @@ void handleClient(App& app, int listenFd) {
         else if (mode == "screen") { recordScreen(app); reply = "ok"; }
         else reply = "usage: record region|screen|window";
     }
-    else if (cmd == "config") reply = "workspaces=" + std::to_string(app.cfg.workspaces) + " frame=" + std::to_string(app.cfg.frame) + " doNotDisturb=" + std::to_string(app.cfg.doNotDisturb) + " notificationTimeout=" + std::to_string(app.cfg.notificationTimeout) + " networkAlways=" + std::to_string(app.cfg.networkAlways) + " barOpacity=" + std::to_string(app.cfg.barOpacity) + " left=" + joinQuoted(app.cfg.layoutLeft) + " center=" + joinQuoted(app.cfg.layoutCenter) + " right=" + joinQuoted(app.cfg.layoutRight) + " barPosition=" + app.cfg.barPosition + " barAutoHide=" + std::to_string(app.cfg.barAutoHide) + " barHidden=" + std::to_string(app.cfg.barHidden) + " barStyle=" + app.cfg.barStyle + " workspaceStyle=" + app.cfg.workspaceStyle + " colorScheme=" + app.cfg.colorScheme + " wallpaperTransition=" + app.cfg.wallpaperTransition + " wallpaperTransitionMs=" + std::to_string(app.cfg.wallpaperTransitionMs) + " colorMode=" + app.cfg.colorMode + " selectorShape=" + app.cfg.selectorShape + " notificationShape=" + app.cfg.notificationShape + " preferredPlayer=" + app.cfg.preferredPlayer + " iconStyle=" + app.cfg.iconStyle + " uiBackground=" + app.cfg.uiBackground;
+    else if (cmd == "config") reply = "workspaces=" + std::to_string(app.cfg.workspaces) + " frame=" + std::to_string(app.cfg.frame) + " doNotDisturb=" + std::to_string(app.cfg.doNotDisturb) + " notificationTimeout=" + std::to_string(app.cfg.notificationTimeout) + " networkAlways=" + std::to_string(app.cfg.networkAlways) + " barOpacity=" + std::to_string(app.cfg.barOpacity) + " left=" + joinQuoted(app.cfg.layoutLeft) + " center=" + joinQuoted(app.cfg.layoutCenter) + " right=" + joinQuoted(app.cfg.layoutRight) + " barPosition=" + app.cfg.barPosition + " barHidden=" + std::to_string(app.cfg.barHidden) + " barStyle=" + app.cfg.barStyle + " workspaceStyle=" + app.cfg.workspaceStyle + " colorScheme=" + app.cfg.colorScheme + " wallpaperTransition=" + app.cfg.wallpaperTransition + " wallpaperTransitionMs=" + std::to_string(app.cfg.wallpaperTransitionMs) + " colorMode=" + app.cfg.colorMode + " selectorShape=" + app.cfg.selectorShape + " notificationShape=" + app.cfg.notificationShape + " preferredPlayer=" + app.cfg.preferredPlayer + " iconStyle=" + app.cfg.iconStyle + " uiBackground=" + app.cfg.uiBackground;
     else if (cmd == "bar" || cmd.rfind("bar ", 0) == 0) {
-        // bar [toggle|on|off]: hide and show the bar; the auto mode (barAutoHide) still decides when it is shown on its own
+        // bar [toggle|on|off]: hide and show the bar
         const std::string a = cmd.size() > 4 ? cmd.substr(4) : "toggle";
         if (a == "toggle") {
             const std::string err = setConfig(app, "barHidden", app.cfg.barHidden ? "0" : "1");
@@ -676,7 +698,7 @@ void handleClient(App& app, int listenFd) {
     else if (cmd == "restart") { restartShell(); reply = "restarting"; }
     else reply = "unknown command";
     reply += '\n';
-    (void)!write(c, reply.data(), reply.size());
+    ipcSendAll(c, reply);
     close(c);
 }
 
@@ -793,9 +815,7 @@ bool readWmEvents(App& app, int fd, std::string& pending) {
                                       (ev.hasOccupied && ev.occupiedSet != app.occupied) ||
                                       (app.wmActiveClientId >= 0 && ev.activeClientId >= 0 && ev.activeClientId != app.wmActiveClientId) ||
                                       activeApp != app.wmActiveAppid;
-        const bool fullscreenChanged = ev.hasActiveFullscreen != app.wmHasActiveFullscreen ||
-                                         ev.activeFullscreen != app.wmActiveFullscreen;
-        if (!clientSetChanged && !fullscreenChanged) {
+        if (!clientSetChanged) {
             ev.occupied = false;
             ev.window = false;
             ev.focus = false;
@@ -864,8 +884,6 @@ bool readWmEvents(App& app, int fd, std::string& pending) {
         if (ev.window && ev.activeTitle) app.wmActiveAppid = ev.activeTitle->first;
         else if (ev.window) app.wmActiveAppid.clear();
         app.wmActiveClientId = ev.activeClientId;
-        app.wmHasActiveFullscreen = ev.hasActiveFullscreen;
-        app.wmActiveFullscreen = ev.activeFullscreen;
     }
     if (changed) drawAll(app);
     return !eof;

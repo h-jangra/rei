@@ -90,22 +90,7 @@ bool wsLoadCache(WeatherData& w) {
 }
 
 bool wsScalar(const std::string& t, const std::string& key, std::string& out) {
-    const size_t k = t.find("\"" + key + "\"");
-    if (k == std::string::npos) return false;
-    const size_t colon = t.find(':', k);
-    if (colon == std::string::npos) return false;
-    size_t i = colon + 1;
-    while (i < t.size() && (t[i] == ' ' || t[i] == '\n')) i++;
-    if (i < t.size() && t[i] == '"') {
-        const size_t e = t.find('"', i + 1);
-        if (e == std::string::npos) return false;
-        out = t.substr(i + 1, e - i - 1);
-        return true;
-    }
-    size_t e = i;
-    while (e < t.size() && t[e] != ',' && t[e] != '}' && t[e] != ']' && t[e] != '\n') e++;
-    out = t.substr(i, e - i);
-    return !out.empty();
+    return jsonmini::field(t, key.c_str(), out);
 }
 std::string wsObject(const std::string& t, const std::string& key) {
     const size_t k = t.find("\"" + key + "\":{");

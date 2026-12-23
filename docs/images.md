@@ -7,7 +7,7 @@ A light image viewer, a program of its own (`rei-images`, or `rei images [pictur
 ## Launching it
 
 - **Application menu / launcher:** look for **Images**; `rei update` and the installer add its entry (it needs no new libraries). From a terminal or a key bind: `rei images`, `rei images ~/Pictures/photo.jpg`; in Tools > Keybinds it is a Shell action. To open pictures with it by default: `xdg-mime default rei-images.desktop image/png image/jpeg` (optional).
-- Without a picture it asks for one. It can open whatever your `gdk-pixbuf` loaders read (PNG, JPEG, WebP, GIF, BMP, TIFF, SVG, AVIF, ICO... depending on what is installed). Photos taken sideways are turned the right way up; a picture over 100 megapixels is refused.
+- Without a picture it asks for one. It can open whatever your `gdk-pixbuf` loaders read (PNG, JPEG, WebP, GIF, BMP, TIFF, AVIF, ICO... depending on what is installed) and SVG, which is drawn by librsvg at a high resolution so it stays crisp when zoomed. Photos taken sideways are turned the right way up; a picture over 100 megapixels is refused.
 
 ## Viewing
 
@@ -25,7 +25,7 @@ Press `E` (or the pencil button) to open the tools: undo, redo, mirror, crop, th
 
 - **Text:** click where it goes and type; Enter makes a new line, Esc or Ctrl+Enter finishes (a click elsewhere too). Ctrl+V pastes.
 - **Pixelate:** drag a rectangle over what you want to hide; the area becomes coarse blocks in the saved file.
-- **Crop:** press `C` (or the crop button) and drag over the part to keep; Enter or the check button crops, Esc or the cross cancels. It is part of the edit, so Save writes the cropped picture.
+- **Crop:** press `C` (or the crop button) and drag over the part to keep; drag the eight handles to resize it; Enter or the check button crops, Esc or the cross cancels. It is part of the edit, so Save writes the cropped picture.
 - Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y) undo and redo.
 
 ## Saving

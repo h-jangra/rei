@@ -21,6 +21,7 @@ import glob
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -361,21 +362,31 @@ def apps_set(kind, desktop):
         # keep C++/scripts launchers in sync: store the Exec command name in rei config
         prog = exec_program(desktop)
         if prog:
-            cfg_path = os.path.join(CONFIG, "rei", "config.json")
+            cfg_path = os.path.join(DATA, "rei", "config.json")
             try:
                 import json
+                import tempfile
                 try:
-                    with open(cfg_path) as f:
+                    with open(cfg_path, encoding="utf-8") as f:
                         data = json.load(f)
+                except FileNotFoundError:
+                    data = {}
                 except Exception:
-                    data = {}
+                    return
                 if not isinstance(data, dict):
-                    data = {}
+                    return
                 data["terminal"] = prog
-                os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
-                with open(cfg_path, "w") as f:
-                    json.dump(data, f, indent=2)
-                    f.write("\n")
+                cfg_dir = os.path.dirname(cfg_path)
+                os.makedirs(cfg_dir, exist_ok=True)
+                fd, tmp_path = tempfile.mkstemp(dir=cfg_dir, prefix=".config-", suffix=".tmp")
+                try:
+                    with os.fdopen(fd, "w", encoding="utf-8") as f:
+                        json.dump(data, f, indent=2)
+                        f.write("\n")
+                    os.replace(tmp_path, cfg_path)
+                except Exception:
+                    os.unlink(tmp_path)
+                    raise
             except Exception:
                 pass
             print(prog)
@@ -479,8 +490,30 @@ def _source_root():
     except OSError:
         return HERE
 ROOT = _source_root()
-GREET_INSTALLER = os.path.join(ROOT, "installer/greetd/install-system.sh")
-GREET_BIN = shutil.which("rei-greet") or os.path.join(HERE, "build/rei-greet")
+TRUSTED_GREET_INSTALLER = "/usr/local/lib/rei/install-system.sh"
+TRUSTED_GREET_BINS = ("/usr/local/bin/rei-greet", "/usr/bin/rei-greet")
+GREET_INSTALLER = TRUSTED_GREET_INSTALLER if os.path.isfile(TRUSTED_GREET_INSTALLER) else os.path.join(ROOT, "installer/greetd/install-system.sh")
+GREET_BIN = next((p for p in TRUSTED_GREET_BINS if os.path.isfile(p)), "")
+
+
+def _is_trusted_root_file(path):
+    """True only when path is a regular root-owned file and no component is a symlink or group/world writable."""
+    if not path or not os.path.isabs(path):
+        return False
+    cur = path
+    while True:
+        try:
+            st = os.lstat(cur)
+        except OSError:
+            return False
+        if stat.S_ISLNK(st.st_mode) or st.st_uid != 0 or (st.st_mode & 0o022) != 0:
+            return False
+        if cur == path and not stat.S_ISREG(st.st_mode):
+            return False
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            return True
+        cur = parent
 
 
 def greeter_get():
@@ -506,7 +539,9 @@ GREETD_PACKAGES = [("pacman", ["pacman", "-S", "--needed", "--noconfirm", "greet
 
 def greeter_set(on):
     import getpass
-    import shutil
+    if not _is_trusted_root_file(GREET_INSTALLER):
+        print("refusing to run untrusted greeter installer with pkexec", file=sys.stderr)
+        return
     if on == "1":
         if not shutil.which("greetd"):
             for tool, cmd in GREETD_PACKAGES:
@@ -516,10 +551,10 @@ def greeter_set(on):
         if not shutil.which("greetd"):
             return  # no package manager known, or the install was refused: nothing changes
         cmd = ["pkexec", GREET_INSTALLER, "--system", getpass.getuser()]
-        if os.path.isfile(GREET_BIN):
+        if _is_trusted_root_file(GREET_BIN):
             cmd += ["--bin", GREET_BIN]
         run_wait(*cmd)
-        if os.path.isfile(GREET_BIN):
+        if _is_trusted_root_file(GREET_BIN):
             run(GREET_BIN, "--sync")  # the look the login screen shows
     else:
         run_wait("pkexec", GREET_INSTALLER, "--uninit")

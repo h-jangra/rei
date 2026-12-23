@@ -5,6 +5,7 @@
 #include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
 
+#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -66,10 +67,20 @@ inline std::string commandHash(const std::string& command) {
     return std::to_string(hash);
 }
 
+inline bool isSafeMimeType(const std::string& type) {
+    if (type.empty() || type.find("..") != std::string::npos) return false;
+    const size_t slash = type.find('/');
+    if (slash == std::string::npos || slash == 0 || slash + 1 >= type.size() || type.find('/', slash + 1) != std::string::npos) return false;
+    for (const unsigned char c : type) {
+        if (!(std::isalnum(c) || c == '-' || c == '+' || c == '.' || c == '_' || c == '/')) return false;
+    }
+    return true;
+}
+
 // A typed command made the default of a type: a hidden desktop entry of its own (a default has to be one), with %f
 // where the command had the file, and then setDefaultForType. Open With lists it by the command itself.
 inline bool setCustomDefaultForType(const std::string& command, const std::string& type, std::string& error) {
-    if (type.empty()) { error = "That file type is not known"; return false; }
+    if (!isSafeMimeType(type)) { error = "That file type is not known"; return false; }
     const std::string fileMark = "\x01";  // where the file goes: it becomes %f
     const auto parsed = openwith::parse(command, fileMark);
     if (!parsed.error.empty()) { error = parsed.error; return false; }

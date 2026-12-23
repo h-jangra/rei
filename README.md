@@ -1,53 +1,46 @@
 # rei
 
-**A light, calm shell for MangoWC.** Small, fast, and out of your way: a bar, a launcher and a handful of tools, all native Wayland (layer-shell), in C++.
+A MangoWC-only Wayland desktop shell for Void Linux, written in C++20 using native Wayland (`wlr-layer-shell`), Cairo, and Pango.
 
-![Wayland](https://img.shields.io/badge/Wayland-layer--shell-4a9eff?style=flat-square)
-![MangoWC](https://img.shields.io/badge/MangoWC-supported-7aa2f7?style=flat-square)
-![C++](https://img.shields.io/badge/C%2B%2B-17-f34b7d?style=flat-square)
-![License](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)
+Forked from [end4pC](https://github.com/pctrade/end4pC), rei has evolved into an independent project with its own design, features, and implementation.
 
----
+## Features
 
-The name is a nod to [Rei Ayanami](https://en.wikipedia.org/wiki/Rei_Ayanami) (Neon Genesis Evangelion): quiet, minimal, present. It is also a small wordplay: **R** (as in Rust, read the other way) + **e** + **i** (from "vibe" -> Russian "вайб").
+- Configurable bar (any edge, split, notch, or island layouts; custom module order and styles)
+- App launcher with search and grid view
+- Control center (audio, brightness, Wi-Fi, Bluetooth, power)
+- Notifications, OSD, and polkit authentication agent
+- Lock screen (`rei-lock`) and greetd greeter (`rei-greet`)
+- Wallpaper picker with transitions and generated pattern wallpapers
+- Live theming from wallpapers via `matugen`
+- MangoWC integration (tags/workspaces, window list, keyboard layouts, config/keybind management via `mmsg` and `config.toml`)
+- Built-in desktop widgets and utilities (clipboard, screenshots, recording, color picker, QR share, OCR, drives)
+- Optional companion apps (`player`, `files`, `text`, `images`, `calculator`, `viewer`, `videos`, `software`)
+- Live configuration UI (`rei-settings`) and IPC commands
 
-I wanted a shell that feels light and not cluttered. The project is still raw, but it is the one I use every day.
+## Dependencies
 
-<p align="center">
-  <img src="screenshots/1.png" alt="rei on MangoWC: bar, media player, weather, calendar and resources" width="100%">
-</p>
-<p align="center">
-  <img src="screenshots/2.png" alt="the grid launcher" width="49%">
-  <img src="screenshots/3.png" alt="tools and the screenshot tool" width="49%">
-</p>
-<p align="center">
-  <img src="screenshots/4.png" alt="color picker and clipboard" width="49%">
-  <img src="screenshots/5.png" alt="wallpapers and the control center" width="49%">
-</p>
-<p align="center">
-  <img src="screenshots/6.png" alt="the game overlay, the magnifier and the notepad" width="100%">
-</p>
-<p align="center">
-  <img src="screenshots/7.png" alt="control center" width="100%">
-</p>
+Target platform: **Void Linux** running **MangoWC** (`mangowc`, `mmsg`).
 
-> **Pre-alpha.** The project changes quickly and things may break. Built for MangoWC (`mango`/`mmsg`); tested on Void Linux and developed on Arch/Void.
+### Build
 
-## What it is
+- `meson`, `ninja`, `gcc`, `pkg-config`
+- `wayland-devel`, `wayland-protocols`
+- `cairo-devel`, `pango-devel`, `gdk-pixbuf-devel`, `librsvg-devel`, `fontconfig-devel`
+- `libxkbcommon-devel`, `pam-devel`, `elogind-devel`, `libglib-devel`, `libglvnd-devel`, `eudev-libudev-devel`
 
-- A bar that you can shape: place it on any side, split it, give it a notch or several islands, and put the modules in the order you like. [Details](docs/bar.md)
-- A grid launcher with folders and search, notifications, and a control panel (volume, brightness, Wi-Fi, Bluetooth, power). [Launcher](docs/launcher.md) · [Control center](docs/control-center.md)
-- A lock screen and a login screen. [Lock & login](docs/lock-screen.md)
-- A desktop clock, wallpapers with transitions (and a generated pattern wallpaper), a game overlay, a clipboard, notes, a color picker and a screenshot tool. [More tools](docs/overview.md)
-- Settings that apply right away. You rarely need to edit a config file by hand. [Settings](docs/configuration.md)
-- Integration with MangoWC: tags/workspaces, window list, keyboard layout, rules and keybind editing through Mango config/`mmsg`. [MangoWC](mango/README.md)
-- Color from your wallpaper (matugen). [Theming](docs/theming.md)
+### Runtime
 
-There is a lot more: workspaces with window icons, weather, a music player (MPRIS), a Pomodoro timer, OSD, a network speed widget, and some window animations. The full list is in the [overview](docs/overview.md).
+- `mangowc`, `dbus`, `elogind`, `polkit`, `greetd`, `xdg-desktop-portal`, `mesa-dri`
+- `pipewire`, `wireplumber`, `pulseaudio-utils`, `NetworkManager`, `bluez`, `upower`, `power-profiles-daemon`
+- `matugen`, `python3`, `foot`, `grim`, `slurp`, `wl-clipboard`, `cliphist`, `libnotify`, `brightnessctl`, `playerctl`, `jq`
+- `wf-recorder`, `qrencode`, `tesseract-ocr`, `tesseract-ocr-eng`, `udisks2`, `fd`, `ImageMagick`, `ffmpeg6`, `gnome-keyring`, `libsecret`, `curl`, `xtools`
+
+The full package list is in [installer/packages/xbps.txt](installer/packages/xbps.txt).
 
 ## Install
 
-On Arch Linux, Fedora and Void Linux the installer does everything (it asks before it changes anything, and moves your old configs to a backup, never deletes them). It sets up MangoWC with its config and dotfiles, and builds the shell:
+### Automated (Void Linux)
 
 ```bash
 git clone https://github.com/h-jangra/rei.git
@@ -55,46 +48,22 @@ cd rei
 ./install.sh
 ```
 
-Log out and pick the **rei** session. To build by hand, see [docs/install.md](docs/install.md).
+Log out and select the **rei** session.
 
-## Documentation
+### Manual build
 
-Start here: [docs/overview.md](docs/overview.md) (what the shell can do) and [docs/install.md](docs/install.md) (how to install it).
+```bash
+make build           # builds shell and default companion apps
+make build APPS=none # builds shell only
+make test            # runs meson test suite
+make install         # installs to /usr/local
+```
 
-| | | |
-|---|---|---|
-| [Overview](docs/overview.md) | [Install](docs/install.md) | [Configuration](docs/configuration.md) |
-| [The bar](docs/bar.md) | [The launcher](docs/launcher.md) | [The control center](docs/control-center.md) |
-| [Theming](docs/theming.md) | [Keybinds](docs/keybinds.md) | [Commands (IPC)](docs/commands.md) |
-| [Lock & login](docs/lock-screen.md) | [Troubleshooting](docs/troubleshooting.md) | [Tools](docs/tools.md) |
-
-## Built with
-
-- [Wayland](https://wayland.freedesktop.org/) and layer-shell — the display
-- [Cairo](https://www.cairographics.org/) and [Pango](https://pango.gnome.org/) — drawing and text
-- [PipeWire](https://pipewire.org/) — audio and screen capture
-
-## Credits
-
-- Inspired by [end-4's dots-hyprland](https://github.com/end-4/dots-hyprland) (illogical-impulse) and its Material look.
-- AI note: parts of the code were written with help from Codex, Claude and Gemini. I read, learn and review along the way. It's not "vibe coded" - the goal is to understand the project.
-- The login and lock screen use a photo of [Ternura](https://t.me/ternura199) as the default background — thank you for permission to use it.
-- Dotfiles of the installer: based on end-4's dots-hyprland (GPL-3.0). More in [THIRD_PARTY.md](THIRD_PARTY.md).
-
-## Screenshots
-
-<details>
-<summary>More screenshots</summary>
-<br>
-<p align="center"><img src="screenshots/1.png" width="100%"></p>
-<p align="center"><img src="screenshots/2.png" width="100%"></p>
-<p align="center"><img src="screenshots/3.png" width="100%"></p>
-<p align="center"><img src="screenshots/4.png" width="100%"></p>
-<p align="center"><img src="screenshots/5.png" width="100%"></p>
-<p align="center"><img src="screenshots/6.png" width="100%"></p>
-<p align="center"><img src="screenshots/7.png" width="100%"></p>
-</details>
+See [docs/](docs/) for configuration, IPC, and troubleshooting details.
 
 ## License
 
-[GPL-3.0](LICENSE)
+Rei is licensed under the [GNU General Public License v3.0](LICENSE).
+
+Originally forked from [end4pC](https://github.com/pctrade/end4pC).
+See [THIRD_PARTY.md](THIRD_PARTY.md) for third-party attributions.

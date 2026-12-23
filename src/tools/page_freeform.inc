@@ -1,8 +1,36 @@
-// Tools page: Freeform. Included by src/tools.cpp (inside its anonymous namespace), after the text box helpers and the notes store (clipboardPaste).
+// Tools page: Freeform. Included by src/tools.cpp (inside its anonymous namespace), after the text box helpers.
 // A board where strokes, texts, shapes, pictures and concept-map nodes are placed anywhere, with arrows that follow the nodes they join. The board is
 // kept in ~/.local/share/rei/tools/freeform.txt; Copy and Save make a picture of what is on it. The model is src/freeform.h.
 
 #include "freeform_draw.inc"
+
+inline bool ffPasteText(std::string& s) {
+    constexpr size_t kMaxPaste = 512 * 1024;
+    s.clear();
+    trRunSync({"wl-paste", "--no-newline", "--type", "text"}, "", &s, 2000, kMaxPaste);
+    if (s.empty()) {
+        s.clear();
+        if (!trRunSync({"wl-paste", "--no-newline"}, "", &s, 2000, kMaxPaste) ||
+            !g_utf8_validate(s.data(), static_cast<gssize>(s.size()), nullptr)) { s.clear(); return false; }
+    }
+    if (!g_utf8_validate(s.data(), static_cast<gssize>(s.size()), nullptr)) {
+        char* fixed = g_utf8_make_valid(s.data(), static_cast<gssize>(s.size()));
+        s = fixed;
+        g_free(fixed);
+    }
+    s.erase(std::remove(s.begin(), s.end(), '\r'), s.end());
+    return true;
+}
+
+inline bool ffPasteImage(std::string& s) {
+    for (const char* type : {"image/png", "image/jpeg"}) {
+        s.clear();
+        if (!trRunSync({"wl-paste", "--no-newline", "--type", type}, "", &s, 2000, ff::kMaxImage + 1)) continue;
+        if (!s.empty() && s.size() <= ff::kMaxImage) return true;
+    }
+    s.clear();
+    return false;
+}
 
 struct FreeformPage final : ToolPage {
     enum Tool { Select, Pen, TextTool, Node, Shape, LinkTool, Eraser, kToolCount };
@@ -218,7 +246,7 @@ struct FreeformPage final : ToolPage {
         }
         if (k.ctrl && (k.sym == XKB_KEY_v || k.sym == XKB_KEY_V)) {
             std::string t;
-            if (notes_ui::clipboardPaste(t)) {
+            if (ffPasteText(t)) {
                 if (isLink) std::replace(t.begin(), t.end(), '\n', ' ');
                 insertText(t);
             }
@@ -299,7 +327,7 @@ struct FreeformPage final : ToolPage {
     void pasteClipboard() {
         commitEdit();
         std::string png;
-        if (notes_ui::clipboardPasteImage(png)) {
+        if (ffPasteImage(png)) {
             double iw = 0, ih = 0;
             if (!ffdraw::imageSize(png, iw, ih)) { flash("Could not paste the picture"); return; }
             if (!hasRoom()) return;
@@ -320,7 +348,7 @@ struct FreeformPage final : ToolPage {
             return;
         }
         std::string t;
-        if (!notes_ui::clipboardPaste(t) || t.empty()) { flash("Nothing to paste"); return; }
+        if (!ffPasteText(t) || t.empty()) { flash("Nothing to paste"); return; }
         if (!hasRoom()) return;
         const ff::Items before = items;
         ff::Item tx = newText({0, 0}, false);

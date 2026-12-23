@@ -142,7 +142,7 @@ inline std::string stemOf(const std::string& p) {
 }
 
 inline bool isImageExt(const std::string& e) {
-    static const char* kExts[] = {"png", "jpg", "jpeg", "webp", "avif", "bmp", "gif", "tif", "tiff", "heic", "heif", "jxl"};
+    static const char* kExts[] = {"png", "jpg", "jpeg", "webp", "avif", "bmp", "gif", "tif", "tiff", "heic", "heif", "jxl", "svg"};
     for (const char* x : kExts) if (e == x) return true;
     return false;
 }

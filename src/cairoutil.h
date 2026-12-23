@@ -12,8 +12,8 @@ inline cairo_t* mkcr(cairo_surface_t* s) {
     if (!fo) {
         fo = cairo_font_options_create();
         cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
-        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
-        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
+        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_FULL);
+        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_ON);
     }
     cairo_t* c = cairo_create(s);
     cairo_set_font_options(c, fo);

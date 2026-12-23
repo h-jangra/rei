@@ -127,32 +127,6 @@ cairo_surface_t* loadIcon(const std::string& path) {
     return icon;
 }
 
-// Arch AppStream stores these as <package>_<component> under the repository and size.
-std::string catalogIcon(const std::string& name) {
-    static const auto icons = [] {
-        std::map<std::string, std::string> paths;
-        for (const char* size : {"128x128", "64x64", "48x48"}) {
-            for (const char* repo : {"extra", "core", "multilib"}) {
-                std::error_code error;
-                const std::string dir = std::string("/usr/share/swcatalog/icons/archlinux-arch-") + repo + "/" + size;
-                for (fs::directory_iterator it(dir, error), end; !error && it != end; it.increment(error)) {
-                    const auto& path = it->path();
-                    const auto ext = path.extension();
-                    if (ext == ".png" || ext == ".svg"
-#ifdef SOFTWARE_HAVE_JXL
-                        || ext == ".jxl"
-#endif
-                    ) paths.try_emplace(path.stem().string(), path.string());
-                }
-            }
-        }
-        return paths;
-    }();
-    const std::string prefix = name + '_';
-    const auto hit = icons.lower_bound(prefix);
-    return hit != icons.end() && hit->first.starts_with(prefix) ? hit->second : "";
-}
-
 std::string iconPathFor(const Pkg& p) {
     auto exists = [](const std::string& f) { return access(f.c_str(), R_OK) == 0; };
     const std::string home = homeDir();
@@ -196,10 +170,6 @@ std::string iconPathFor(const Pkg& p) {
         path = icon_theme::findInTheme(papirus, name, 64);
         if (!path.empty()) return path;
     }
-    path = catalogIcon(p.id);
-    if (path.empty() && name != p.id) path = catalogIcon(name);
-    if (path.empty() && name == "visual-studio-code") path = catalogIcon("code");
-    if (!path.empty()) return path;
     return icon_theme::findInTheme(papirus, desktopIcon, 64);
 }
 // The icon of a package (nullptr while it has none); at most a few are read from disk in one frame so scrolling stays smooth.
@@ -584,7 +554,7 @@ void drawSearch(cairo_t* cr, const Rect& r) {
         icon(cr, "close-circle", c.x + 6, c.y + 6, 20, color("on_surface_variant"));
     }
     const bool caretOn = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - g.start).count() / 530 % 2 == 0;
-    if (caretOn && !g.detailOpen && !g.helpOpen) {
+    if (caretOn && !g.detailOpen) {
         const double cx = tx + textWidth(g.query.substr(0, std::min(g.cursor, g.query.size())), 15, false);
         src(cr, color("on_surface"));
         cairo_rectangle(cr, std::min(cx, tx + tw), r.y + 11, 1.5, r.h - 22);
@@ -613,10 +583,8 @@ void toggleRow(cairo_t* cr, const Rect& r, int arg, const std::string& title, co
 double drawSettings(cairo_t* cr, const Rect& area, double top) {
     double y = top;
     const double h = 88;
-    if (g.haveFlatpak) {
-        toggleRow(cr, {area.x, y, area.w, h}, 0, "Flatpak", ("Apps from Flathub: they are installed in their own sandbox and updated from here."), g.useFlatpak, true);
-        y += h + 12;
-    }
+    toggleRow(cr, {area.x, y, area.w, h}, 0, "Flatpak", ("Apps from Flathub: they are installed in their own sandbox and updated from here."), g.useFlatpak, g.haveFlatpak);
+    y += h + 12;
     if (g.haveXbps) {
         toggleRow(cr, {area.x, y, area.w, h}, 2, "XBPS", ("Packages of the Void Linux repositories. Installing and removing asks for your password."), g.useXbps, true);
         y += h + 12;
@@ -648,50 +616,6 @@ Rect dialogBox(cairo_t* cr, int W, int H, double w, double h) {
     return r;
 }
 
-void drawDetail(cairo_t* cr, int W, int H) {
-    const Pkg& p = g.detail;
-    const Rect r = dialogBox(cr, W, H, 620, 520);
-    drawTile(cr, p, r.x + 28, r.y + 28, 92);
-    text(cr, p.name, r.x + 140, r.y + 30, 26, true, color("on_surface"), 1, r.w - 140 - 70);
-    double bw = 0;
-    badge(cr, r.x + 140, r.y + 68, p, bw);
-    std::string ver = installedVersion(p);
-    const std::string up = updateOf(p);
-    if (!up.empty()) ver += " → " + up;
-    if (!ver.empty()) text(cr, ver, r.x + 140 + bw + 10, r.y + 70, 13, false, color("on_surface_variant"), 1, r.w - 140 - bw - 40);
-    discButton(cr, {r.x + r.w - 28 - 40, r.y + 24, 40, 40}, DialogClose, "close-circle");
-    const double sh = text(cr, p.summary, r.x + 140, r.y + 98, 15, false, color("on_surface_variant"), 1, r.w - 140 - 28, 0, true, 3);
-    (void)sh;
-    // the facts
-    double y = r.y + 164;
-    if (g.detailLoading) { spinner(cr, r.x + 40, y + 12, 9, color("primary")); text(cr, ("Loading details…"), r.x + 60, y + 3, 14, false, color("on_surface_variant")); }
-    int shownRows = 0;
-    std::vector<std::pair<std::string, std::string>> facts = g.detailInfo;
-    for (const auto& kv : facts) {
-        if (shownRows >= 7 || y > r.y + r.h - 110) break;
-        text(cr, kv.first, r.x + 28, y, 13, true, color("on_surface_variant"), 1, 150);
-        text(cr, kv.second, r.x + 190, y, 13, false, color("on_surface"), 1, r.w - 190 - 28);
-        y += 26;
-        shownRows++;
-    }
-    // the buttons
-    const double by = r.y + r.h - 28 - 44;
-    double rx = r.x + r.w - 28;
-    const bool installed = isInstalled(p), busy = isBusy(p);
-    auto place = [&](const std::string& label, int id, int style, bool enabled = true) { const double w = std::max(100.0, pillWidth(label)); pillButton(cr, {rx - w, by, w, 44}, id, 0, label, style, enabled); rx -= w + 10; };
-    if (p.src == Source::Flatpak) {
-        if (!installed) place(busy ? std::string("…") : ("Install"), DialogMain, 0, !busy);
-        else {
-            if (!up.empty()) place(("Update"), DialogMain, 0, !busy);
-            place(("Open"), DialogThird, up.empty() ? 0 : 1, !busy);
-            place(("Remove"), DialogSecond, 2, !busy);
-        }
-    } else {
-        if (!installed) place(busy ? std::string("…") : ("Install"), DialogMain, 0, !busy);
-        else place(("Remove"), DialogSecond, 2, !busy);
-    }
-}
-
 bool hasPackageWebsite(const Pkg& p) {
     return p.url.starts_with("https://") || p.url.starts_with("http://");
 }
@@ -709,13 +633,29 @@ double drawPackageHeader(cairo_t* cr, int W, const Pkg& p) {
         linkX += websiteWidth + 8;
     }
     drawTile(cr, p, x, 120, 72);
-    const bool installed = isInstalled(p);
+    const bool installed = isInstalled(p), busy = isBusy(p);
+    const std::string up = updateOf(p);
     const double tx = x + 88, headerWidth = width - 88;
-    const std::string action = installed ? ("Remove") : p.src == Source::Xbps ? ("Install") : "";
-    const double actionWidth = action.empty() ? 0 : pillWidth(action);
-    if (!action.empty())
-        pillButton(cr, {W - x - actionWidth, 139, actionWidth, 34}, installed ? DialogSecond : DialogMain, 0,
-                   action, installed ? 2 : 0, !g.detailLoading && !isBusy(p));
+    double rx = W - x;
+    const bool canAct = !g.detailLoading && !busy;
+    auto placeAction = [&](const std::string& label, int id, int style) {
+        const double w = pillWidth(label);
+        pillButton(cr, {rx - w, 139, w, 34}, id, 0, label, style, canAct);
+        rx -= w + 8;
+    };
+    if (p.src == Source::Flatpak) {
+        if (!installed) placeAction(busy ? std::string("…") : std::string("Install"), DialogMain, 0);
+        else {
+            placeAction("Remove", DialogSecond, 2);
+            placeAction("Open", DialogThird, up.empty() ? 0 : 1);
+            if (!up.empty()) placeAction("Update", DialogMain, 0);
+        }
+    } else if (installed) {
+        placeAction("Remove", DialogSecond, 2);
+    } else if (p.src == Source::Xbps) {
+        placeAction(busy ? std::string("…") : std::string("Install"), DialogMain, 0);
+    }
+    const double actionWidth = (W - x) - rx;
 
     text(cr, p.name, tx, 119, 26, true, color("on_surface"), 1, headerWidth - actionWidth);
     double badgeWidth = 0;
@@ -777,27 +717,6 @@ void drawPackagePage(cairo_t* cr, int W) {
     const double y = drawPackageFacts(cr, W, drawPackageHeader(cr, W, p), p);
     if (g.detailLoading) text(cr, ("Loading details…"), x, y, 14, false, color("on_surface_variant"));
     else drawDependencies(cr, W, y, "Depends on", p.depends, true);
-}
-
-void drawHelp(cairo_t* cr, int W, int H) {
-    const Rect r = dialogBox(cr, W, H, 640, 560);
-    text(cr, ("How Software works"), r.x + 28, r.y + 26, 24, true, color("on_surface"));
-    discButton(cr, {r.x + r.w - 28 - 40, r.y + 22, 40, 40}, DialogClose, "close-circle");
-    const char* tips[][2] = {
-        {"Search", "Type anywhere: the search finds apps and packages in every source that is on."},
-        {"Discover", "A featured app every day and groups of popular apps from enabled sources."},
-        {"Installed", "What you have, with the source of each one. Open one to see its details or remove it."},
-        {"Updates", "Track package updates and run system updates here."},
-        {"Flatpak", "Apps in their own sandbox. Open starts the app; Remove takes it away."},
-        {"XBPS", "Packages of the Void Linux repositories. Installing and removing asks for your password."},
-        {"Settings", "Choose the sources: Flatpak and XBPS."},
-    };
-    double y = r.y + 78;
-    for (const auto& t : tips) {
-        text(cr, (t[0]), r.x + 28, y, 14, true, color("primary"), 1, 110);
-        const double h = text(cr, (t[1]), r.x + 150, y, 14, false, color("on_surface"), 1, r.w - 150 - 28, 0, true, 3);
-        y += std::max(30.0, h + 12);
-    }
 }
 
 // ---- the window ------------------------------------------------------------------------------------------------------------------------
@@ -975,10 +894,18 @@ void drawWindow(cairo_t* cr, int W, int H) {
     cairo_fill(cr);
     icon(cr, "bag-smile", kPad + 10, y + 10, 24, color("on_primary_container"));
     text(cr, "Software", kPad + h + 10, y + (h - textHeight("Software", 20, true)) / 2, 20, true, color("on_surface"));
+    {  // the settings: a gear that is lit while its page is open
+        const Rect b{W - kPad - 2 * h - 6, y, h, h};
+        const bool hov = hot(b, BtnSettings), on = g.tab == Tab::Settings;
+        const Color bg = color(on ? "secondary_container" : "surface_container_high"), fg = color(on ? "on_secondary_container" : "on_surface");
+        src(cr, hov ? mix(fg, bg, 0.12) : bg);
+        cairo_arc(cr, b.x + b.w / 2, b.y + b.h / 2, b.w / 2, 0, 2 * M_PI);
+        cairo_fill(cr);
+        icon(cr, "settings", b.x + (b.w - 22) / 2, b.y + (b.h - 22) / 2, 22, fg);
+    }
     discButton(cr, {W - kPad - h, y, h, h}, BtnClose, "close-circle");
     if (g.detailOpen) {
         drawPackagePage(cr, W);
-        if (g.helpOpen) drawHelp(cr, W, H);
         if (g.transactionOpen) drawTransaction(cr, W, H);
         return;
     }
@@ -987,7 +914,5 @@ void drawWindow(cairo_t* cr, int W, int H) {
     drawTabs(cr, W);
     drawTabPage(cr, W, H);
     if (!g.transactionOpen) drawStatus(cr, W, H);
-    if (g.detailOpen) drawDetail(cr, W, H);
-    if (g.helpOpen) drawHelp(cr, W, H);
     if (g.transactionOpen) drawTransaction(cr, W, H);
 }

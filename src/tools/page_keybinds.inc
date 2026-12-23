@@ -6,16 +6,14 @@
 std::string kbT(const char* s) { return std::string((s)); }
 
 struct KeybindsPage final : ToolPage {
-    enum Id { None, Search, SearchClear, Add, Restore, Cat, Alt, Row, RowToggle, RowEdit, RowDel, Undo,
-              DlgScrim, DlgCapture, DlgClear, DlgKind, DlgField, DlgPick, DlgChooseApp, DlgFlag, DlgCat, DlgSave, DlgCancel, DlgDelete,
+    enum Id { None, Search, SearchClear, Add, Restore, Row, RowToggle, RowEdit, RowDel, Undo,
+              DlgScrim, DlgCapture, DlgClear, DlgKind, DlgField, DlgPick, DlgChooseApp, DlgFlag, DlgSave, DlgCancel, DlgDelete,
               PickScrim, PickCard, PickItem, PickClose };
     struct Hit { Rect r; int id, arg; };
     struct Hover { int id = None, arg = 0; };
 
     std::vector<Kb> rows;
     std::string search;
-    int catSel = -1;
-    bool showAlt = false;
     Elastic listScroll;
     double listH = 0;
     std::vector<Hit> hits;
@@ -54,11 +52,6 @@ struct KeybindsPage final : ToolPage {
     bool animating() const override { return capturing || listScroll.busy() || dlgScroll.busy() || picker.scroll.busy(); }
 
     // ---- data ---------------------------------------------------------------------------------------------------------------------
-    std::vector<std::string> categories() const {
-        std::vector<std::string> c;
-        for (const Kb& b : rows) if (std::find(c.begin(), c.end(), b.cat) == c.end()) c.push_back(b.cat);
-        return c;
-    }
     std::string kindLabel(const Kb& b) const {
         const KbKind* k = kbKind(b.kind);
         return k ? kbT(k->label) : b.kind;
@@ -76,13 +69,10 @@ struct KeybindsPage final : ToolPage {
         for (const std::string& t : kbSplitKeys(b.keys)) s += kbCap(t, b.rng) + " ";
         return s;
     }
-    bool matches(const Kb& b) const {
-        if (catSel >= 0 && b.cat != categories()[static_cast<size_t>(catSel)]) return false;
-        return textMatch(b);
-    }
+    bool matches(const Kb& b) const { return textMatch(b); }
     bool textMatch(const Kb& b) const {
-        if (search.empty()) return showAlt || !b.has('h');
-        const std::string hay = kbLower(b.desc + " " + b.cat + " " + kindLabel(b) + " " + b.arg + " " + keysText(b) + " " + b.keys);
+        if (search.empty()) return true;
+        const std::string hay = kbLower(b.desc + " " + kindLabel(b) + " " + b.arg + " " + keysText(b) + " " + b.keys);
         std::istringstream in(kbLower(search));
         for (std::string w; in >> w;) if (hay.find(w) == std::string::npos) return false;
         return true;
@@ -281,17 +271,15 @@ struct KeybindsPage final : ToolPage {
         cairo_restore(cr);
     }
 
+    std::vector<int> visibleRows() const {
+        std::vector<int> v;
+        for (size_t i = 0; i < rows.size(); i++) if (matches(rows[i])) v.push_back(static_cast<int>(i));
+        return v;
+    }
     // The height of the whole list: the same layout as drawList, without drawing.
-    double listHeight(const Rect& area) const {
+    double listHeight(const Rect& area, size_t count) const {
         const bool two = area.w >= 940;
-        double y = 0;
-        for (const std::string& c : categories()) {
-            size_t n = 0;
-            for (const Kb& b : rows) if (b.cat == c && matches(b)) n++;
-            if (n == 0) continue;
-            y += 38 + (two ? (n + 1) / 2 : n) * (64 + 10) + 8;
-        }
-        return y;
+        return (two ? (count + 1) / 2 : count) * (64 + 10) + 8;
     }
 
     void drawList(cairo_t* cr, Rect area) {
@@ -301,31 +289,16 @@ struct KeybindsPage final : ToolPage {
         cairo_clip(cr);
         const bool two = area.w >= 940;
         const double gap = 10, rowH = 64, cw = two ? (area.w - gap) / 2 : area.w;
-        listScroll.max = std::max(0.0, listHeight(area) - area.h);  // (clamped before drawing: no empty band for a frame)
+        const std::vector<int> idx = visibleRows();
+        listScroll.max = std::max(0.0, listHeight(area, idx.size()) - area.h);  // (clamped before drawing: no empty band for a frame)
         listScroll.fit();
-        double y = area.y - listScroll.off();
-        int shown = 0;
-        for (const std::string& c : categories()) {
-            std::vector<int> idx;
-            for (size_t i = 0; i < rows.size(); i++) if (rows[i].cat == c && matches(rows[i])) idx.push_back(static_cast<int>(i));
-            if (idx.empty()) continue;
-            if (y + 34 > area.y && y < area.y + area.h) {
-                text(cr, kbT(c.c_str()), area.x + 6, y + 6, 15, true, g.color("primary"));
-                double tw = 0, th = 0;
-                measure(kbT(c.c_str()), 15, true, 0, tw, th);
-                text(cr, std::to_string(idx.size()), area.x + 6 + tw + 10, y + 7, 13, false, g.color("on_surface_variant"), 0, 0.7);
-            }
-            y += 38;
-            for (size_t n = 0; n < idx.size(); n++) {
-                const double x = area.x + (two ? (n % 2) * (cw + gap) : 0), yy = y + (two ? n / 2 : n) * (rowH + gap);
-                if (yy + rowH > area.y && yy < area.y + area.h) drawRow(cr, {x, yy, cw, rowH}, idx[n]);
-                shown++;
-            }
-            const size_t lines = two ? (idx.size() + 1) / 2 : idx.size();
-            y += lines * (rowH + gap) + 8;
+        const double top = area.y - listScroll.off();
+        for (size_t n = 0; n < idx.size(); n++) {
+            const double x = area.x + (two ? (n % 2) * (cw + gap) : 0), y = top + (two ? n / 2 : n) * (rowH + gap);
+            if (y + rowH > area.y && y < area.y + area.h) drawRow(cr, {x, y, cw, rowH}, idx[n]);
         }
-        listH = y + listScroll.off() - area.y;
-        if (shown == 0) {
+        listH = listHeight(area, idx.size());
+        if (idx.empty()) {
             ::icon(cr, "magnifer", area.x + area.w / 2 - 28, area.y + 70, 56, g.color("on_surface_variant"));
             const std::string m = kbT("No keybinds found");
             double tw = 0, th = 0;
@@ -380,25 +353,6 @@ struct KeybindsPage final : ToolPage {
             iconBtn(cr, x, "close-circle", g.color("on_surface_variant"), hot(x, SearchClear));
         }
         if (search.empty() && focus && lastCaret) { src(cr, g.color("primary")); cairo_rectangle(cr, 50, (h - 22) / 2, 2, 22); cairo_fill(cr); }
-    }
-
-    void drawChips(cairo_t* cr, double y, double W) {
-        const auto cats = categories();
-        double x = 0;
-        auto count = [&](int ci) {
-            int n = 0;
-            for (const Kb& b : rows) if ((ci < 0 || b.cat == cats[static_cast<size_t>(ci)]) && textMatch(b)) n++;
-            return n;
-        };
-        x += chip(cr, x, y, kbT("All") + "  " + std::to_string(count(-1)), catSel < 0, Cat, -1) + 8;
-        for (size_t i = 0; i < cats.size(); i++) {
-            const std::string l = kbT(cats[i].c_str()) + "  " + std::to_string(count(static_cast<int>(i)));
-            if (x + pillW(l, false) > W - 150) break;
-            x += chip(cr, x, y, l, catSel == static_cast<int>(i), Cat, static_cast<int>(i)) + 8;
-        }
-        const std::string al = kbT("Alternates");
-        const double aw = pillW(al, showAlt) - 2;  // (the check icon is there only when it is on)
-        chip(cr, W - aw, y, al, showAlt, Alt, 0, showAlt ? "check-circle" : nullptr);
     }
 
     // ---- the editor ---------------------------------------------------------------------------------------------------------------
@@ -567,14 +521,6 @@ struct KeybindsPage final : ToolPage {
             cx += cwid + 8;
         }
         y = cy + 34 + 18;
-        y += label(cr, x, y, kbT("Key mode"));
-        std::vector<std::string> cl = categories();
-        for (const char* m : {"default", "common"}) if (std::find(cl.begin(), cl.end(), m) == cl.end()) cl.insert(cl.begin(), m);
-        if (std::find(cl.begin(), cl.end(), d.cat) == cl.end() && !d.cat.empty()) cl.push_back(d.cat);
-        std::vector<std::string> cll;
-        int cs = -1;
-        for (size_t i = 0; i < cl.size(); i++) { cll.push_back(cl[i]); if (cl[i] == d.cat) cs = static_cast<int>(i); }
-        y += chipFlow(cr, x, y, w, cll, cs, DlgCat) + 20;
         cairo_restore(cr);
         dlgContentH = y + dlgScroll.off() - dlgInner.y;
         dlgScroll.max = std::max(0.0, dlgContentH - dlgInner.h);
@@ -615,8 +561,7 @@ struct KeybindsPage final : ToolPage {
     void draw(cairo_t* cr, Rect r) override {
         hits.clear();
         drawHeader(cr, r.w);
-        drawChips(cr, 62, r.w);
-        drawList(cr, {0, 112, r.w, r.h - 112});
+        drawList(cr, {0, 62, r.w, r.h - 62});
         drawToast(cr, r);
         if (dlg) drawDialog(cr, r);
         if (picker.open) picker.draw(*this, cr, r);
@@ -635,7 +580,7 @@ struct KeybindsPage final : ToolPage {
             if (it->id >= DlgCapture + 100) return {};      // a click on the card (or the disabled Save) does nothing
             if (dlg && it->id < DlgScrim) continue;
             if (it->id == Row || it->id == RowToggle || it->id == RowEdit || it->id == RowDel) { if (!listArea.contains(x, y)) continue; }
-            if (it->id >= DlgCapture && it->id <= DlgCat && it->id != DlgSave && it->id != DlgCancel && it->id != DlgDelete && !dlgInner.contains(x, y)) continue;
+            if (it->id >= DlgCapture && it->id <= DlgFlag && !dlgInner.contains(x, y)) continue;
             return {it->id, it->arg};
         }
         return {};
@@ -722,7 +667,6 @@ struct KeybindsPage final : ToolPage {
         rows = kbLoad();
         kbApply();
         canUndo = false;
-        catSel = -1;
         say(kbT("The original keybinds are back"));
     }
 
@@ -758,8 +702,6 @@ struct KeybindsPage final : ToolPage {
             case SearchClear: search.clear(); curSearch = 0; listScroll.reset(); break;
             case Add: openEditor(-1); break;
             case Restore: restoreDefaults(); break;
-            case Cat: catSel = h.arg; listScroll.reset(); break;
-            case Alt: showAlt = !showAlt; listScroll.reset(); break;
             case Row: case RowEdit: openEditor(h.arg); break;
             case RowToggle: { Kb& b = rows[static_cast<size_t>(h.arg)]; b.set('d', !b.has('d')); canUndo = false; commit(kbT(b.has('d') ? "Keybind turned off" : "Keybind turned on")); break; }
             case RowDel: removeRow(h.arg); break;
@@ -799,12 +741,6 @@ struct KeybindsPage final : ToolPage {
                 break;
             }
             case DlgFlag: { const char fc[] = {'l', 'r', 'p', 'c', 'n', 's'}; if (h.arg >= 0 && h.arg < 6) d.set(fc[h.arg], !d.has(fc[h.arg])); break; }
-            case DlgCat: {
-                std::vector<std::string> cl = categories();
-                if (std::find(cl.begin(), cl.end(), "Custom") == cl.end()) cl.push_back("Custom");
-                if (h.arg >= 0 && h.arg < static_cast<int>(cl.size())) d.cat = cl[static_cast<size_t>(h.arg)];
-                break;
-            }
             default: return false;
         }
         return true;

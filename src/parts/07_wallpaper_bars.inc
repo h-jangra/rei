@@ -582,13 +582,10 @@ bool barWanted(const App& app, const Bar& bar) {
 }
 void applyFrame(Bar& bar);
 
-// The bar's layer surface (with its widgets) exists unless the bar is hidden: the manual `barHidden`, or in Auto
-// mode while the active window of the current workspace is fullscreen/maximized (any window max/full hides it;
-// a workspace with no window, or only floating windows, shows it).
+// The bar's layer surface (with its widgets) exists unless the bar is hidden by hand (`barHidden`).
 bool barSurfaceWanted(const App& app, const Bar& bar) {
     if (!barWanted(app, bar)) return false;
     if (app.cfg.barHidden) return false;
-    if (app.cfg.barAutoHide && app.wmActiveFullscreen) return false;
     return true;
 }
 
@@ -868,7 +865,7 @@ void applyConfig(App& app) {
     }
     {
         static int lastSafeVolume = -1;
-        if (lastSafeVolume >= 0 && lastSafeVolume != app.cfg.safeEarphoneVolume) capSafeAudioVolume(app);
+        if (lastSafeVolume >= 0 && lastSafeVolume != app.cfg.safeEarphoneVolume) capSafeAudioVolume(app, true);
         lastSafeVolume = app.cfg.safeEarphoneVolume;
     }
     {

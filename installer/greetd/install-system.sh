@@ -187,7 +187,9 @@ system() {
     done
     printf '%s\n%s\n' "$user" "$ses" >"$tmp" && chown "$g:$gg" "$tmp" && chmod 600 "$tmp" && mv -fT "$tmp" "$STATE/last" || rm -f -- "$tmp"
   fi
-  install -Dm755 "$ROOT/installer/greetd/greet-session" /usr/local/lib/rei/greet-session
+  local gs_src="$ROOT/installer/greetd/greet-session"
+  [[ -f $gs_src ]] || gs_src="$(dirname "${BASH_SOURCE[0]}")/greet-session"
+  install -Dm755 "$gs_src" /usr/local/lib/rei/greet-session
   seat_setup "$g"
   mkdir -p /etc/greetd
   if [[ -f $CONF ]] && ! head -n1 "$CONF" | grep -q '^# rei:' && [[ ! -e $CONF.rei-orig ]]; then

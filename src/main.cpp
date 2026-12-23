@@ -550,9 +550,9 @@ int main(int argc, char** argv) {
         for (auto& bp : app.bars) {
             Bar& b = *bp;
             const double target = std::clamp<double>(wsSlotOf(b, wsActiveId(b)), 1, std::max(1, wsShown(app)));
-            if (!(pillStyle(app) || m3Ws(app)) || !b.wsPillSeen || !inBarLayout(app, "workspaces")) { b.wsPill = target; b.wsPillSeen = true; b.wsPillLast = {}; }
-            else if (std::abs(b.wsPill - target) > 0.01) wsActive = true;
-            else { b.wsPill = target; b.wsPillLast = {}; }
+            if (!(pillStyle(app) || m3Ws(app)) || !b.wsPillSeen || !inBarLayout(app, "workspaces")) { b.wsPill = target; b.wsPillV = 0; b.wsPillSeen = true; b.wsPillLast = {}; }
+            else if (b.wsPill != target || b.wsPillV != 0) wsActive = true;
+            else { b.wsPill = target; b.wsPillV = 0; b.wsPillLast = {}; }
         }
         if (!(active || recActive || musicActive || trayActive || quickActive || wsActive)) {
             app.statusLast = {};
@@ -606,35 +606,19 @@ int main(int argc, char** argv) {
             for (auto& bp : app.bars) {
                 Bar& b = *bp;
                 const double target = std::clamp<double>(wsSlotOf(b, wsActiveId(b)), 1, std::max(1, wsShown(app)));
-                if (std::abs(b.wsPill - target) > 0.01) {
-                    const double dt = b.wsPillLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(now - b.wsPillLast).count());
-                    b.wsPill += (target - b.wsPill) * (1 - std::exp(-dt * 16));
-                    b.wsPillLast = now;
+                if (b.wsPill != target || b.wsPillV != 0) {
+                    const double dt = b.wsPillLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(now - b.wsPillLast).count());
+                    islandSpring(b.wsPill, b.wsPillV, target, dt);
+                    b.wsPillLast = b.wsPill != target || b.wsPillV != 0 ? now : std::chrono::steady_clock::time_point{};
                     drew = true;
-                } else { b.wsPill = target; b.wsPillLast = {}; }
+                } else b.wsPillLast = {};
             }
         }
         step.moved = drew;
         return step;
     };
     auto lastTick = std::chrono::steady_clock::now();
-    auto flushPendingPopups = [&] {
-        app.sel.rendering.flushPending();
-        app.panel.rendering.flushPending();
-        app.media.rendering.flushPending();
-        app.clockP.rendering.flushPending();
-        app.amenu.rendering.flushPending();
-        app.btMenu.rendering.flushPending();
-        app.drivesMenu.rendering.flushPending();
-        app.power.rendering.flushPending();
-        app.pk.rendering.flushPending();
-        app.dmenu.rendering.flushPending();
-        app.osd.rendering.flushPending();
-        app.np.rendering.flushPending();
-        app.ic.rendering.flushPending();
-    };
     bool barAnimMore = false;   // a spring is still not settled: wake for the next frame
-    hidpi::g_deferToTick = false;
     // The first frame does not wait for the probes that fork a program (mmsg, wpctl): they run once the bar is up.
     bool startupProbesDone = false;
     const auto startupProbesAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
@@ -692,7 +676,7 @@ int main(int argc, char** argv) {
                 nextPkRetry = {};
             }
         }
-        if (app.cfg.wallpaperAuto) {
+        if (app.cfg.wallpaperAuto && !app.cfg.patternWallpaper) {  // (a pattern wallpaper has no picture to change)
             const auto every = std::chrono::minutes(app.cfg.wallpaperAutoMin);
             if (app.wallpaperAutoFor != app.cfg.wallpaperAutoMin || app.wallpaperAutoNext == std::chrono::steady_clock::time_point{}) {
                 app.wallpaperAutoFor = app.cfg.wallpaperAutoMin;
@@ -778,7 +762,7 @@ int main(int argc, char** argv) {
         }
         if ((app.cfg.keepAwake != 0) != (app.idler != nullptr)) setKeepAwake(app, app.cfg.keepAwake != 0);
         if (barAnimMore) {
-            wakeIn(before + std::chrono::milliseconds(frameStepMs(app)));
+            wakeIn(before + std::chrono::milliseconds(16));
         } else if (islandActive(app) && islandShowsRec(app)) {
             static long lastSec = -1;
             const long sec = static_cast<long>(std::chrono::duration<double>(before - g_recStartAt).count());
@@ -814,9 +798,9 @@ int main(int argc, char** argv) {
         identifyTick(before, timeoutMs);
         if (app.osd.open()) {
             if (!popIsOut(app.osd.anim)) wakeIn(app.osd.hideAt);
-            const auto ow = popupAnimWake(app.osd.rendering, app.osd.anim.phase, app.osd.anim.settleAt,
-                                          std::abs(app.osd.shown - app.osd.target) > 0.003, app, std::chrono::steady_clock::now());
-            if (ow != std::chrono::steady_clock::time_point::max()) wakeIn(ow);
+            const auto now = std::chrono::steady_clock::now();
+            if (const auto ow = popWake(app.osd.anim.phase, app.osd.anim.settleAt, now, frameStepMs(app)); ow != std::chrono::steady_clock::time_point::max()) wakeIn(ow);
+            if (std::abs(app.osd.shown - app.osd.target) > 0.003) wakeIn(now + std::chrono::milliseconds(16));
         }
         if (app.brightDirty && app.brightFd < 0) wakeIn(app.brightSetAt);
         for (const auto& b : app.bars)
@@ -881,7 +865,6 @@ int main(int argc, char** argv) {
         fds[22].fd = app.amenu.job.fd;
         fds[26].fd = app.cap.windowFd;
         fds[27].fd = app.privacy.fd;
-        if (timeoutMs == 16 && app.refreshHz > 16) timeoutMs = frameStepMs(app);
         wl_display_flush(app.display);
         if (poll(fds, std::size(fds), timeoutMs) < 0 && errno != EINTR) {
             wl_display_cancel_read(app.display);
@@ -917,7 +900,6 @@ int main(int argc, char** argv) {
                     lastAudioTry = tickNow;
                     audioFd = startAudioWatcher();
                     fds[6].fd = audioFd;
-                    if (audioFd >= 0) capSafeAudioVolume(app);
                 }
             }
         }
@@ -1076,7 +1058,6 @@ int main(int argc, char** argv) {
             tickDrivesMenu(app, now);
             tickIslandCard(app, now);
             tickDesktopMenu(app, now);
-            flushPendingPopups();
             btTick(app, now);
             drivesTick(app, now);
             if (fds[27].revents & (POLLIN | POLLHUP | POLLERR)) privacyRead(app);
@@ -1160,12 +1141,7 @@ int main(int argc, char** argv) {
             if (got == 0 || (got < 0 && errno != EAGAIN && errno != EINTR)) { close(audioFd); audioFd = -1; fds[6].fd = -1; }  // the watcher died (no PulseAudio/PipeWire-pulse server): at EOF poll returns at once, forever, and the loop would spin
             if (audioEventsChangeVolume(audioEvents) && readVolume(app)) { showOsd(app, OsdVolume); drawAll(app); }
             if (audioEventsChangeDevices(audioEvents)) {
-                static auto lastCap = std::chrono::steady_clock::time_point{};
-                const auto capNow = std::chrono::steady_clock::now();
-                if (lastCap.time_since_epoch().count() == 0 || capNow - lastCap > std::chrono::seconds(5)) {  // a burst of events is one check
-                    lastCap = capNow;
-                    capSafeAudioVolume(app);
-                }
+                if (audioEventsConnect(audioEvents)) capSafeAudioVolume(app);
                 if (app.amenu.open()) startAudioDevicesJob(app);
             }
             if (app.amenu.open()) drawAudioMenu(app);
@@ -1230,7 +1206,6 @@ int main(int argc, char** argv) {
         if (fds[0].revents & (POLLERR | POLLHUP)) break;
     }
 
-    hidpi::g_deferToTick = false;
     if (app.recording) stopRecording(app);
     closeControlCenter(app);
     closeLauncher(app);

@@ -67,6 +67,8 @@ struct BlurRect { int x = 0, y = 0, w = 0, h = 0; bool operator==(const BlurRect
 struct BlurSurface {
     ext_background_effect_surface_v1* object = nullptr;
     std::vector<BlurRect> sent;
+    std::vector<BlurRect> base;  // the shape at rest, for the pop (scaled per frame instead of re-scanned)
+    bool baseValid = false;
     std::string lastSig;
 };
 
@@ -128,7 +130,7 @@ struct Bar {
     mutable std::vector<std::pair<double, double>> segs;
     int contentY = 0;
     std::string connector;
-    double wsPill = 1;
+    double wsPill = 1, wsPillV = 0;
     bool wsPillSeen = false;
     std::chrono::steady_clock::time_point wsPillLast;
     std::string screensApplied;
@@ -379,7 +381,6 @@ struct Config {
     std::string widgetScreen;
     std::string barPosition = "top";
     std::string barStyle = "panel";
-    int barAutoHide = 0;  // 1: the bar hides while the active window of the current workspace is fullscreen/maximized (0: always shown)
     int barHidden = 0;   // 1: hidden by hand (the `rei bar` command)
     std::vector<std::string> layoutLeft = {"media"};
     std::vector<std::string> layoutCenter = {"workspaces"};
@@ -1667,7 +1668,7 @@ struct App {
     struct { std::vector<KbdLayout> list; std::vector<std::string> variants; int active = 0; std::string device; int barW = 0, codeW = 0, m3W = 0;
         std::string lastInput; long long lastCfgSig = -1;
     } kbd;
-    bool wmWatching = false, wmHasWatch = false, wmHasActiveFullscreen = false, wmActiveFullscreen = false;
+    bool wmWatching = false, wmHasWatch = false;
     long long wmActiveClientId = -1;
     std::string wmLastWatchLine, wmTagsSig, wmActiveMonitor, wmKeyboardName, wmActiveAppid;
     int cavaFps = 0;
@@ -2007,7 +2008,7 @@ void deskOpen(App& app, DeskWidget& d);
 void deskClose(App& app, DeskWidget& d);
 void openDesktopMenu(App& app, Bar* bar);
 void drawSelector(App& app);
-void capSafeAudioVolume(const App& app);
+void capSafeAudioVolume(const App& app, bool force = false);
 std::string runtimeDir();
 int unixAddr(sockaddr_un& a, const std::string& path);
 

@@ -801,7 +801,7 @@ void hostQuit() {
     if (g.demo) return;
     const char* host = std::getenv("REI_GREET_HOST");
     if (!host || !*host) return;
-    if (std::strcmp(host, "mango") == 0) runDetached("mmsg", {"dispatch quit"});
+    if (std::strcmp(host, "mango") == 0) runDetached("mmsg", {"dispatch", "quit"});
 }
 
 void cycleUser(int dir) {
@@ -828,7 +828,7 @@ void switchLayout() {
     const char* host = std::getenv("REI_GREET_HOST");
     if (!host || !*host) return;
     // MangoWC only: mmsg switches through its dispatcher (the group event updates g.layoutIdx).
-    if (std::strcmp(host, "mango") == 0) runDetached("mmsg", {"dispatch switch_layout"});
+    if (std::strcmp(host, "mango") == 0) runDetached("mmsg", {"dispatch", "switch_layout"});
 }
 
 void submit() {

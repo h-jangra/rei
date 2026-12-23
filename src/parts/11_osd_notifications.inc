@@ -25,10 +25,9 @@ void drawOsd(App& app) {
     const std::string& pos = osdPosition(app, o.kind);
     const bool horiz = osdHorizontal(pos);
     const int W = horiz ? kOsdSurfH : kOsdSurfW, H = horiz ? kOsdSurfW : kOsdSurfH;
-    if (o.rendering.defer([&app] { drawOsd(app); })) return;
-    hidpi::PopupBuffer hf;
-    if (!hf.begin(&o.rendering, true, app.shm, W, H, o.scale.factor(), "rei-osd")) return;
-    cairo_surface_t* surface = hf.pixels().surface;
+    hidpi::Frame hf;
+    if (!hidpi::begin(hf, W, H, o.scale.factor(), "rei-osd")) return;
+    cairo_surface_t* surface = hf.surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
@@ -53,7 +52,7 @@ void drawOsd(App& app) {
     const char* onFillName = loud ? "on_tertiary" : "on_primary";
     const double trackH = std::max(0.0, h - fillH - (v > 0 ? kOsdGap : 0));
     if (trackH > 0) {
-        roundedRect(cr, x, y, w, trackH, std::min(w / 2, trackH / 2));
+        roundedRect(cr, x, y, w, trackH, uimetric::kWindow);
         setSource(cr, track);
         cairo_fill(cr);
         cairo_arc(cr, x + w / 2, y + std::min(16.0, trackH / 2), 4.0, 0, 2 * M_PI);
@@ -61,7 +60,7 @@ void drawOsd(App& app) {
         cairo_fill(cr);
     }
     if (fillH > 1) {
-        roundedRect(cr, x, y + h - fillH, w, fillH, std::min(w / 2, fillH / 2));
+        roundedRect(cr, x, y + h - fillH, w, fillH, uimetric::kWindow);
         setSource(cr, fill);
         cairo_fill(cr);
     }
@@ -116,9 +115,10 @@ void drawOsd(App& app) {
         else cairo_pattern_destroy(cairo_pop_group(cr));
     }
     cairo_destroy(cr);
-    wl_buffer* buffer = hf.finish(app.shm, &kBufferListener);
+    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
     if (!buffer) return;
-    hf.present(&o.rendering, o.surface, buffer, o.scale);
+    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
+    hidpi::present(o.surface, buffer, hf, o.scale);
 }
 
 void closeOsd(App& app) {
@@ -713,11 +713,10 @@ std::string notifSolarIcon(const Notif& n) {
 void drawNotifPopup(App& app) {
     NotifPopup& np = app.np;
     if (!np.open() || !np.configured) return;
-    if (np.rendering.defer([&app] { drawNotifPopup(app); })) return;
     const int W = kNotifCardW, H = kNotifSurfH;
-    hidpi::PopupBuffer hf;
-    if (!hf.begin(&np.rendering, true, app.shm, W, H, np.scale.factor(), "rei-notifications")) return;
-    cairo_surface_t* surface = hf.pixels().surface;
+    hidpi::Frame hf;
+    if (!hidpi::begin(hf, W, H, np.scale.factor(), "rei-notifications")) return;
+    cairo_surface_t* surface = hf.surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
@@ -900,7 +899,7 @@ void drawNotifPopup(App& app) {
         }
     }
     cairo_destroy(cr);
-    wl_buffer* buffer = hf.finish(app.shm, &kBufferListener);
+    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
     if (!buffer) return;
 
     std::string blurSig = std::to_string(W) + "x" + std::to_string(H);
@@ -922,7 +921,8 @@ void drawNotifPopup(App& app) {
     wl_surface_set_input_region(np.surface, region);
     wl_region_destroy(region);
 
-    hf.present(&np.rendering, np.surface, buffer, np.scale);
+    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
+    hidpi::present(np.surface, buffer, hf, np.scale);
 }
 
 void closeNotifPopup(App& app) {

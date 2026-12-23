@@ -61,8 +61,15 @@ constexpr int kDefaultW = 1100, kDefaultH = 760, kMinW = 640, kMinH = 440;
 constexpr double kPad = 16, kHead = 44;
 constexpr double kMaxPixels = 100e6;  // a picture bigger than this is not opened (4 bytes per pixel in memory)
 
+std::string lowerExt(const std::string& path) {
+    std::string e = fs::path(path).extension().string();
+    if (!e.empty()) e.erase(0, 1);
+    for (char& c : e) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return e;
+}
+
 enum Id { None, BtnEdit, BtnConvert, BtnRotate, BtnCopy, BtnTrash, BtnSave, BtnClose, Canvas, NavLeft, NavRight, ZoomChip, ToolBtn, ColorBtn, WidthBtn, BtnUndo, BtnRedo,
-          BtnFlip, BtnCrop, BtnCropApply, BtnCropCancel, AnimBtn, DlgSave, DlgDiscard, DlgCancel, Scrim };
+          BtnFlip, BtnCrop, BtnCropApply, BtnCropCancel, AnimBtn, DlgSave, DlgDiscard, DlgCancel, Scrim, CropHandle };
 struct Hit { Rect r; int id, arg; };
 enum class After { Nothing, Quit, Load };
 
@@ -167,6 +174,7 @@ struct App {
     bool cropping = false, cropDragging = false, cropHasSel = false, cropPrevHas = false;
     im::Box cropSel, cropPrevSel;
     im::Pt cropStart;
+    int cropHandle = -1;  // the handle being dragged (0-7), or -1 when drawing a new box
 
     // Asking before losing the edits.
     bool dialog = false;

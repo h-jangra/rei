@@ -12,7 +12,6 @@
 #include "fileutil.h"
 #include "oled.h"
 #include "phone_share.h"
-#include "units.h"
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <ifaddrs.h>
@@ -65,8 +64,8 @@ static cairo_t* mkcr(cairo_surface_t* s) {
     if (!fo) {
         fo = cairo_font_options_create();
         cairo_font_options_set_antialias(fo, CAIRO_ANTIALIAS_GRAY);
-        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_SLIGHT);
-        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_OFF);
+        cairo_font_options_set_hint_style(fo, CAIRO_HINT_STYLE_FULL);
+        cairo_font_options_set_hint_metrics(fo, CAIRO_HINT_METRICS_ON);
     }
     cairo_t* c = cairo_create(s);
     cairo_set_font_options(c, fo);
@@ -525,11 +524,9 @@ Rect imeCaretFor(const std::string& value, size_t at, Rect field, double px) {
 #include <cerrno>
 namespace {
 #include "tools/converter_proc.inc"
-#include "tools/page_notes.inc"
 #include "tools/page_freeform.inc"
 #include "tools/page_timers.inc"
 #include "tools/textbox.inc"
-#include "tools/page_units.inc"
 #include "tools/page_phone.inc"
 // Workers get their own data snapshots and never touch page or Wayland state.
 template<class F>
@@ -609,9 +606,7 @@ int buildPages() {
     const char* env = std::getenv("TOOLS_PAGE");
     const int requested = env ? std::clamp(std::atoi(env), 0, Count - 1) : -1;
     g.ownedPages.resize(Count);
-    g.ownedPages[Notes] = std::make_unique<NotesPage>();
     g.ownedPages[Freeform] = std::make_unique<FreeformPage>();
-    g.ownedPages[Units] = std::make_unique<UnitsPage>();
     g.ownedPages[Timers] = std::make_unique<TimersPage>(0);
     g.ownedPages[Stopwatch] = std::make_unique<TimersPage>(1);
     g.ownedPages[Reminders] = std::make_unique<TimersPage>(2);
@@ -694,12 +689,13 @@ int tabAt(double x, double y) {
 }
 
 void drawTitle(cairo_t* cr) {
-    const char* heading = g.solo ? "Task Manager" : "Tools";
     const double sy = (kBarH - kShapeSize) / 2, sx = kPad + 4;
     shapePath(cr, "Cookie9Sided", sx, sy, kShapeSize);
     src(cr, g.color("primary_container"));
     cairo_fill(cr);
     icon(cr, g.solo ? "cpu" : "ruler-pen", sx + (kShapeSize - 30) / 2, sy + (kShapeSize - 30) / 2, 30, g.color("on_primary_container"), true);
+    if (!g.solo) return;
+    const char* heading = "Task Manager";
     double tw = 0, th = 0;
     measure(heading, 26, true, 0, tw, th);
     text(cr, heading, sx + kShapeSize + 14, (kBarH - th) / 2, 26, true, g.color("on_surface"));

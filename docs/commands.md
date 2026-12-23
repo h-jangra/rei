@@ -79,7 +79,7 @@ All take `toggle` (the default), `open` or `close` unless noted.
 
 | Command | Does |
 |---|---|
-| `bar [toggle\|on\|off]` | Hide and show the bar (`rei bar toggle` toggles it). With the auto mode on (Settings -> Bar -> Bar visibility: Auto), the bar also shows and hides by itself while the active window of the current workspace is fullscreen or maximized; the toggle overrides it until the next toggle or mode change |
+| `bar [toggle\|on\|off]` | Hide and show the bar (`rei bar toggle` toggles it) |
 | `tray` | List the tray items |
 | `tray match` | Which window each tray item maps to |
 | `tray click <n>` | Click tray item `n` |

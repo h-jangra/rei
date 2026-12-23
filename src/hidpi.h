@@ -191,31 +191,12 @@ FrameSlot* acquire(FrameSlot (&slots)[Count], wl_shm* shm, int w, int h, double 
     return spare;
 }
 
-// Defer wl_callback.done paints until tick*() has advanced animation progress for the current
-// frame, preventing one-frame-stale reveals (especially the near-zero frame after configure).
-inline bool g_deferToTick = false;
-
 // Keep one outstanding compositor frame request per popup. Multiple redraw
 // requests between callbacks collapse into a single paint of the latest state.
 struct PopupRender {
     FrameSlot slots[3];
     wl_callback* callback = nullptr;
     std::function<void()> pending;
-    bool ready = false;
-    cairo_surface_t* animCache = nullptr;
-    int animCacheW = 0, animCacheH = 0;
-    double animCacheScale = 0;
-    bool animCacheDirty = true;
-
-    void invalidateCache() { animCacheDirty = true; }
-    void releaseCache() {
-        if (animCache) { cairo_surface_destroy(animCache); animCache = nullptr; }
-        animCacheW = animCacheH = 0;
-        animCacheScale = 0;
-        animCacheDirty = true;
-    }
-
-    bool waiting() const { return callback != nullptr; }
 
     bool defer(std::function<void()> paint) {
         if (!callback) return false;
@@ -223,36 +204,21 @@ struct PopupRender {
         return true;
     }
 
-    void flushPending() {
-        if (!ready || callback) return;
-        ready = false;
-        auto paint = std::move(pending);
-        pending = {};
-        if (paint) paint();
-    }
-
     void requestFrame(wl_surface* surface) {
         static const wl_callback_listener listener = {[](void* data, wl_callback* cb, uint32_t) {
             auto& popup = *static_cast<PopupRender*>(data);
             wl_callback_destroy(cb);
             popup.callback = nullptr;
-            if (g_deferToTick) {
-                popup.ready = (popup.pending != nullptr);
-                return;
-            }
             auto paint = std::move(popup.pending);
             popup.pending = {};
             if (paint) paint();
         }};
-        if (callback) wl_callback_destroy(callback);
         callback = wl_surface_frame(surface);
         if (callback) wl_callback_add_listener(callback, &listener, this);
     }
 
     void clear() {
         pending = {};
-        ready = false;
-        releaseCache();
         if (callback) wl_callback_destroy(callback);
         callback = nullptr;
         for (auto& slot : slots) slot.clear();
@@ -267,11 +233,7 @@ struct PopupBuffer {
     ~PopupBuffer() { abandon(temporary); }
 
     bool begin(PopupRender* popup, bool reuse, wl_shm* shm, int w, int h, double scale, const char* name) {
-        if (popup) {
-            popup->pending = {};
-            popup->ready = false;
-            if (reuse) slot = acquire(popup->slots, shm, w, h, scale, name);
-        }
+        if (popup && reuse) slot = acquire(popup->slots, shm, w, h, scale, name);
         if (!slot) return hidpi::begin(temporary, w, h, scale, name);
         cairo_surface_flush(slot->frame.surface);
         std::memset(slot->frame.data, 0, slot->frame.size);

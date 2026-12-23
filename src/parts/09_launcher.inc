@@ -1803,9 +1803,9 @@ void presentLauncher(App& app) {
     const int W = kLaunW, H = kLaunH;
     const double scale = L.scale.factor();
     hidpi::Frame temporary;
-    constexpr bool reuse = true;
+    const bool reuse = app.cfg.renderOptimizations;
     auto* slot = reuse ? hidpi::acquire(L.frames, app.shm, W, H, scale, "rei-launcher") : nullptr;
-    if (!slot && !hidpi::begin(temporary, W, H, scale, "rei-launcher")) return;
+    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "rei-launcher")) return;
     auto& frame = slot ? slot->frame : temporary;
     {
         const LaunLayout want = launcherLayoutTarget(app);
@@ -1844,14 +1844,11 @@ void presentLauncher(App& app) {
         cairo_destroy(cr);
     }
     L.contentDirty = L.redrawPending = false;
-    const std::string blurSig = (rev == 1 && !L.sliding) ? ("laun:" + std::to_string(static_cast<int>(g.px)) + ":" + std::to_string(static_cast<int>(g.pw)) + "x" + std::to_string(static_cast<int>(g.ph))) : "";
-    updateBlurRegionCached(app, L.surface, L.blur, blurSig, W, H, [&](cairo_t* m) {
-        if (rev <= 0.001) return;
-        popPaintMask(m, rev, ox, oy, g.px + g.pw / 2.0, kLaunPadTop + g.ph / 2.0, [&] {
-            cairo_translate(m, 0, kLaunPadTop);
-            roundedRect(m, g.px, 0, g.pw, g.ph, kLaunRadius);
-            cairo_fill(m);
-        });
+    const std::string sig = "laun:" + std::to_string(static_cast<int>(g.px)) + ":" + std::to_string(static_cast<int>(g.pw)) + "x" + std::to_string(static_cast<int>(g.ph));
+    updateBlurRegionPop(app, L.surface, L.blur, sig, rev, ox, oy, W, H, [&](cairo_t* m) {
+        cairo_translate(m, 0, kLaunPadTop);
+        roundedRect(m, g.px, 0, g.pw, g.ph, kLaunRadius);
+        cairo_fill(m);
     });
     cairo_surface_flush(frame.surface);
     wl_buffer* buffer = slot ? slot->output : hidpi::buffer(temporary, app.shm);
@@ -1914,8 +1911,8 @@ void openLauncher(App& app) {
     ensureApps(app);
     L = Launcher{};
     L.anim.overshoot = 1.05;
-    L.anim.inSeconds = 0.22;
-    L.anim.outSeconds = 0.12;
+    L.anim.inSeconds = 0.26;
+    L.anim.outSeconds = 0.13;
     popStart(L.anim);
     L.surface = wl_compositor_create_surface(app.compositor);
     attachScale(app, L.scale, L.surface, [&app] { drawLauncher(app); });
@@ -2000,13 +1997,9 @@ std::chrono::steady_clock::time_point launcherWake(const App& app) {
     const Launcher& L = app.launcher;
     if (!L.open() || !L.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
-    if (L.anim.phase == kPopGone) return L.anim.settleAt;
     if (L.redrawPending && !L.frameCallback) return now;
-    const bool animating = L.anim.phase == kPopIn || L.anim.phase == kPopOut ||
-                           L.prev.phase == kPopIn || L.prev.phase == kPopOut ||
-                           L.sliding || gridAnimating(L) || (L.previewOpen && L.prevBand.busy());
-    auto wake = animating ? now + std::chrono::milliseconds(frameStepMs(app)) : std::chrono::steady_clock::time_point::max();
-    if (L.prev.phase == kPopGone) wake = std::min(wake, L.prev.settleAt);
+    auto wake = std::min(popWake(L.anim.phase, L.anim.settleAt, now, frameStepMs(app)), popWake(L.prev.phase, L.prev.settleAt, now, frameStepMs(app)));
+    if (L.sliding || gridAnimating(L) || (L.previewOpen && L.prevBand.busy())) wake = std::min(wake, now + std::chrono::milliseconds(16));
     if (launcherWaitsForRates(L)) wake = std::min(wake, L.convPoll);
     return wake;
 }

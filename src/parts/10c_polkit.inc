@@ -135,7 +135,7 @@ void tickPolkit(App& app, std::chrono::steady_clock::time_point now) {
 std::chrono::steady_clock::time_point polkitWake(const App& app) {
     const PolkitDlg& P = app.pk;
     if (!P.open() || !P.configured) return std::chrono::steady_clock::time_point::max();
-    return popupAnimWake(P.rendering, P.anim.phase, P.anim.settleAt, false, app, std::chrono::steady_clock::now());
+    return popWake(P.anim.phase, P.anim.settleAt, std::chrono::steady_clock::now(), frameStepMs(app));
 }
 
 void drawPolkit(App& app);
@@ -337,11 +337,10 @@ struct PkLayout {
 void drawPolkit(App& app) {
     PolkitDlg& P = app.pk;
     if (!P.open() || !P.configured || P.w <= 0 || P.h <= 0) return;
-    if (P.rendering.defer([&app] { drawPolkit(app); })) return;
     const int W = P.w, H = P.h;
-    hidpi::PopupBuffer hf;
-    if (!hf.begin(&P.rendering, true, app.shm, W, H, P.scale.factor(), "rei-polkit")) return;
-    cairo_surface_t* surface = hf.pixels().surface;
+    hidpi::Frame hf;
+    if (!hidpi::begin(hf, W, H, P.scale.factor(), "rei-polkit")) return;
+    cairo_surface_t* surface = hf.surface;
     cairo_t* cr = mkcr(surface);
     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
@@ -394,15 +393,7 @@ void drawPolkit(App& app) {
     l.x = (W - l.w) / 2;
     l.y = (H - l.h) / 2;
 
-    const std::string pkey = std::to_string(P.hover) + ":" + std::to_string(P.busy) + ":" + std::to_string(P.prompting) + ":" + std::to_string(P.echo) + ":" + P.text + ":" + P.note + ":" + msg + ":" + P.prompt;
-    static std::string lastPkKey;
-    if (pkey != lastPkKey) { lastPkKey = pkey; P.rendering.invalidateCache(); }
-    const double scaleRev = g_animStyle == "boing" ? 0.97 + 0.03 * rev : rev;
-    const double alpha = g_animStyle == "boing" ? rev : 1.0;
-    const int bx = static_cast<int>(std::floor(l.x)) - 2, by = static_cast<int>(std::floor(l.y)) - 2;
-    const int bw = static_cast<int>(std::ceil(l.w)) + 4, bh = static_cast<int>(std::ceil(l.h)) + 4;
-    popPaintCached(P.rendering, cr, P.scale.factor(), P.anim.phase, scaleRev, W / 2.0, H / 2.0, alpha,
-                   bx, by, bw, bh, W / 2.0, H / 2.0, [&](cairo_t* cr) {
+    popGroupBegin(cr);
     PangoLayout* layout = pango_cairo_create_layout(cr);
     auto font = [&](const char* d) { setFont(layout, d); };
     pango_layout_set_width(layout, static_cast<int>(inner * PANGO_SCALE));
@@ -507,14 +498,16 @@ void drawPolkit(App& app) {
     button("Cancel", okX - 8, false, P.hover == 0, P.cancelR);
 
     g_object_unref(layout);
-    });
+    if (rev > 0.001) popFadeEnd(cr, rev, W / 2.0, H / 2.0, 0.97);
+    else cairo_pattern_destroy(cairo_pop_group(cr));
     cairo_destroy(cr);
-    wl_buffer* buffer = hf.finish(app.shm, &kBufferListener);
+    wl_buffer* buffer = hidpi::buffer(hf, app.shm);
     if (!buffer) return;
+    wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
     const bool blurOn = rev > 0.001;
     const std::string blurSig = (blurOn ? "pk:" : "pk0:") + std::to_string(W) + "x" + std::to_string(H);
     updateBlurRegionRect(app, P.surface, P.blur, blurSig, blurOn, 0, 0, W, H);  // the whole screen: the scrim is what is blurred
-    hf.present(&P.rendering, P.surface, buffer, P.scale);
+    hidpi::present(P.surface, buffer, hf, P.scale);
 }
 
 int pkButtonAt(const PolkitDlg& P, double x, double y) {

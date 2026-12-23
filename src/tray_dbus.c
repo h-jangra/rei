@@ -55,15 +55,35 @@ static int format_item(const char* arg, const char* sender, char* entry, size_t 
     return 0;
 }
 
+static int sender_owns_entry(const char* entry, const char* sender) {
+    if (!entry || !sender || !*sender) return 0;
+    const char* sep = strchr(entry, '|');
+    size_t svc_len = sep ? (size_t)(sep - entry) : strlen(entry);
+    if (svc_len == 0) return 0;
+    if (entry[0] == ':') return strlen(sender) == svc_len && strncmp(entry, sender, svc_len) == 0;
+    if (!g_bus || svc_len >= 256) return 0;
+    char service[256];
+    memcpy(service, entry, svc_len);
+    service[svc_len] = '\0';
+    sd_bus_creds* creds = NULL;
+    if (sd_bus_get_name_creds(g_bus, service, SD_BUS_CREDS_UNIQUE_NAME, &creds) < 0 || !creds) return 0;
+    const char* owner = NULL;
+    int owns = sd_bus_creds_get_unique_name(creds, &owner) >= 0 && owner && strcmp(owner, sender) == 0;
+    sd_bus_creds_unref(creds);
+    return owns;
+}
+
 static void add_or_refresh_item(const char* entry, const char* item_id, const char* sender, int emit_signal) {
     int known = -1;
     for (int i = 0; i < g_n; i++) {
         if (!strcmp(g_items[i], entry)) { known = i; break; }
     }
     if (known >= 0) {
-        if (sender && *sender && (!g_senders[known] || strcmp(g_senders[known], sender) != 0)) {
-            free(g_senders[known]);
-            g_senders[known] = strdup(sender);
+        if (sender && *sender && (!g_senders[known] || !*g_senders[known] || sender_owns_entry(entry, sender))) {
+            if (!g_senders[known] || strcmp(g_senders[known], sender) != 0) {
+                free(g_senders[known]);
+                g_senders[known] = strdup(sender);
+            }
         }
         notify_changed();
         return;

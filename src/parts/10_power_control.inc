@@ -34,54 +34,47 @@ void drawPowerMenu(App& app) {
     if (P.rendering.defer([&app] { drawPowerMenu(app); })) return;
     const int W = P.w, H = P.h;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&P.rendering, true, app.shm, W, H, P.scale.factor(), "rei-power")) return;
+    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "rei-power")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
 
     // A scrim over everything (the compositor blurs what is behind it, see the layer rule), then the row.
     const double rev = std::clamp(P.anim.reveal, 0.0, 1.0);
     setSource(cr, app.color("scrim"), 0.25 * rev);
     cairo_paint(cr);
+    popGroupBegin(cr);
     const PowerLayout l = powerLayout(P);
     const int lit = powerLit(P);
-    const int cacheKey = lit * 16 + P.armed + 1;
-    static int lastPowerKey = -999;
-    if (cacheKey != lastPowerKey) { lastPowerKey = cacheKey; P.rendering.invalidateCache(); }
-    const double scaleRev = g_animStyle == "boing" ? 0.97 + 0.03 * rev : rev;
-    const double alpha = g_animStyle == "boing" ? rev : 1.0;
-    const int bx = static_cast<int>(std::floor(l.rowX)) - 2, by = static_cast<int>(std::floor(l.rowY)) - 2;
-    const int bw = static_cast<int>(std::ceil(l.rowW)) + 4, bh = static_cast<int>(std::ceil(l.rowH)) + 4;
-    popPaintCached(P.rendering, cr, P.scale.factor(), P.anim.phase, scaleRev, W / 2.0, H / 2.0, alpha,
-                   bx, by, bw, bh, W / 2.0, H / 2.0, [&](cairo_t* pc) {
-        roundedRect(pc, l.rowX, l.rowY, l.rowW, l.rowH, uimetric::kWindow);
-        setSource(pc, app.color("surface_container"), 0.78);
-        cairo_fill(pc);
+    roundedRect(cr, l.rowX, l.rowY, l.rowW, l.rowH, uimetric::kWindow);
+    setSource(cr, app.color("surface_container"), 0.78);
+    cairo_fill(cr);
 
-        PangoLayout* layout = pango_cairo_create_layout(pc);
-        for (int i = 0; i < kPowerCount; i++) {
-            const bool on = i == lit, danger = i == kPowerCount - 1;
-            const Rect r = powerSlot(l, i, on);
-            if (on) {
-                roundedRect(pc, r.x, r.y, r.w, r.h, uimetric::kWindow);
-                setSource(pc, app.color(danger ? "error_container" : "primary_container"));
-                cairo_fill(pc);
-            }
-            const Color ink = app.color(danger ? (on ? "on_error_container" : "error") : (on ? "on_primary_container" : "on_surface"));
-            const int isz = on ? 84 : 52;
-            const double cy = l.rowY + l.rowH * 0.44;
-            const bool armed = P.armed == i;
-            drawIcon(pc, armed ? "check-circle" : kPowerActions[i].icon, r.x + (r.w - isz) / 2, cy - isz / 2.0, isz, ink, on);
-            PangoFontDescription* fd2 = pango_font_description_from_string(on ? "Sans 13" : "Sans 12");
-            pango_layout_set_font_description(layout, fd2);
-            pango_font_description_free(fd2);
-            pango_layout_set_text(layout, armed ? "Confirm" : kPowerActions[i].label, -1);
-            int tw = 0, th = 0;
-            pango_layout_get_pixel_size(layout, &tw, &th);
-            setSource(pc, ink);
-            cairo_move_to(pc, r.x + (r.w - tw) / 2.0, l.rowY + l.rowH - 44 + (on ? 14 : 0));
-            pango_cairo_show_layout(pc, layout);
+    PangoLayout* layout = pango_cairo_create_layout(cr);
+    for (int i = 0; i < kPowerCount; i++) {
+        const bool on = i == lit, danger = i == kPowerCount - 1;
+        const Rect r = powerSlot(l, i, on);
+        if (on) {
+            roundedRect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
+            setSource(cr, app.color(danger ? "error_container" : "primary_container"));
+            cairo_fill(cr);
         }
-        g_object_unref(layout);
-    });
+        const Color ink = app.color(danger ? (on ? "on_error_container" : "error") : (on ? "on_primary_container" : "on_surface"));
+        const int isz = on ? 84 : 52;
+        const double cy = l.rowY + l.rowH * 0.44;
+        const bool armed = P.armed == i;
+        drawIcon(cr, armed ? "check-circle" : kPowerActions[i].icon, r.x + (r.w - isz) / 2, cy - isz / 2.0, isz, ink, on);
+        PangoFontDescription* fd2 = pango_font_description_from_string(on ? "Sans 13" : "Sans 12");
+        pango_layout_set_font_description(layout, fd2);
+        pango_font_description_free(fd2);
+        pango_layout_set_text(layout, armed ? "Confirm" : kPowerActions[i].label, -1);
+        int tw = 0, th = 0;
+        pango_layout_get_pixel_size(layout, &tw, &th);
+        setSource(cr, ink);
+        cairo_move_to(cr, r.x + (r.w - tw) / 2.0, l.rowY + l.rowH - 44 + (on ? 14 : 0));
+        pango_cairo_show_layout(cr, layout);
+    }
+    g_object_unref(layout);
+    if (rev > 0.001) popFadeEnd(cr, rev, W / 2.0, H / 2.0, 0.97);
+    else cairo_pattern_destroy(cairo_pop_group(cr));
     cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
@@ -196,7 +189,7 @@ void tickPowerMenu(App& app, std::chrono::steady_clock::time_point now) {
 std::chrono::steady_clock::time_point powerWake(const App& app) {
     const PowerMenu& P = app.power;
     if (!P.open() || !P.configured) return std::chrono::steady_clock::time_point::max();
-    return popupAnimWake(P.rendering, P.anim.phase, P.anim.settleAt, false, app, std::chrono::steady_clock::now());
+    return popWake(P.anim.phase, P.anim.settleAt, std::chrono::steady_clock::now(), frameStepMs(app));
 }
 
 void powerMotion(App& app) {
@@ -639,14 +632,11 @@ const wl_callback_listener kCcFrameListener = {ccFrameDone};
 void ccUpdateBlur(App& app, double rev, double gox, double goy) {
     ControlCenter& C = app.cc;
     const int W = kCcSurfW, H = kCcSurfH;
-    const std::string blurSig = rev == 1.0 ? ("cc:" + std::to_string(static_cast<int>(C.cardX)) + "," + std::to_string(static_cast<int>(C.cardY))) : "";
-    updateBlurRegionCached(app, C.surface, C.blur, blurSig, W, H, [&](cairo_t* m) {
-        if (rev <= 0.001) return;
-        popPaintMask(m, rev, gox, goy, C.cardX + kCcW / 2.0, C.cardY + kCcH / 2.0, [&] {
-            cairo_translate(m, C.cardX, C.cardY);
-            roundedRect(m, 0, 0, kCcW, kCcH, uimetric::kWindow);
-            cairo_fill(m);
-        });
+    const std::string sig = "cc:" + std::to_string(static_cast<int>(C.cardX)) + "," + std::to_string(static_cast<int>(C.cardY));
+    updateBlurRegionPop(app, C.surface, C.blur, sig, rev, gox, goy, W, H, [&](cairo_t* m) {
+        cairo_translate(m, C.cardX, C.cardY);
+        roundedRect(m, 0, 0, kCcW, kCcH, uimetric::kWindow);
+        cairo_fill(m);
     });
 }
 
@@ -706,9 +696,9 @@ void ccPresent(App& app) {
     }
 #endif
     hidpi::Frame temporary;
-    constexpr bool reuse = true;
+    const bool reuse = app.cfg.renderOptimizations;
     auto* slot = reuse ? hidpi::acquire(C.frames, app.shm, W, H, scale, "rei-control") : nullptr;
-    if (!slot && !hidpi::begin(temporary, W, H, scale, "rei-control")) return;
+    if (reuse ? !slot : !hidpi::begin(temporary, W, H, scale, "rei-control")) return;
     auto& frame = slot ? slot->frame : temporary;
     if (rev == 1) {
         ccPaintContent(app, frame.surface);
@@ -916,11 +906,8 @@ std::chrono::steady_clock::time_point controlWake(const App& app) {
     const ControlCenter& C = app.cc;
     if (!C.open() || !C.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
-    if (C.anim.phase == kPopGone) return C.anim.settleAt;
     if (C.redrawPending && !C.frameCallback) return now;
-    if (C.anim.phase == kPopIn || C.anim.phase == kPopOut || C.ticking)
-        return now + std::chrono::milliseconds(frameStepMs(app));
-    return std::chrono::steady_clock::time_point::max();
+    return popWake(C.anim.phase, C.anim.settleAt, now, frameStepMs(app));
 }
 
 void ccMotion(App& app) {

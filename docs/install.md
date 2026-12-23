@@ -84,7 +84,7 @@ Add REI's MangoWC config to your Mango config. Install the runtime files first, 
 scripts/install-runtime.sh
 mkdir -p ~/.config/mango
 sed "s|@RUNTIME@|${XDG_DATA_HOME:-$HOME/.local/share}/rei/runtime|" \
-    installer/templates/mango/config.toml > ~/.config/mango/config.toml   # or merge with your config
+    installer/mango/config.toml > ~/.config/mango/config.toml   # or merge with your config
 ```
 
 If you keep your own config, make sure it includes the REI binds/rules you need and starts the shell:

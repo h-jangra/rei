@@ -13,7 +13,7 @@ struct TrJob {
     pid_t pid = -1;
     int outFd = -1, inFd = -1;
     std::string out, in;
-    size_t inOff = 0;
+    size_t inOff = 0, outLimit = (1u << 20);
     Clock::time_point deadline;
     bool finished = false, ok = false, timedOut = false, eof = false, lost = false;  // lost: reaped elsewhere, the status is unknown
 
@@ -24,11 +24,12 @@ struct TrJob {
 
     bool running() const { return pid > 0; }
 
-    bool start(const std::vector<std::string>& argv, const std::string& stdinData, int timeoutMs, bool capture = true, bool captureErr = false) {
+    bool start(const std::vector<std::string>& argv, const std::string& stdinData, int timeoutMs, bool capture = true, bool captureErr = false, size_t maxOut = (1u << 20)) {
         kill();
         out.clear();
         in = stdinData;
         inOff = 0;
+        outLimit = maxOut;
         finished = ok = timedOut = eof = lost = false;
         int po[2], pi[2];
         if (pipe2(po, O_CLOEXEC) < 0) return false;
@@ -115,16 +116,16 @@ private:
         char buf[4096];
         while (outFd >= 0 && !eof) {
             const ssize_t n = read(outFd, buf, sizeof buf);
-            if (n > 0) { if (out.size() < (1u << 20)) out.append(buf, static_cast<size_t>(n)); continue; }
+            if (n > 0) { if (out.size() < outLimit) out.append(buf, static_cast<size_t>(std::min<ssize_t>(n, static_cast<ssize_t>(outLimit - out.size())))); continue; }
             if (n < 0 && (errno == EAGAIN || errno == EINTR)) return;
             eof = true;
         }
     }
 };
 
-bool trRunSync(const std::vector<std::string>& argv, const std::string& stdinData, std::string* out, int timeoutMs) {
+bool trRunSync(const std::vector<std::string>& argv, const std::string& stdinData, std::string* out, int timeoutMs, size_t maxOut = (1u << 20)) {
     TrJob job;
-    if (!job.start(argv, stdinData, timeoutMs, out != nullptr)) return false;
+    if (!job.start(argv, stdinData, timeoutMs, out != nullptr, false, maxOut)) return false;
     while (!job.poll()) usleep(2000);
     if (out) *out = job.out;
     return job.ok;

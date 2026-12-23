@@ -65,7 +65,7 @@ void convPickFiles() {
     if (g_conv.pick.active() || g_conv.eng.running()) return;
     const std::string files = filesProgram();
     if (files.empty()) { say("The Files app is not installed"); return; }
-    const std::string exts = "*.png;*.jpg;*.jpeg;*.webp;*.avif;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.heif;*.jxl";
+    const std::string exts = "*.png;*.jpg;*.jpeg;*.webp;*.avif;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.heif;*.jxl;*.svg";
     const std::string pics = homeDir() + "/Pictures";
     const std::string dir = !g.path.empty() ? conv::dirOf(g.path) : access(pics.c_str(), R_OK) == 0 ? pics : homeDir();
     if (!g_conv.pick.start({files, "--pick", "--multiple", "--title", "Choose images", "--filter", exts, "--", dir}, false))

@@ -406,8 +406,8 @@ void edTogglePlay() {
     }
     if (at >= 0) e.playSeg = at;
     const auto& cur = e.segs[static_cast<size_t>(e.playSeg)];
-    if (g.ended || g.pos < cur.start - 0.05 || g.pos >= cur.end - 0.05) {
-        if (g.ended) e.playSeg = 0;
+    if (g.pos < cur.start - 0.05 || g.pos >= cur.end - 0.05) {
+        if (g.ended && e.playSeg == static_cast<int>(e.segs.size()) - 1) e.playSeg = 0;  // (at the end: again from the top)
         e.selSeg = e.playSeg;
         edSeekSec(e.segs[static_cast<size_t>(e.playSeg)].start, true);
     }
@@ -693,6 +693,7 @@ void edDragTo(double x) {
     e.scrubPos = srcT;
     e.scrubOutPos = outT;
     g.pos = srcT;
+    g.ended = false;  // (the playhead is no longer at the end: Space plays on from here)
     const auto now = Clock::now();
     if (now - g.lastSeek > std::chrono::milliseconds(75)) {
         edSeekSec(srcT, false);
@@ -1123,9 +1124,9 @@ void drawEdOps(cairo_t* cr, Rect r) {
         const Rect cb = {row2.x + row2.w - cw, row2.y, cw, rowH};
         vid::pill(cr, cb, "close-circle", "Cancel", {color("error_container"), color("on_error_container"), hot(cb, EdCancel)});
         const Rect bar = {row2.x, row2.y, cb.x - row2.x - gap, rowH};
-        vid::card(cr, bar, color("surface_container_highest"), rowH / 2);
+        vid::card(cr, bar, color("surface_container_highest"), uimetric::kControl);
         cairo_save(cr);
-        rrect(cr, bar.x, bar.y, bar.w, bar.h, bar.h / 2);
+        rrect(cr, bar.x, bar.y, bar.w, bar.h, uimetric::kControl);
         cairo_clip(cr);
         src(cr, color("primary"));
         cairo_rectangle(cr, bar.x, bar.y, std::max(bar.h, bar.w * e.progress), bar.h);

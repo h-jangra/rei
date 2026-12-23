@@ -6,6 +6,7 @@ Run: python3 tests/mangoconf/test_mangoconf.py
 """
 import atexit
 import importlib.util
+import json
 import os
 import shutil
 import stat
@@ -51,7 +52,8 @@ with open(os.path.join(BIN, "mango"), "w", encoding="utf-8") as f:
     f.write('#!/bin/sh\n[ "$MANGOCONF_STUB_FAIL" = 1 ] && echo "[ERROR]: stub refusal"\nexit 0\n')
 os.chmod(os.path.join(BIN, "mango"), os.stat(os.path.join(BIN, "mango")).st_mode | stat.S_IXUSR)
 with open(os.path.join(BIN, "mmsg"), "w", encoding="utf-8") as f:
-    f.write('#!/bin/sh\necho "$@" >> "$MANGOCONF_MMSG_LOG"\nexit 0\n')
+    f.write('#!/bin/sh\n[ -n "$MANGOCONF_MMSG_LOG" ] && echo "$@" >> "$MANGOCONF_MMSG_LOG"\n'
+            '[ "$1 $2" = "get all-monitors" ] && [ -n "$MANGOCONF_MMSG_MONITORS" ] && echo "$MANGOCONF_MMSG_MONITORS"\nexit 0\n')
 os.chmod(os.path.join(BIN, "mmsg"), os.stat(os.path.join(BIN, "mmsg")).st_mode | stat.S_IXUSR)
 
 
@@ -184,6 +186,43 @@ class SetResetImportExportTests(MangoConfCase):
         finally:
             os.environ.pop("MANGO_INSTANCE_SIGNATURE", None)
             os.environ.pop("MANGOCONF_MMSG_LOG", None)
+
+
+class MonitorScaleTests(MangoConfCase):
+    MONITORS = json.dumps({"monitors": [
+        {"name": "eDP-1", "scale": 1, "active": True},
+        {"name": "HDMI-A-1", "scale": 2, "active": False},
+    ]})
+
+    def setUp(self):
+        super().setUp()
+        self.write("config.toml", "[global]\n")
+        os.environ["MANGOCONF_MMSG_MONITORS"] = self.MONITORS
+
+    def tearDown(self):
+        os.environ.pop("MANGOCONF_MMSG_MONITORS", None)
+        super().tearDown()
+
+    def test_dump_reads_the_focused_monitor(self):
+        code, out = call_main("--dump", "monitorScale")
+        self.assertEqual((code, out.strip()), (0, "monitorScale=100"))
+
+    def test_set_adds_a_rule_for_the_focused_monitor(self):
+        code, _ = call_main("--set", "monitorScale", "150")
+        self.assertEqual(code, 0)
+        self.assertIn('monitor_rule = "name:^eDP-1$,scale:1.5"', self.read("rei.toml"))
+
+    def test_set_keeps_the_other_rules_and_updates_only_ours(self):
+        self.write("rei.toml", '[global]\nmonitor_rule = ["name:^HDMI-A-1$,width:2560,height:1440,refresh:144,scale:1", "name:^eDP-1$,scale:1"]\n')
+        code, _ = call_main("--set", "monitorScale", "150")
+        self.assertEqual(code, 0)
+        self.assertIn('["name:^HDMI-A-1$,width:2560,height:1440,refresh:144,scale:1", "name:^eDP-1$,scale:1.5"]', self.read("rei.toml"))
+
+    def test_reset_removes_the_scale_and_the_empty_rule(self):
+        self.write("rei.toml", '[global]\nmonitor_rule = "name:^eDP-1$,scale:1.5"\n')
+        code, _ = call_main("--reset", "monitorScale")
+        self.assertEqual(code, 0)
+        self.assertNotIn("monitor_rule", self.read("rei.toml"))
 
 
 class FootThemeTests(unittest.TestCase):

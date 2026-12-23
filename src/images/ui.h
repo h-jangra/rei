@@ -47,6 +47,15 @@ im::Pt toDisplay(double x, double y) {
     if (!viewTransform().invert(inv)) return {0, 0};
     return inv.apply({x, y});
 }
+// The eight places of the crop box one can grab, clockwise from the top left (in window coordinates).
+constexpr int kCropZones = 8, kCropHandleSize = 10;
+Rect cropHandleRect(int i) {
+    static const double hx[kCropZones] = {0, 0.5, 1, 1, 1, 0.5, 0, 0};
+    static const double hy[kCropZones] = {0, 0, 0, 0.5, 1, 1, 1, 0.5};
+    const im::Pt p = viewTransform().apply({g.cropSel.x + g.cropSel.w * hx[i], g.cropSel.y + g.cropSel.h * hy[i]});
+    const double s = kCropHandleSize + 12;  // the grabbable area is bigger than the mark
+    return {p.x - s / 2, p.y - s / 2, s, s};
+}
 // Keeps some of the picture inside the window when it is dragged far away.
 void clampPan() {
     const im::Pt d = shownSize();
@@ -117,7 +126,9 @@ void drawCanvas(cairo_t* cr, const Rect& r) {
     cairo_rectangle(cr, kept.x, kept.y, kept.w, kept.h);
     cairo_fill(cr);
     cairo_set_source_surface(cr, g.image, 0, 0);
-    cairo_pattern_set_filter(cairo_get_source(cr), g.zoom >= 2 ? CAIRO_FILTER_NEAREST : CAIRO_FILTER_GOOD);
+    const std::string sourceExt = lowerExt(g.path);
+    const bool vectorSource = sourceExt == "svg" || sourceExt == "svgz";
+    cairo_pattern_set_filter(cairo_get_source(cr), !vectorSource && g.zoom >= 2 ? CAIRO_FILTER_NEAREST : CAIRO_FILTER_GOOD);
     cairo_paint(cr);
     for (const im::Mark& m : g.edits.marks) if (!(m.tool == im::Tool::Text && m.text.empty() && !g.typing)) drawMark(cr, m, g.image);
     if (g.drawing) drawMark(cr, g.current, g.image);
@@ -155,6 +166,20 @@ void drawCanvas(cairo_t* cr, const Rect& r) {
             cairo_stroke(cr);
         }
         cairo_restore(cr);
+        if (g.cropHasSel || g.cropDragging) {  // the handles of the box, in window space so they keep their size
+            const double hs = kCropHandleSize;
+            for (int i = 0; i < kCropZones; i++) {
+                const Rect hr = cropHandleRect(i);
+                hot(hr, CropHandle, i);
+                const double x = hr.x + (hr.w - hs) / 2, y = hr.y + (hr.h - hs) / 2;
+                src(cr, color("primary"));
+                rrect(cr, x, y, hs, hs, 3);
+                cairo_fill(cr);
+                src(cr, color("on_primary"), 0.9);
+                rrect(cr, x + 3, y + 3, hs - 6, hs - 6, 1.5);
+                cairo_fill(cr);
+            }
+        }
     }
     cairo_restore(cr);
 

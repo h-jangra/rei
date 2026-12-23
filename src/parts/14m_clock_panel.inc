@@ -1469,7 +1469,7 @@ void drawClockPanel(App& app) {
     }
     const int W = kClkSurfW, H = kClkSurfH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&P.rendering, true, app.shm, W, H, P.scale.factor(), "rei-clock")) return;
+    if (!frame.begin(&P.rendering, app.cfg.renderOptimizations, app.shm, W, H, P.scale.factor(), "rei-clock")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
 
     const double rev = std::max(0.0, P.reveal);
@@ -1495,13 +1495,11 @@ void drawClockPanel(App& app) {
     cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    updateBlurRegion(app, P.surface, P.blur, W, H, [&](cairo_t* m) {
-        if (rev <= 0.001) return;
-        popPaintGrown(m, rev, ox, oy, 1.0, [&] {
-            cairo_translate(m, P.cardX, P.cardY);
-            roundedRect(m, 0, 0, kClkW, clkCardH(P), kClkRadius);
-            cairo_fill(m);
-        });
+    const std::string sig = "clk:" + std::to_string(P.cardX) + "," + std::to_string(P.cardY) + ":" + std::to_string(static_cast<int>(clkCardH(P)));
+    updateBlurRegionPop(app, P.surface, P.blur, sig, rev, ox, oy, W, H, [&](cairo_t* m) {
+        cairo_translate(m, P.cardX, P.cardY);
+        roundedRect(m, 0, 0, kClkW, clkCardH(P), kClkRadius);
+        cairo_fill(m);
     });
     frame.present(&P.rendering, P.surface, buffer, P.scale);
 }
@@ -1913,7 +1911,7 @@ std::chrono::steady_clock::time_point clockWake(const App& app) {
     if (app.timer.running) when = std::min(when, app.timer.end);
     if (app.clockP.open()) {
         if (app.clockP.ta.moving()) when = std::min(when, now + std::chrono::milliseconds(16));
-        if (app.clockP.phase != kPopOpen) when = std::min(when, popWake(app.clockP.phase, app.clockP.settleAt, now));
+        if (app.clockP.phase != kPopOpen) when = std::min(when, popWake(app.clockP.phase, app.clockP.settleAt, now, frameStepMs(app)));
         else if (app.clockP.kind == 1 && app.clockP.wxRefreshing) when = std::min(when, now + std::chrono::milliseconds(33));
         else if (app.clockP.kind == 0 && app.clockP.tab == 2 && app.timer.running) when = std::min(when, now + std::chrono::milliseconds(200));
         else if (app.clockP.kind == 3) when = std::min(when, now + std::chrono::milliseconds(1030 - static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count() % 1000)));

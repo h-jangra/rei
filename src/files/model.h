@@ -883,27 +883,7 @@ bool moveAny(const fs::path& from, const fs::path& to, std::string& error) {
     return true;
 }
 bool trashOne(const std::string& path, std::string& error) {
-    std::error_code ec;
-    fs::create_directories(trashFiles(), ec);
-    fs::create_directories(trashInfo(), ec);
-    const std::string name = fs::path(path).filename().string();
-    const std::string dest = freeName(trashFiles(), name);
-    const std::string stored = fs::path(dest).filename().string();
-    const std::string infoPath = trashInfo() + "/" + stored + ".trashinfo";
-    {
-        std::ofstream info(infoPath, std::ios::trunc);
-        char date[32];
-        const time_t now = time(nullptr);
-        struct tm tmv{};
-        localtime_r(&now, &tmv);
-        std::strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%S", &tmv);
-        info << "[Trash Info]\nPath=" << urlEncodePath(path) << "\nDeletionDate=" << date << "\n";
-        info.flush();
-        info.close();
-        if (!info.good()) { fs::remove(infoPath, ec); error = "could not write trash metadata"; return false; }
-    }
-    if (!moveAny(path, dest, error)) { fs::remove(infoPath, ec); return false; }
-    return true;
+    return reitrash::moveToTrash(path, error);
 }
 // Back to where it was deleted from (read from the .trashinfo); false when that cannot be known.
 bool restoreOne(const std::string& storedPath, std::string& error) {

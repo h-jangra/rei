@@ -60,6 +60,11 @@ int main() {
     check(jsonmini::field(cfg, "iconStyle", v) && v == "broken", "string key after tricky value");
     check(jsonmini::arrayField(cfg, "trayExceptions", items) && items.size() == 1 && items[0] == "a\"b", "array after tricky value");
 
+    // A string value spelling an earlier key (escaped quotes + colon) must never match as the key.
+    const std::string spoof = "{\"auth_message\":\"x \\\"auth_message_type\\\":\\\"visible\\\"\",\"type\":\"auth_message\",\"auth_message_type\":\"secret\"}";
+    check(jsonmini::field(spoof, "auth_message_type", v) && v == "secret", "ignores key inside string value");
+    check(jsonmini::field(spoof, "type", v) && v == "auth_message", "reads real type key after spoofed value");
+
     // Malformed input fails cleanly instead of reading garbage.
     check(!jsonmini::field("{\"a\": \"unterminated", "a", v), "unterminated string fails");
     check(!jsonmini::field("{\"a\": ", "a", v), "missing value fails");

@@ -149,6 +149,46 @@ void updateBlurRegionCached(App& app, wl_surface* surface, BlurSurface& blur, co
     blur.lastSig = sig;
 }
 
+// The blur region of a popup that grows with the pop: the shape is only transformed each frame, so
+// measure it once and scale its rectangles about the origin instead of re-rasterising and scanning
+// the whole mask every frame. `sig` names the shape: when it changes the measurement is redone.
+void updateBlurRegionPop(App& app, wl_surface* surface, BlurSurface& blur, const std::string& sig, double rev, double ox, double oy, int w, int h, const std::function<void(cairo_t*)>& paintShape) {
+    if (!blurAvailable(app) || surface == nullptr || w <= 0 || h <= 0) return;
+    if (rev <= 0.001) {
+        if (!blur.sent.empty()) sendBlurRegion(app, surface, blur, {});
+        return;
+    }
+    if (!blur.baseValid || sig != blur.lastSig) {
+        blur.lastSig = sig;
+        blur.baseValid = true;
+        cairo_surface_t* mask = cairo_image_surface_create(CAIRO_FORMAT_A8, w, h);
+        cairo_t* cr = mkcr(mask);
+        cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+        cairo_set_source_rgba(cr, 0, 0, 0, 0);
+        cairo_paint(cr);
+        cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
+        cairo_set_source_rgba(cr, 0, 0, 0, 1);
+        {
+            ShapeOnlyScope shapeOnly;
+            paintShape(cr);
+        }
+        cairo_destroy(cr);
+        blur.base = blurRectsOf(mask, w, h);
+        cairo_surface_destroy(mask);
+        blur.sent.clear();
+    }
+    std::vector<BlurRect> rects;
+    rects.reserve(blur.base.size());
+    for (const BlurRect& r : blur.base) {
+        const int x0 = static_cast<int>(std::floor(rev * r.x + ox * (1 - rev)));
+        const int y0 = static_cast<int>(std::floor(rev * r.y + oy * (1 - rev)));
+        const int x1 = static_cast<int>(std::ceil(rev * (r.x + r.w) + ox * (1 - rev)));
+        const int y1 = static_cast<int>(std::ceil(rev * (r.y + r.h) + oy * (1 - rev)));
+        if (x1 > x0 && y1 > y0) rects.push_back({x0, y0, x1 - x0, y1 - y0});
+    }
+    if (rects != blur.sent) sendBlurRegion(app, surface, blur, rects);
+}
+
 // Fast path for full-rectangle blur masks (e.g. full-screen scrims): avoids allocating and scanning an A8 mask.
 void updateBlurRegionRect(App& app, wl_surface* surface, BlurSurface& blur, const std::string& sig, bool active, int x, int y, int w, int h) {
     if (!blurAvailable(app) || surface == nullptr || w <= 0 || h <= 0) return;
@@ -163,5 +203,7 @@ void releaseBlurSurface(BlurSurface& blur) {
     if (blur.object) ext_background_effect_surface_v1_destroy(blur.object);
     blur.object = nullptr;
     blur.sent.clear();
+    blur.base.clear();
+    blur.baseValid = false;
     blur.lastSig.clear();
 }

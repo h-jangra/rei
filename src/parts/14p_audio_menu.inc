@@ -488,14 +488,11 @@ void amCommit(App& app, PopupFrame& f, double rev, double h) {
     const double room = kTmRoom;
     wl_buffer* buffer = popupFrameBuffer(app, f);
     if (!buffer) return;
-    const std::string blurSig = rev >= 1.0 ? ("am:" + std::to_string(f.W) + "x" + std::to_string(f.H) + ":" + std::to_string(static_cast<int>(A.cardTop)) + ":" + std::to_string(static_cast<int>(h))) : "";
-    updateBlurRegionCached(app, A.surface, A.blur, blurSig, f.W, f.H, [&](cairo_t* m) {
-        if (rev <= 0.001) return;
-        popPaintMask(m, rev, A.ox + room, A.oy + room, room + A.cardW / 2.0, room + A.cardTop + h / 2.0, [&] {
-            cairo_translate(m, room, room + A.cardTop);
-            roundedRect(m, 0, 0, A.cardW, h, kAmRadius);
-            cairo_fill(m);
-        });
+    const std::string sig = "am:" + std::to_string(f.W) + "x" + std::to_string(f.H) + ":" + std::to_string(static_cast<int>(A.cardTop)) + ":" + std::to_string(static_cast<int>(h));
+    updateBlurRegionPop(app, A.surface, A.blur, sig, rev, A.ox + room, A.oy + room, f.W, f.H, [&](cairo_t* m) {
+        cairo_translate(m, room, room + A.cardTop);
+        roundedRect(m, 0, 0, A.cardW, h, kAmRadius);
+        cairo_fill(m);
     });
     const int top = static_cast<int>(room + A.cardTop), hh = static_cast<int>(h);
     if (top != A.inTop || hh != A.inH) {
@@ -521,19 +518,10 @@ void drawAudioMenu(App& app) {
     PopupFrame frame;
     if (!popupCanvasBegin(frame, "rei-audio-menu", A.cardW, static_cast<int>(area), A.scale, &app, &A.rendering)) return;
     const double rev = std::max(0.0, A.anim.reveal);
-    if (rev > 0.001 || A.anim.phase == kPopIn) {
+    if (rev > 0.001) {
         cairo_identity_matrix(frame.cr);
-        const std::string akey = std::to_string(A.tab) + ":" + std::to_string(A.hover) + ":" + std::to_string(A.scroll) + ":" + std::to_string(static_cast<int>(h)) + ":" + std::to_string(A.items.size()) + ":" + std::to_string(A.drag) + ":" + std::to_string(A.dragPct);
-        static std::string lastAmKey;
-        const bool aDynamic = A.ta.fading || A.layoutMoving || A.band.busy();
-        if (!aDynamic && akey != lastAmKey) { lastAmKey = akey; A.rendering.invalidateCache(); }
-        const int bx = std::max(0, static_cast<int>(std::floor(room - kLaunShadow)));
-        const int by = std::max(0, static_cast<int>(std::floor(room + A.cardTop - kLaunShadow)));
-        const int bw = std::min(frame.W - bx, static_cast<int>(std::ceil(A.cardW + 2 * kLaunShadow)));
-        const int bh = std::min(frame.H - by, static_cast<int>(std::ceil(h + 2 * kLaunShadow + 4)));
-        popPaintCached(A.rendering, frame.cr, A.scale.factor(), A.anim.phase, rev, A.ox + room, A.oy + room,
-                       A.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8),
-                       bx, by, bw, bh, room + A.cardW / 2.0, room + A.cardTop + h / 2.0, [&](cairo_t* cr) {
+        popPaintGrown(frame.cr, rev, A.ox + room, A.oy + room, A.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8), [&] {
+            cairo_t* cr = frame.cr;
             cairo_save(cr);
             cairo_translate(cr, room, room + A.cardTop);
             amCardPaint(app, cr, h);
@@ -552,7 +540,7 @@ void drawAudioMenu(App& app) {
             cairo_restore(cr);
             g_object_unref(layout);
             cairo_restore(cr);
-        }, !aDynamic);
+        });
     }
     amCommit(app, frame, rev, h);
 }
@@ -686,14 +674,15 @@ void tickAudioMenu(App& app, std::chrono::steady_clock::time_point now) {
     if (!A.open() || !A.configured) return;
     bool moving = false;
     if (popTick(A.anim, now, moving)) { closeAudioMenu(app); return; }
-    if (A.band.step() || moving || A.layoutMoving) drawAudioMenu(app);
+    if (A.band.step() || moving || (A.layoutMoving && now - A.stepLast >= std::chrono::milliseconds(8))) drawAudioMenu(app);
 }
 
 std::chrono::steady_clock::time_point audioWake(const App& app) {
     const AudioMenu& A = app.amenu;
     if (!A.open() || !A.configured) return std::chrono::steady_clock::time_point::max();
-    const bool extra = A.layoutMoving || A.band.over != 0;
-    return popupAnimWake(A.rendering, A.anim.phase, A.anim.settleAt, extra, app, std::chrono::steady_clock::now());
+    const auto now = std::chrono::steady_clock::now();
+    const auto wake = popWake(A.anim.phase, A.anim.settleAt, now, frameStepMs(app));
+    return A.layoutMoving || A.band.over != 0 ? std::min(wake, now + std::chrono::milliseconds(16)) : wake;
 }
 
 void amRefresh(App& app) {
@@ -717,6 +706,12 @@ bool audioEventsChangeDevices(const std::string& events) {
 bool audioEventsChangeVolume(const std::string& events) {
     return events.find("on sink #") != std::string::npos || events.find("on server") != std::string::npos;
 }
+// A device appeared, or a card changed port or profile: the moments the safe volume applies.
+// A volume or mute change is only 'change' on a sink, source or server, and must never cap what the user chose.
+bool audioEventsConnect(const std::string& events) {
+    return events.find("'new' on sink #") != std::string::npos || events.find("'new' on source #") != std::string::npos ||
+           events.find("'new' on card #") != std::string::npos || events.find("'change' on card #") != std::string::npos;
+}
 bool audioEventsChangeMic(const std::string& events) {
     return events.find("on source #") != std::string::npos || events.find("on server") != std::string::npos;
 }
@@ -724,11 +719,15 @@ bool audioEventsChangeMic(const std::string& events) {
 std::string amScriptPath() { return assetsDir() + "/../scripts/audio_devices.py"; }
 
 // Keep wired earphones and Bluetooth outputs at the safe volume (0 turns it off). The script only lowers
-// devices that are actually personal audio, so speakers, HDMI and virtual sinks are left alone.
-void capSafeAudioVolume(const App& app) {
+// devices that are actually personal audio, so speakers, HDMI and virtual sinks are left alone, and it caps
+// a device once: after that the volume belongs to the user. force re-applies it to the devices already
+// connected (the setting itself changed).
+void capSafeAudioVolume(const App& app, bool force) {
     if (app.cfg.safeEarphoneVolume <= 0) return;
     const std::string script = amScriptPath(), limit = std::to_string(app.cfg.safeEarphoneVolume);
-    runDetached({"python3", "-I", script.c_str(), "cap", limit.c_str()});
+    std::vector<const char*> argv{"python3", "-I", script.c_str(), "cap", limit.c_str()};
+    if (force) argv.push_back("force");
+    runDetachedArgs(argv);
 }
 
 void startAudioDevicesJob(App& app) {

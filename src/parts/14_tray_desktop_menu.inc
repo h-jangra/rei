@@ -147,7 +147,7 @@ bool popupCanvasBegin(PopupFrame& f, const char* name, int cardW, int cardH, con
     f.H = cardH + 2 * room;
     f.scale = &scale;
     f.rendering = rendering;
-    if (!f.buffer.begin(rendering, true, app ? app->shm : nullptr, f.W, f.H, scale.factor(), name)) return false;
+    if (!f.buffer.begin(rendering, app && app->cfg.renderOptimizations, app ? app->shm : nullptr, f.W, f.H, scale.factor(), name)) return false;
     f.cr = mkcr(f.buffer.pixels().surface);
     cairo_translate(f.cr, room, room);
     return true;
@@ -538,7 +538,7 @@ void drawDesktopMenu(App& app) {
     dmStepSprings();
     const int W = D.surfW, H = D.surfH;
     hidpi::PopupBuffer frame;
-    if (!frame.begin(&D.rendering, true, app.shm, W, H, D.scale.factor(), "rei-desktop-menu")) return;
+    if (!frame.begin(&D.rendering, app.cfg.renderOptimizations, app.shm, W, H, D.scale.factor(), "rei-desktop-menu")) return;
     cairo_t* cr = mkcr(frame.pixels().surface);
     const bool grown = D.anim.phase != kPopOpen;
     const double rev = std::max(0.0, D.anim.reveal);
@@ -713,7 +713,7 @@ void drawDesktopMenu(App& app) {
             pango_layout_set_text(layout, "Color mode", -1);
             int lw = 0, lh = 0;
             pango_layout_get_pixel_size(layout, &lw, &lh);
-            dmPlaceSubmenu(D, std::min(kDmWSubH, 14 + 3 * (lh + 8) + kDmModeH + 6 + 6 + 2 * 36 + 6 + rows * 36 + 6 + 2 * (kDmTogH + 2) + 12));
+            dmPlaceSubmenu(D, std::min(kDmWSubH, 14 + 4 * (lh + 8) + 2 * (kDmModeH + 6) + 6 + 2 * 36 + 6 + rows * 36 + 6 + 2 * (kDmTogH + 2) + 12));
         }
         const Rect S = D.sub;
         roundedRect(cr, S.x, S.y, S.w, S.h, uimetric::kWindow);
@@ -793,6 +793,17 @@ void drawDesktopMenu(App& app) {
             }
             y += kDmModeH + 6;
         }
+        label("Pattern wallpaper");
+        {
+            const Rect r{x0, y, wIn, kDmModeH};
+            int hotThird = -1;
+            for (int i = 0; i < 3; i++) {
+                D.subHits.push_back({500 + i, {r.x + i * r.w / 3, r.y, r.w / 3, r.h}});
+                if (D.hoverSub == 500 + i) hotThird = i;
+            }
+            drawPatternTile(app, cr, r, hotThird);
+            y += kDmModeH + 6;
+        }
         y += 6;
         label("Color scheme");
         {
@@ -853,9 +864,8 @@ void drawDesktopMenu(App& app) {
     cairo_destroy(cr);
     wl_buffer* buffer = frame.finish(app.shm, &kBufferListener);
     if (!buffer) return;
-    const std::string blurSig = !grown ? ("dm:" + std::to_string(W) + "x" + std::to_string(H) + ":" + std::to_string(D.subOpen) + ":" + std::to_string(static_cast<int>(D.sub.x)) + "," + std::to_string(static_cast<int>(D.sub.y))) : "";
-    updateBlurRegionCached(app, D.surface, D.blur, blurSig, W, H, [&](cairo_t* m) {
-        if (grown && rev <= 0.001) return;
+    const std::string sig = "dm:" + std::to_string(W) + "x" + std::to_string(H) + ":" + std::to_string(D.subOpen) + ":" + std::to_string(static_cast<int>(D.sub.x)) + "," + std::to_string(static_cast<int>(D.sub.y)) + ":" + std::to_string(static_cast<int>(D.sub.w)) + "x" + std::to_string(static_cast<int>(D.sub.h));
+    updateBlurRegionPop(app, D.surface, D.blur, sig, grown ? rev : 1.0, D.ox, D.oy, W, H, [&](cairo_t* m) {
         const auto pieces = [&] {
             roundedRect(m, D.card.x + 8, D.card.y + 8, kDmCardW - 16, kDmCarH, kDmCarRadius);
             cairo_fill(m);
@@ -868,9 +878,7 @@ void drawDesktopMenu(App& app) {
                 cairo_fill(m);
             }
         };
-        const double cx = D.card.x + kDmCardW / 2.0, cy = D.card.y + kDmCardH / 2.0;
-        if (grown) popPaintMask(m, rev, D.ox, D.oy, cx, cy, pieces);
-        else pieces();
+        pieces();
     });
     wl_region* region = wl_compositor_create_region(app.compositor);
     wl_region_add(region, static_cast<int>(D.card.x), static_cast<int>(D.card.y), static_cast<int>(kDmCardW), static_cast<int>(kDmCardH));
@@ -971,8 +979,9 @@ std::chrono::steady_clock::time_point desktopMenuWake(const App& app) {
     const DesktopMenu& D = app.dmenu;
     if (!D.open() || !D.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
-    const bool extra = D.carMoving || D.animating || (D.subShown && D.subAnim.phase == kPopIn);
-    return popupAnimWake(D.rendering, D.anim.phase, D.anim.settleAt, extra, app, now);
+    const auto wake = popWake(D.anim.phase, D.anim.settleAt, now, frameStepMs(app));
+    if (D.carMoving || D.animating || (D.subShown && D.subAnim.phase == kPopIn)) return std::min(wake, now + std::chrono::milliseconds(16));
+    return wake;
 }
 
 void onDmenuConfigure(void* d, zwlr_layer_surface_v1* layer, uint32_t serial, uint32_t, uint32_t) {
@@ -1119,6 +1128,9 @@ void dmenuClick(App& app) {
         } else if (id >= 300 && id <= 308) {
             app.cfg.wallpaperTransition = id == 308 ? "random" : kWallpaperTransitions[id - 300];
             saveConfig(app);
+        } else if (id >= 500 && id <= 502) {
+            applySelectorSetting(app, "patternStyle", pattern::kStyles[id - 500]);
+            if (!app.cfg.patternWallpaper) applySelectorSetting(app, "patternWallpaper", "1");
         }
         drawDesktopMenu(app);
         return;
@@ -1158,7 +1170,7 @@ void dmenuScroll(App& app, int dir) {
     drawDesktopMenu(app);
 }
 
-bool clickable(Hit h) { return h == HitClock || h == HitKeyboard || h == HitWeather || (h >= kHitRes && h < kHitRes + 5) || h == HitNotif || h == HitVolume || h == HitBluetooth || h == HitDrives || h == HitPrev || h == HitPlay || h == HitNext || h == HitMedia || h == HitSettings || h == HitLauncher || h == HitPower || h == HitTools || h == HitUpdates || h == HitAvatar || h == HitTray || (h >= kHitStatus && h < kHitStatus + 2) || h == kHitStatus + 3 || h >= kHitWs; }
+bool clickable(Hit h) { return h == HitClock || h == HitKeyboard || h == HitWeather || h == HitSpecialWs || h == HitSpecialWsCompact || h == HitSpecialWsClosed || (h >= kHitRes && h < kHitRes + 5) || h == HitNotif || h == HitVolume || h == HitBluetooth || h == HitDrives || h == HitPrev || h == HitPlay || h == HitNext || h == HitMedia || h == HitSettings || h == HitLauncher || h == HitPower || h == HitTools || h == HitUpdates || h == HitAvatar || h == HitTray || (h >= kHitStatus && h < kHitStatus + 2) || h == kHitStatus + 3 || h >= kHitWs; }
 
 void updateCursor(App& app) {
     if (!app.cursorMgr || !app.pointer) return;

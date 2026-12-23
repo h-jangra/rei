@@ -49,12 +49,17 @@ int main() {
         CHECK(TxnState::nameOf("lib32-glibc-2.40-2") == "lib32-glibc" && TxnState::nameOf("a") == "a");
     }
 
-    // flatpak table
+    // flatpak table (5-column and dedup)
     {
         const auto v = parseFlatpakTable("org.mozilla.firefox\tFirefox\tFast browser\t130.0\tflathub\nbroken line\norg.mozilla.firefox\tDup\tx\t1\tflathub\ncom.valvesoftware.Steam\tSteam\t\t1.0\tflathub\n", false);
         CHECK(v.size() == 2 && v[0].id == "org.mozilla.firefox" && v[0].name == "Firefox" && v[0].summary == "Fast browser" && v[0].origin == "flathub" && !v[0].installed);
         CHECK(v[1].summary.empty());
     }
+    // sizes
+    CHECK(sizeBytes("0B") == 0);
+    CHECK(sizeBytes("2 KB") == 2048);
+    CHECK(sizeBytes("1 MiB") == 1048576);
+    CHECK(sizeBytes("10 MiB") > sizeBytes("9 MiB"));
     // xbps (Void Linux)
     {
         std::string n, v;
@@ -68,6 +73,9 @@ int main() {
         CHECK(li.size() == 2 && li[0].installed && li[1].id == "halfconfigured");
         const auto sizes = parseXbpsInstalledSizes("ntfs-3g-2024.10.9_1: 1234KB\nlibsigc++-2.12.1_1: 512KB\nbroken line\n");
         CHECK(sizes.size() == 2 && sizes.at("ntfs-3g") == "1234KB" && sizes.at("libsigc++") == "512KB");
+        const auto hog = parseXhog("firefox-115.0_1                            273MB\nlibsigc++-2.12.1_1  512KB\nbroken line\nmeta-1.0_1  0B\n");
+        CHECK(hog.size() == 3 && hog[0].id == "firefox" && hog[0].version == "115.0_1" && hog[0].installedSize == "273MB" && hog[0].installed);
+        CHECK(hog[1].id == "libsigc++" && hog[2].installedSize == "0B");
         const auto info = parseXbpsInfo("architecture: x86_64\npkgname: firefox\npkgver: firefox-115.0_1\nshort_desc: Mozilla Firefox web browser\nhomepage: https://www.mozilla.org/firefox/\nlicense: MPL-2.0\nmaintainer: Void Linux contributors\nrepository: https://repo-default.voidlinux.org/current\ninstalled_size: 312MiB\nfilename-size: 812KiB\nrun_depends:\n\tglibc>=2.40_1\n\tnss>=3.100_1\n", false);
         CHECK(info.size() == 1 && info[0].id == "firefox" && info[0].version == "115.0_1" && info[0].summary.find("Mozilla") == 0 && info[0].url.starts_with("https://www.mozilla.org") && info[0].license == "MPL-2.0" && info[0].origin == "current" && info[0].installedSize == "312MiB" && info[0].downloadSize == "812KiB" && info[0].depends.size() == 2 && info[0].depends[0] == "glibc>=2.40_1");
         CHECK(parseXbpsInfo("pkgver: -bad-1_1\n", true).empty());
@@ -77,12 +85,12 @@ int main() {
         CHECK(old.size() == 1 && old[0].id == "firefox" && old[0].version == "114.0_1" && old[0].newVersion == "115.0_1");
     }
     // Interactive package manager prompts.
-    CHECK(packagePrompt(":: Proceed with installation? [Y/n] ") == Prompt::YesNo);
+    CHECK(packagePrompt("Do you want to continue? [Y/n] ") == Prompt::YesNo);
     CHECK(packagePrompt("Proceed with these changes? [y/N]: ") == Prompt::YesNo);
     CHECK(packagePrompt("Enter a selection (default=all): ") == Prompt::Selection);
     CHECK(packagePrompt("Which do you want to use (0 to abort)? [0-2]: ") == Prompt::Selection);
     CHECK(packagePrompt("Password:") == Prompt::None);
-    CHECK(packagePrompt("==> ") == Prompt::Selection);
+    CHECK(packagePrompt("==> ") == Prompt::None);
     CHECK(validPackageSelection("Ab") && validPackageSelection("1 2-4"));
     CHECK(!validPackageSelection("a;whoami") && !validPackageSelection("invalid"));
     // searching

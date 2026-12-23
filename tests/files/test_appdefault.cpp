@@ -77,6 +77,11 @@ int main() {
         std::string ignored;
         CHECK(!appdefault::setCustomDefaultForType("rei-test", "", ignored));
         CHECK(!ignored.empty());
+        CHECK(!appdefault::setCustomDefaultForType("foo\nExec=/bin/sh", "text/plain", ignored));
+        CHECK(!appdefault::setCustomDefaultForType("foo\rExec=/bin/sh", "text/plain", ignored));
+        CHECK(!appdefault::setCustomDefaultForType("foo", "text/plain\nExec=/bin/sh", ignored));
+        CHECK(!appdefault::setCustomDefaultForType("foo", "../plain", ignored));
+        CHECK(!appdefault::setCustomDefaultForType("foo", "noslash", ignored));
         if (after) g_object_unref(after);
     }
     std::filesystem::remove_all(root);

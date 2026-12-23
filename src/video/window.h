@@ -172,7 +172,6 @@ void saveScreenshot() {
     if (!g_shotProc.start({"ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-n", "-ss", vid::fmtSec(pos), "-i", g.path, "-frames:v", "1", out}, false))
         say("ffmpeg not found");
 }
-void cycleSpeed() { g.speed = vid::nextSpeed(g.speed); setDouble("speed", g.speed); say(std::string(("Speed")) + " " + vid::speedLabel(g.speed)); touch(); }
 // Goes to the next track of that kind ("sid" or "aid") and says which one it is.
 void cycleTrack(const char* prop, const char* label) {
     if (!g.loaded || !g.mpv) return;
@@ -241,7 +240,7 @@ void handleEvents() {
                         g.ended = true;
                         if (g.autoplay && g.siblings.size() > 1 && g.index >= 0 && g.index + 1 < static_cast<int>(g.siblings.size())) play(g.siblings[static_cast<size_t>(g.index) + 1]);  // (the next one of the folder)
                         else { g.paused = true; g.lastActivity = Clock::now(); }
-                    }
+                    } else if (!eof) g.ended = false;  // (a seek away from the end)
                 }
                 g.dirty = true;
                 break;
@@ -279,7 +278,7 @@ bool handleKey(uint32_t key) {
         case XKB_KEY_e: case XKB_KEY_E: toggleEditor(); return false;
         case XKB_KEY_c: case XKB_KEY_C: toggleAutoplay(); return false;
         case XKB_KEY_f: case XKB_KEY_F: case XKB_KEY_F11: toggleFullscreen(); return false;
-        case XKB_KEY_Escape: if (g.fullscreen) toggleFullscreen(); return false;
+        case XKB_KEY_Escape: if (g.speedMenu) g.speedMenu = false; else if (g.fullscreen) toggleFullscreen(); return false;
         case XKB_KEY_q: case XKB_KEY_Q: g.running = false; return false;
         case XKB_KEY_n: case XKB_KEY_N: case XKB_KEY_Page_Down: navigate(1); return false;
         case XKB_KEY_p: case XKB_KEY_P: case XKB_KEY_Page_Up: navigate(-1); return false;
@@ -351,6 +350,14 @@ void onClick(uint32_t button) {
     setHoverImpl();  // (what is under the pointer now, not at the last motion)
     touch();
     if (button != 0x110) return;
+    if (g.hoverId >= kSpeedItem) {
+        const auto& speeds = vid::speeds();
+        const size_t i = static_cast<size_t>(g.hoverId - kSpeedItem);
+        if (i < speeds.size()) { g.speed = speeds[i]; setDouble("speed", g.speed); }
+        g.speedMenu = false;
+        return;
+    }
+    if (g.speedMenu && g.hoverId != BtnSpeed) g.speedMenu = false;
     if (g_ed.active) {
         switch (g.hoverId) {
             case BtnOpen: startOpenDialog(); return;
@@ -370,7 +377,7 @@ void onClick(uint32_t button) {
         case BtnPrev: navigate(-1); return;
         case BtnNext: navigate(1); return;
         case BtnMute: toggleMute(); return;
-        case BtnSpeed: cycleSpeed(); return;
+        case BtnSpeed: g.speedMenu = !g.speedMenu; return;
         case BtnAuto: toggleAutoplay(); return;
         case BtnSubs: cycleTrack("sid", ("Subtitles")); return;
         case BtnShot: saveScreenshot(); return;

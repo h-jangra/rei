@@ -275,11 +275,11 @@ void drawHeader(cairo_t* cr, int W) {
     discButton(cr, {x, y, h, h}, BtnUp, "alt-arrow-up", false, false, 0, pane().cwd != "/" && !inTrash());
     x += h + 12;
     const double right = W - kPad;
-    const double closeX = right - h, settingsX = closeX - 6 - h, sortX = settingsX - 6 - h;
-    const double splitX = sortX - 6 - h;
+    const double closeX = right - h, settingsX = closeX - 6 - h;
+    const double splitX = settingsX - 6 - h;
     const bool repo = !g.pick.on && isRepoRoot(pane().cwd);
     const double gitX = splitX - 6 - h;
-    const double leftEdge = g.pick.on ? sortX : repo ? gitX : splitX;
+    const double leftEdge = g.pick.on ? settingsX : repo ? gitX : splitX;
     const double openW = g.split ? leftEdge - 12 - x : std::clamp(W * 0.2, 150.0, 260.0);
     const double grow = std::clamp(g.searchT, 0.0, 1.0);
     const double searchW = h + (openW - h) * grow;
@@ -289,7 +289,6 @@ void drawHeader(cairo_t* cr, int W) {
     if (!g.pick.on) discButton(cr, {splitX, y, h, h}, BtnSplit, "mirror-left", g.split);
     drawField(cr, {searchX, y, searchW, h}, g.searchOpen ? SearchField : SearchOpen, pane().search, 1, ("Search"), true, true, grow);
     if (g.searchT != (g.searchOpen ? 1.0 : 0.0)) g.animating = true;  // the morph is still running: the next frame is needed
-    discButton(cr, {sortX, y, h, h}, BtnSort, pane().descending ? "sort-from-top-to-bottom" : "sort-from-bottom-to-top");
     discButton(cr, {settingsX, y, h, h}, BtnSettings, "settings");
     discButton(cr, {closeX, y, h, h}, BtnClose, "close-circle", false, true);
 }

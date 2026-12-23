@@ -62,13 +62,14 @@ void measure(const std::string& s, double px, bool bold, double wrap, double& w,
 #include "../tools/video_ops.inc"
 #include "../tools/video_media.inc"
 #include "../tools/video_ui.inc"
-namespace vid { using ::vid::formatTime; using ::vid::nextSpeed; using ::vid::speedLabel; using ::vid::barFraction; }
+namespace vid { using ::vid::formatTime; using ::vid::speedLabel; using ::vid::speeds; using ::vid::barFraction; }
 
 constexpr int kDefaultW = 1100, kDefaultH = 660, kMinW = 640, kMinH = 400;
 constexpr double kPad = 20;
 constexpr double kHideAfter = 2.8;  // seconds without the mouse moving before the controls go away (while it plays)
 
 enum Id { None, BtnOpen, BtnEdit, BtnClose, BtnPlay, BtnPrev, BtnNext, BtnMute, Volume, BtnSpeed, BtnAuto, BtnSubs, BtnShot, BtnFull, Seek, Canvas };
+constexpr int kSpeedItem = 200;  // kSpeedItem + the index in vid::speeds()
 struct Hit { Rect r; int id; };
 
 struct Buffer {
@@ -140,7 +141,8 @@ struct App {
     bool seeking = false, draggingVolume = false;
     double seekFraction = 0;
     Clock::time_point lastSeek{};
-    Rect seekBar, volumeBar;
+    Rect seekBar, volumeBar, speedBtn;
+    bool speedMenu = false;
     int clickCount = 0;
     Clock::time_point lastClick{};
     std::string toast;

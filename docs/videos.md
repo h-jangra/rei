@@ -14,7 +14,7 @@ A light video player, a program of its own (`rei-videos`, or `rei videos [video]
 
 - **Play / pause:** Space or K, or a click on the video. **Full screen:** F / F11 or a double click; Esc leaves it.
 - **Seek:** Left / Right 5 s (Shift: 30 s), J / L 10 s, Home to the start, or click or drag the bar of time.
-- **Volume:** Up / Down or the wheel, M mutes (the volume is remembered). **Speed:** the chip at the right goes through 0.5× to 2×, or `[` / `]`.
+- **Volume:** Up / Down or the wheel, M mutes (the volume is remembered). **Speed:** the chip at the right opens a list from 0.5× to 2×, or use `[` / `]`.
 - **Subtitles / audio track:** S and A (or the buttons) go to the next track and say which one it is; the headphones are crossed out when the audio is off. Subtitles in the same folder with the same name are loaded.
 - **Folder:** N / P (Page Down / Page Up, or the buttons) go to the next and previous video of the folder. **Continuous playback:** when a video ends the next one of the folder starts by itself; the playlist button (or C) at the right of the controls turns that on or off (it is on by default, lit while on, and remembered). Ctrl+O opens a file, Q or Ctrl+W closes.
 

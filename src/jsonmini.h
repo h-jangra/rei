@@ -106,15 +106,37 @@ inline bool readString(const std::string& text, size_t pos, std::string& out, si
     return false;
 }
 
+// Finds the value start of object key `key` starting at `from`, skipping JSON string literals
+// (including escaped quotes). When `topLevelOnly` is true, only matches keys at depth 1.
+inline bool findKeyValue(const std::string& text, const char* key, size_t from, size_t& valPos, bool topLevelOnly = false) {
+    size_t i = from;
+    int depth = 0;
+    std::string tok;
+    while (i < text.size()) {
+        const char c = text[i];
+        if (c == '{' || c == '[') { depth++; i++; continue; }
+        if (c == '}' || c == ']') { if (depth > 0) depth--; i++; continue; }
+        if (c != '"') { i++; continue; }
+        size_t end = 0;
+        if (!readString(text, i, tok, end)) return false;
+        size_t j = end;
+        while (j < text.size() && (text[j] == ' ' || text[j] == '\t' || text[j] == '\r' || text[j] == '\n')) j++;
+        if (j < text.size() && text[j] == ':' && (!topLevelOnly || depth == 1) && tok == key) {
+            j++;
+            while (j < text.size() && (text[j] == ' ' || text[j] == '\t' || text[j] == '\r' || text[j] == '\n')) j++;
+            if (j >= text.size()) return false;
+            valPos = j;
+            return true;
+        }
+        i = end;
+    }
+    return false;
+}
+
 // The value of "key": a decoded string, or the raw token for numbers/booleans/null.
 inline bool field(const std::string& text, const char* key, std::string& out) {
-    const size_t k = text.find(std::string("\"") + key + "\"");
-    if (k == std::string::npos) return false;
-    const size_t colon = text.find(':', k);
-    if (colon == std::string::npos) return false;
-    size_t i = colon + 1;
-    while (i < text.size() && (text[i] == ' ' || text[i] == '\t' || text[i] == '\r' || text[i] == '\n')) i++;
-    if (i >= text.size()) return false;
+    size_t i = 0;
+    if (!findKeyValue(text, key, 0, i)) return false;
     if (text[i] == '"') {
         size_t end = 0;
         return readString(text, i, out, end);
@@ -128,10 +150,8 @@ inline bool field(const std::string& text, const char* key, std::string& out) {
 
 // The string items of "key": [ ... ] (non-string items are skipped as raw tokens).
 inline bool arrayField(const std::string& text, const char* key, std::vector<std::string>& out, size_t from = 0) {
-    const size_t k = text.find(std::string("\"") + key + "\"", from);
-    if (k == std::string::npos) return false;
-    const size_t open = text.find('[', k);
-    if (open == std::string::npos) return false;
+    size_t open = 0;
+    if (!findKeyValue(text, key, from, open) || text[open] != '[') return false;
     std::vector<std::string> items;
     size_t i = open + 1;
     while (i < text.size()) {
