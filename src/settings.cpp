@@ -222,7 +222,8 @@ std::vector<Row> mangoRows() {
         {Toggle, "mango:mouseNatural", "Natural scroll (mouse)", "Content follows your fingers. Needs a new login to apply."},
         {Toggle, "mango:trackpadNatural", "Natural scroll (touchpad)", "Content follows your fingers. Needs a new login to apply."},
         {Toggle, "mango:tapToClick", "Tap to click", "A tap on the touchpad is a click."},
-        {Slider, "mango:cursorSize", "Cursor size", "Size of the mouse pointer.", {}, 8, 64, 2, "px"},
+        {Split, "sys:cursor", "Cursor theme", "The mouse pointer, for every app.", {}},
+        {Slider, "sys:cursorSize", "Cursor size", "Applies when you let go of the slider.", {}, 16, 64, 4, "px"},
         {Text, "rule:add", "Add a rule", "Type an app_id (regex, like foot) and press Enter. The rule decides how matching windows open."},
         {Split, "rule:pick", "Pick an open app", "Or choose one of the apps that are open now.", {}},
         {Action, "mangoImport", "Import", "Merge the [global] settings of a Mango config into rei.toml.", {}, 0, 100, 1, "Import"},
@@ -260,38 +261,31 @@ std::vector<Page> makePages() {
         {Toggle, "templateGtk", "GTK", "The shell's colors for GTK 3 and 4 apps (gtk.css). The old file is kept next to it as gtk.css.rei-backup. Some open apps need a restart.", {}},
     }});
     p.push_back({"Bar", "slider-minimalistic-horizontal", {
-        {Choice, "barPosition", "Position", "Which edge of the screen the bar sits on.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
-        {Choice, "barStyle", "Style", "Shape of the bar.", {{"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"hug", "Hug"}, {"notch", "Notch"}, {"split", "Split hug"}}},
-        {Slider, "notchWidth", "Notch width", "How wide the Notch bar is, as a share of the screen. 0 makes it only as wide as its widgets need.", {}, 0, 100, 5, "%"},
-        {Slider, "islandRounding", "Island rounding", "How round the corners of each island are, as a share of its height. 50 makes them fully round.", {}, 0, 50, 1, "%"},
-        {Toggle, "dynamicIsland", "Dynamic island", "A small island in the middle of the bar that replaces the avatar, the clock and the media widget: the avatar and the time, or the cover and a visualizer while music plays. Island and Split hug bars only.", {}},
-        {Choice, "groupStyle", "Group style", "How the widgets sit on the bar. Free: each widget has its own look, as you set it in Widgets. The others put every widget on a cell of the bar (Pills: one chain per zone; Separated: a pill each; Transparent: no cells). Their widgets use a look without frame, and the look can not be changed from the popups of the bar, except in Separated: there you can pick any look from them.", {{"free", "Free"}, {"transparent", "Transparent"}, {"pills", "Pills"}, {"separated", "Separated"}}},
-        {Swatch, "groupColor", "Group color", "The color of the cells.", {{"surface", "Layer 0"}, {"surface_container_low", "Layer 1"}, {"surface_container", "Layer 2"}, {"surface_container_high", "Surface container high"}, {"surface_container_highest", "Surface container highest"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}}},
-        {Text, "groupColor", "Custom group color", "Or type your own color, like #1e1e2e, and press Enter. Type - for the default."},
-        {Action, "groupLooksReset", "Widget looks", "Back to the looks the Separated style gives the widgets, undoing the ones picked from their popups in the bar.", {}, 0, 100, 1, "Reset"},
-        {Toggle, "islandClick", "Expand island on click", "The island opens when you click it instead of when the pointer rests on it.", {}},
-        {Choice, "barScreens", "Bar on screens", "Which screens get the bar. The other ones keep their wallpaper but have no bar.", {}},
-        {Toggle, "barShadow", "Bar shadow", "A soft shadow under the bar, in every style. With the bar background off, the widgets keep their own shadow.", {}},
-        {Toggle, "barBackground", "Bar background", "Turn it off to hide the bar's background: only the widgets stay, floating over the desktop.", {}},
-        {Slider, "frame", "Screen frame", "Thickness of the black frame around the screen.", {}, 0, 12, 1, "px"},
-        {Swatch, "frameColor", "Frame color", "The color of the screen frame, and of the rounded corners inside it.", {{"black", "Black"}, {"surface", "Surface"}, {"surface_container", "Surface container"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"outline_variant", "Outline variant"}}},
-        {Toggle, "barFollowsFrame", "Bar uses the frame color", "Paints the bar in the frame's color (solid), so the bar and the frame look like one piece.", {}},
-        {Choice, "fakeRounding", "Rounded screen corners", "Black corners that make the screen look rounded. With the frame on, they sit inside it.", {{"0", "No"}, {"1", "Yes"}, {"2", "When not fullscreen"}}},
-        {Slider, "fakeRoundingSize", "Corner size", "The radius of those corners. 0 uses the same as your windows.", {}, 0, 48, 2, "px"},
-        {Choice, "layoutFor", "Layout of", "The horizontal bars (top, bottom) and the vertical ones (left, right) each have their own widgets. Pick which one you edit.", {{"h", "Horizontal bar"}, {"v", "Vertical bar"}}},
-        {Slider, "barSpacing", "Spacing", "The space between the widgets of the bar. 4 px by default.", {}, 0, 24, 1, "px"},
-        {Slider, "groupSpacing", "Spacing", "The space between the cells of the bar. 2 px by default.", {}, 2, 6, 1, "px"},
-        {Slider, "sideBarSpacing", "Spacing", "The space between the widgets of the bar. 4 px by default.", {}, 0, 24, 1, "px"},
-        {Widgets, "layoutEditor", "Widgets", "Drag a widget to move it between the left, center and right of the bar (top, middle and bottom in a vertical one). Right-click one to hide it, or drop it on Hidden."},
+        {Choice, "barPosition", "Position", "Which screen edge the bar sits on.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
+        {Choice, "barStyle", "Style", "Shape of the bar.", {{"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"notch", "Notch"}, {"split", "Split hug"}}},
+        {Slider, "notchWidth", "Notch width", "Notch width as screen share. 0 fits the widgets.", {}, 0, 100, 5, "%"},
+        {Slider, "islandRounding", "Island rounding", "Corner roundness for islands. 50 is fully round.", {}, 0, 50, 1, "%"},
+        {Choice, "groupStyle", "Group style", "How widgets are grouped on the bar.", {{"free", "Free"}, {"pills", "Pills"}}},
+        {Swatch, "groupColor", "Group color", "Color of the group cells.", {{"surface", "Layer 0"}, {"surface_container_low", "Layer 1"}, {"surface_container", "Layer 2"}, {"surface_container_high", "Surface container high"}, {"surface_container_highest", "Surface container highest"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}}},
+        {Text, "groupColor", "Custom group color", "Custom color (#1e1e2e). '-' resets."},
+        {Choice, "barScreens", "Bar on screens", "Which screens show the bar.", {}},
+        {Toggle, "barShadow", "Bar shadow", "Soft shadow under the bar.", {}},
+        {Toggle, "barBackground", "Bar background", "Show the bar background. Off leaves only the widgets.", {}},
+        {Choice, "fakeRounding", "Rounded screen corners", "Fake rounded screen corners.", {{"0", "No"}, {"1", "Yes"}, {"2", "When not fullscreen"}}},
+        {Slider, "fakeRoundingSize", "Corner size", "Corner radius. 0 matches window radius.", {}, 0, 48, 2, "px"},
+        {Choice, "layoutFor", "Layout of", "Edit the horizontal or vertical bar layout.", {{"h", "Horizontal bar"}, {"v", "Vertical bar"}}},
+        {Slider, "barSpacing", "Spacing", "Space between bar widgets.", {}, 0, 24, 1, "px"},
+        {Slider, "groupSpacing", "Spacing", "Space between group cells.", {}, 2, 6, 1, "px"},
+        {Slider, "sideBarSpacing", "Spacing", "Space between vertical bar widgets.", {}, 0, 24, 1, "px"},
+        {Widgets, "layoutEditor", "Widgets", "Drag to arrange. Right-click or drop on Hidden to hide."},
         {Choice, "workspaceStyle", "Workspaces", "Icons, numbered squares, dots, a pill, ticks or numbered rings.", {{"icons", "Icons"}, {"default", "Squares"}, {"gnome", "Dots"}, {"pill", "Pill"}, {"bar", "Bars"}, {"ring", "Rings"}, {"m3", "M3"}}},
         {Choice, "workspaceStyle", "Workspaces", "Dots or M3: the group styles use these two.", {{"gnome", "Dots"}, {"m3", "M3"}}},
         {Choice, "workspaceNumbers", "Numbers style", "How the workspaces are numbered: 1 2 3, Roman numerals (I II III) or Chinese characters (一 二 三). Only the looks that show numbers.", {{"normal", "Normal"}, {"roman", "Roman"}, {"han", "Han chars"}}},
-        {Choice, "specialWorkspaceIndicator", "Special workspace indicators", "Overlay the focused monitor’s special workspace. Badges count open special workspaces and hidden ones that contain windows.", {{"focus", "Overlay + Badge"}, {"overlay", "Overlay only"}, {"compact", "Badge only"}, {"off", "Off"}}},
+        {Choice, "specialWorkspaceIndicator", "Special workspace indicators", "Show badge counts for special workspaces.", {{"compact", "Badge only"}, {"off", "Off"}}},
         {Choice, "specialWorkspacePlacement", "Badge placement", "Before is left or above. After is right or below.", {{"before", "Before"}, {"after", "After"}}},
         {Toggle, "workspaceApps", "Show apps in workspaces", "Shows the icon of the biggest window of each workspace instead of its number or icon. Not for the dots and bar styles.", {}},
         {Toggle, "hideEmptyWorkspaces", "Hide empty workspaces", "Show only workspaces that contain windows. The current workspace stays visible even when empty.", {}},
         {Slider, "workspaces", "Workspace count", "How many workspaces the bar shows.", {}, 1, 10, 1, ""},
-        {Toggle, "batteryPercent", "Show the percentage", "The battery level next to the battery icon in the bar.", {}},
         {Toggle, "networkAlways", "Always show the icon", "Show the network icon even when it is connected. Off: it only appears while there is no connection.", {}},
         {Toggle, "networkSpeed", "Show the speed", "Upload and download speed next to the icon, two small lines.", {}},
         {Choice, "mediaHorizontalStyle", "Horizontal player style", "Classic shows track details and controls. Compact uses a single button like the vertical bar.", {{"classic", "Classic"}, {"compact", "Compact"}}},
@@ -312,9 +306,7 @@ std::vector<Page> makePages() {
         {Toggle, "quick:screenshot", "Screenshot", "Select an area, draw on it, then copy or save it."},
         {Toggle, "quick:wallpaper", "Wallpaper selector", "Open the selector for this monitor when per-monitor wallpapers are enabled."},
         {Toggle, "quick:mic", "Microphone", "Mute or unmute the microphone. The icon turns red while it is muted."},
-        {Toggle, "quick:darkmode", "Light / dark mode", "Switch between the light and the dark colors."},
-        {Toggle, "quick:perfprofile", "Power profile", "Go through power saver, balanced and performance (needs power-profiles-daemon)."},
-        {Toggle, "quick:osk", "On-screen keyboard", "Opens and closes the on-screen keyboard (SUPER + K does the same)."},
+        {Toggle, "quick:perfprofile", "Power profile", "Cycle power profiles (needs power-profiles-daemon)."},
         {Toggle, "trayPinDefault", "Pin tray icons", "Keep the tray icons in the bar. Off: they sit behind the arrow. Right-click an icon, or middle-click it, to send it the other way.", {}},
         {Toggle, "trayTint", "Tint tray icons", "Draw the tray icons in one color, the shell's, instead of their own.", {}},
         {Toggle, "resCpu", "CPU", "The processor's load.", {}},
@@ -341,8 +333,7 @@ std::vector<Page> makePages() {
         {Toggle, "animEnabled", "Animations", "Popups, menus, the launcher and the wallpaper picker grow and settle with a motion. Off: they appear and go at once.", {}},
         {Choice, "animStyle", "Animation style", "Boing grows out of its widget with a bounce; Fade only fades; Slide comes in from the bar's side; Zoom grows from its own middle.", {{"boing", "Boing"}, {"fade", "Fade"}, {"slide", "Slide"}, {"zoom", "Zoom"}}},
         {Slider, "animSpeed", "Animation speed", "How fast the animations run. 100 % is the default.", {}, 50, 200, 10, "%"},
-        {Toggle, "wallpaperGpuTransitions", "Rendering optimizations", "Reuse buffers in Launcher, menus and panels, and cache Launcher and Control Center during animations. Use the GPU for Control Center and wallpaper transitions when supported."},
-        {Toggle, "hotCorners", "Hot corners", "Act when the pointer is in a screen corner. Scrolling always works: brightness in the top-left, volume in the top-right. A click opens what you choose below.", {}},
+        {Toggle, "hotCorners", "Hot corners", "Act on screen corners. Scroll: brightness top-left, volume top-right. Click opens the action below.", {}},
         {Choice, "hotCornerScreen", "Edit corner actions for", "Set default actions or override them for a monitor.", {}},
         {Toggle, "hotCornerHover", "Open on hover", "Open what a corner holds as soon as the pointer enters it, with no click. Off by default.", {}},
         {Toggle, "hotCornerVisible", "Show the corners", "Paints the regions of the corners, to see where they are.", {}},
@@ -358,7 +349,6 @@ std::vector<Page> makePages() {
         {Choice, "lockAnimationPace", "Lock animation pace", "Choose how quickly the lock screen moves.",
          {{"classic", "Classic"}, {"snappy", "Snappy"}}},
         {Toggle, "unlockKeyring", "Unlock the keyring", "When you unlock the lock screen, also unlock the password keyring (gnome-keyring) with the same password, so apps do not ask for it again.", {}},
-        {Toggle, "lockPlayer", "Show the player", "While music plays, the lock screen shows the title, the artist and the controls on the right side.", {}},
         {Choice, "lockScreens", "Lock screen monitors", "Pick the screens that show the full lock screen. Other screens show the dimmed wallpaper.", {}},
         {Toggle, "sys:greeter", "Login screen", "The rei screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.", {}},
         {Choice, "osdPosition", "OSD position", "Where the volume and brightness bar appears.", {{"right", "Right"}, {"left", "Left"}, {"top", "Top"}, {"bottom", "Bottom"}}},
@@ -369,7 +359,6 @@ std::vector<Page> makePages() {
         {Choice, "overviewPlacement", "Window placement", "Make room resizes tiled windows around the Overview. Over windows keeps them in place and shows the Overview in front.", {{"retile", "Make room"}, {"overlay", "Over windows"}}},
         {Choice, "overviewPosition", "Strip position", "The edge of the screen where the overview shows every workspace, live.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
         {Choice, "overviewIcon", "App icon position", "Where the app icon sits on every window of the overview.", {{"left", "Left"}, {"center", "Center"}, {"right", "Right"}}},
-        {Action, "oskToggle", "On-screen keyboard", "A keyboard on the screen that does not take the focus from the app you type into. Drag it by its top bar. It needs wtype.", {}, 0, 100, 1, "Show or hide"},
     }});
     p.push_back({"Services", "cloud-sun", {
         {Choice, "weatherUnit", "Temperature unit", "Used by the weather on the lock screen.", {{"celsius", "Celsius"}, {"fahrenheit", "Fahrenheit"}}},
@@ -395,8 +384,6 @@ std::vector<Page> makePages() {
         {Text, "prefixTranslate", "Translator", "Type this first to translate between English and Spanish."},
     }});
     p.push_back({"System", "cpu", {
-        {Split, "sys:cursor", "Cursor theme", "The mouse pointer, for every app.", {}},
-        {Slider, "sys:cursorSize", "Cursor size", "Applies when you let go of the slider.", {}, 16, 64, 4, "px"},
         {Split, "sys:icons", "Icon theme", "The icons of the apps and the file manager.", {}},
         {Split, "sys:font", "Interface font", "The font of the windows and menus of other apps.", {}},
         {Slider, "sys:fontSize", "Interface font size", "Applies when you let go of the slider.", {}, 8, 20, 1, "pt"},
@@ -489,11 +476,11 @@ std::vector<Page> makePages() {
     for (auto& pg : p) {
         if (pg.name == "General") sections(pg, {{"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
-        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"batteryPercent", "Battery"}, {"resCpu", "Resources"}, {"clock24", "Time"}});
-        else if (pg.name == "Mango") sections(pg, {{"mango:monitorScale", "Display"}, {"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"mango:cursorSize", "Cursor"}, {"rule:add", "Rules"}, {"mangoImport", "Config"}});
+        else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"resCpu", "Resources"}, {"clock24", "Time"}});
+        else if (pg.name == "Mango") sections(pg, {{"mango:monitorScale", "Display"}, {"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"sys:cursor", "Cursors"}, {"rule:add", "Rules"}, {"mangoImport", "Config"}});
         else if (pg.name == "Desktop") sections(pg, {{"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
-        else if (pg.name == "System") sections(pg, {{"sys:cursor", "Appearance"}, {"sys:icons", "Appearance"}, {"sys:font", "Appearance"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
-        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"wallpaperGpuTransitions", "Rendering"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"magnifier", "Accessibility"}});
+        else if (pg.name == "System") sections(pg, {{"sys:icons", "Appearance"}, {"sys:font", "Appearance"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
+        else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"magnifier", "Accessibility"}});
         else if (pg.name == "Services") sections(pg, {{"weatherUnit", "Weather"}, {"updatesEnable", "Updates"}, {"webappAdd", "Webapps"}, {"searchEngine", "Search"}});
         // Every dropdown of System and the font of the shell has the same width: it must not depend on the options, which arrive later (the list of installed
         // fonts is read when the page opens), or the button grows when they do.
@@ -684,7 +671,7 @@ void loadConfig() {
     g.val.insert({"mediaAlways", "0"});
     g.val.insert({"mediaMuteBadge", "1"});
     g.val.insert({"mediaHorizontalStyle", "classic"});
-    g.val.insert({"wallpaperGpuTransitions", "0"});
+    g.val.insert({"wallpaperGpuTransitions", "1"});
     g.val.insert({"mediaPopupPosition", "center"});
     g.val.insert({"mediaClickPopupPosition", "widget"});
     g.val.insert({"notificationPanelPosition", "widget"});
@@ -697,7 +684,7 @@ void loadConfig() {
     g.val.insert({"cornerBR", "wallpapers"});
     g.val.insert({"selectorFolders", "sidebar"});
     for (const char* n : {"picker", "record", "screenshot", "wallpaper"}) g.val.insert({std::string("quick:") + n, "1"});
-    for (const char* n : {"mic", "darkmode", "perfprofile", "osk"}) g.val.insert({std::string("quick:") + n, "0"});
+    for (const char* n : {"mic", "perfprofile"}) g.val.insert({std::string("quick:") + n, "0"});
     g.val.insert({"recordFps", "0"});
     g.val.insert({"recordEditorCompatible", "1"});
     g.val.insert({"recordDesktop", "0"});
@@ -705,23 +692,18 @@ void loadConfig() {
     g.val.insert({"cookieSides", "14"});
     g.val.insert({"fakeRounding", "0"});
     g.val.insert({"unlockKeyring", "1"});
-    g.val.insert({"lockPlayer", "1"});
-    g.val.insert({"frameColor", "black"});
-    g.val.insert({"barFollowsFrame", "0"});
     g.val.insert({"barHidden", "0"});
     g.val.insert({"lockOnStart", "0"});
     g.val.insert({"lockAnimation", "none"});
     g.val.insert({"lockAnimationPace", "snappy"});
     g.val.insert({"barSpacing", "4"});
     g.val.insert({"barShadow", "0"});
-    g.val.insert({"dynamicIsland", "0"});
-    g.val.insert({"islandClick", "0"});
     g.val.insert({"groupStyle", "free"});
     g.val.insert({"groupSpacing", "2"});
     g.val.insert({"groupColor", "surface_container_high"});
     g.val.insert({"dividerSpacing", "0"});
     g.val.insert({"workspaceNumbers", "normal"});
-    g.val.insert({"specialWorkspaceIndicator", "focus"});
+    g.val.insert({"specialWorkspaceIndicator", "compact"});
     g.val.insert({"specialWorkspacePlacement", "after"});
     g.val.insert({"sideBarSpacing", "4"});
     g.val.insert({"animEnabled", "1"});
@@ -761,7 +743,7 @@ void loadConfig() {
             if (jsonValue(t, r.key, v)) g.val[r.key] = v;
         }
     auto& specialIndicator = g.val["specialWorkspaceIndicator"];
-    if (specialIndicator != "overlay" && specialIndicator != "compact" && specialIndicator != "off") specialIndicator = "focus";
+    if (specialIndicator != "compact" && specialIndicator != "off") specialIndicator = "compact";
     auto& specialPlacement = g.val["specialWorkspacePlacement"];
     if (specialPlacement != "before") specialPlacement = "after";
     if (g.val["mediaPopupPosition"] == "island") g.val["mediaPopupPosition"] = "center";
@@ -800,7 +782,7 @@ void loadConfig() {
             if (comma == std::string::npos) break;
             from = comma + 1;
         }
-        for (const char* n : {"picker", "record", "screenshot", "wallpaper", "mic", "darkmode", "perfprofile", "osk"}) g.val[std::string("quick:") + n] = on.count(n) ? "1" : "0";
+        for (const char* n : {"picker", "record", "screenshot", "wallpaper", "mic", "perfprofile"}) g.val[std::string("quick:") + n] = on.count(n) ? "1" : "0";
     }
     if (!g.val.count("layoutFor")) {
         std::string pos = "top";
@@ -1398,7 +1380,7 @@ void sendSet(const std::string& key, const std::string& value) {
     if (key.compare(0, 6, "quick:") == 0) {
         g.val[key] = value;
         std::string list;
-        for (const char* n : {"picker", "record", "screenshot", "wallpaper", "mic", "darkmode", "perfprofile", "osk"})
+        for (const char* n : {"picker", "record", "screenshot", "wallpaper", "mic", "perfprofile"})
             if (g.val[std::string("quick:") + n] == "1") list += (list.empty() ? "" : ",") + std::string(n);
         sendSet("quickActions", list);
         g.dirty = true;
@@ -2374,6 +2356,14 @@ std::string humanBytes(double b) {
     return buf;
 }
 
+static std::string readFirstLine(const std::string& path) {
+    std::ifstream f(path);
+    std::string line;
+    std::getline(f, line);
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    return line;
+}
+
 void refreshSysLive() {
     double total = 0, avail = 0;
     std::ifstream f("/proc/meminfo");
@@ -2393,28 +2383,53 @@ void refreshSysLive() {
     g_sys.stamp = Clock::now();
 }
 
-SysInfo readSysInfo() {
-    SysInfo s;
+static void readSysInfoFast(SysInfo& s) {
     s.loaded = true;
     const std::string osr = readFile("/etc/os-release");
     auto field = [&](const std::string& key) {
         const size_t p = osr.find("\n" + key + "=");
-        if (p == std::string::npos) return std::string();
-        size_t b = p + key.size() + 2, e = osr.find('\n', b);
+        size_t start = p == std::string::npos ? (osr.rfind(key + "=", 0) == 0 ? 0 : std::string::npos) : p + 1;
+        if (start == std::string::npos) return std::string();
+        size_t b = start + key.size() + 1, e = osr.find('\n', b);
         std::string v = osr.substr(b, e == std::string::npos ? std::string::npos : e - b);
         if (v.size() >= 2 && v.front() == '"') v = v.substr(1, v.size() - 2);
         return v;
     };
     if (const std::string v = field("PRETTY_NAME"); !v.empty()) s.distro = v;
     if (const std::string v = field("ID"); !v.empty()) s.distroId = v;
-    s.host = runLine("cat /etc/hostname 2>/dev/null");
+    s.host = readFirstLine("/etc/hostname");
     if (const passwd* pw = getpwuid(getuid())) s.user = pw->pw_name;
     utsname u {};
     if (uname(&u) == 0) s.kernel = u.release;
-    std::string cpu = runLine("grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-");
+    // CPU: read /proc/cpuinfo directly (no subprocess).
+    std::string cpu;
+    {
+        std::ifstream f("/proc/cpuinfo");
+        std::string line;
+        while (std::getline(f, line)) {
+            if (line.rfind("model name", 0) == 0) {
+                if (const size_t c = line.find(':'); c != std::string::npos) cpu = line.substr(c + 1);
+                break;
+            }
+        }
+    }
     for (const char* junk : {"(R)", "(TM)", "CPU ", "  "}) cpu = replaceAll(cpu, junk, junk[0] == ' ' ? " " : "");
-    while (!cpu.empty() && cpu.front() == ' ') cpu.erase(0, 1);
+    while (!cpu.empty() && (cpu.front() == ' ' || cpu.front() == '\t')) cpu.erase(0, 1);
     s.cpu = cpu.empty() ? "Unknown" : cpu;
+    const char* sh = std::getenv("SHELL");
+    s.shell = sh ? std::string(sh).substr(std::string(sh).rfind('/') + 1) : "sh";
+    s.session = std::getenv("WAYLAND_DISPLAY") ? "Wayland" : "X11";
+    s.wm = "MangoWC";
+    s.gpu = "…";
+    s.packages = "…";
+}
+
+struct SysSlow { std::string gpu, packages, wm; };
+static std::future<SysSlow> g_sysSlow;
+static bool g_sysSlowStarted = false;
+
+static SysSlow readSysInfoSlow() {
+    SysSlow s;
     std::string gpu = runLine("lspci 2>/dev/null | grep -iE 'vga|3d|display' | grep -vi 'Intel Corporation' | head -1");
     if (gpu.empty()) gpu = runLine("lspci 2>/dev/null | grep -iE 'vga|3d|display' | head -1");
     if (const size_t c = gpu.find(": "); c != std::string::npos) gpu = gpu.substr(c + 2);
@@ -2422,23 +2437,24 @@ SysInfo readSysInfo() {
     if (gpu.find('[') != std::string::npos && gpu.back() == ']') gpu = gpu.substr(gpu.rfind('[') + 1, gpu.size() - gpu.rfind('[') - 2);
     for (const char* junk : {"Intel Corporation ", "NVIDIA Corporation ", "Advanced Micro Devices, Inc. [AMD/ATI] "}) gpu = replaceAll(gpu, junk, "");
     s.gpu = gpu.empty() ? "Not found" : gpu;
-    const char* sh = std::getenv("SHELL");
-    s.shell = sh ? std::string(sh).substr(std::string(sh).rfind('/') + 1) : "sh";
     std::string pk = runLine("xbps-query -l 2>/dev/null | wc -l");
     s.packages = (!pk.empty() ? pk : "0") + " xbps";
     const std::string mv = captureCmd("mmsg get version 2>/dev/null");
     std::string ver = jsonString(mv, "version", "");
     s.wm = ver.empty() ? "MangoWC" : ("MangoWC " + ver);
-    s.session = std::getenv("WAYLAND_DISPLAY") ? "Wayland" : "X11";
     return s;
 }
-std::future<SysInfo> g_sysFuture;
+
 void requestSysInfo() {
-    if (!g_sys.loaded && !g_sysFuture.valid()) g_sysFuture = std::async(std::launch::async, readSysInfo);
+    if (!g_sys.loaded) { readSysInfoFast(g_sys); refreshSysLive(); }
+    if (!g_sysSlowStarted) { g_sysSlowStarted = true; g_sysSlow = std::async(std::launch::async, readSysInfoSlow); }
 }
 bool pollSysInfo() {
-    if (!g_sysFuture.valid() || g_sysFuture.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
-    g_sys = g_sysFuture.get();
+    if (!g_sysSlowStarted || !g_sysSlow.valid() || g_sysSlow.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+    const SysSlow slow = g_sysSlow.get();
+    g_sys.gpu = slow.gpu;
+    g_sys.packages = slow.packages;
+    g_sys.wm = slow.wm;
     refreshSysLive();
     return true;
 }
@@ -2695,10 +2711,9 @@ bool rowAvailable(const Row& r) {
         return moduleUsed("workspaces") && (r.opts.size() == 2) == grp;
     }
     if (r.key == "workspaceNumbers") return moduleUsed("workspaces") && (g.val["workspaceStyle"] == "default" || g.val["workspaceStyle"] == "pill" || g.val["workspaceStyle"] == "ring" || g.val["workspaceStyle"] == "m3");
-    if (r.key == "batteryPercent") return moduleUsed("battery");
     if (r.key == "specialWorkspaceIndicator" || r.key == "specialWorkspacePlacement")
         return compositorName() == "MangoWC" && moduleUsed("workspaces") &&
-               (r.key != "specialWorkspacePlacement" || g.val["specialWorkspaceIndicator"] == "focus" || g.val["specialWorkspaceIndicator"] == "compact");
+               (r.key != "specialWorkspacePlacement" || g.val["specialWorkspaceIndicator"] == "compact");
     if (r.key == "workspaceApps") return g.val["workspaceStyle"] != "gnome" && g.val["workspaceStyle"] != "bar";
     if (r.key == "hideEmptyWorkspaces") return moduleUsed("workspaces");
     if (r.key == "overviewLive" || r.key == "overviewBackground" || r.key == "overviewLauncher" || r.key == "overviewIcon" || r.key == "overviewPosition" || r.key == "overviewPlacement") return false;
@@ -4913,7 +4928,7 @@ void switchPage(int to) {
     }
     g.secAnim.snap(chipIndex(to));
     if (g.pages[to].name == "Mango") loadMango();
-    if (g.pages[to].name == "System" || g.pages[to].name == "General" || g.pages[to].name == "Interface") loadSystem();
+    if (g.pages[to].name == "System" || g.pages[to].name == "General" || g.pages[to].name == "Interface" || g.pages[to].name == "Mango") loadSystem();
     if (g.pages[to].name == "Appearance") { loadThemes(); loadPresets(); }
     savePage();
     g.scroll = 0;
@@ -5357,7 +5372,6 @@ void click() {
         }
         else if (r.key == "layoutEditor" && g_armed != "layoutClear") { g_armed = "layoutClear"; g.dirty = true; }
         else if (r.key == "layoutEditor") { g_armed.clear(); clearLayout(); }
-        else if (r.key == "oskToggle") ipc("osk toggle");
         else if (r.key == "updCheck") { ipc("updates check"); g.updChecking = true; g.updCheckStart = Clock::now(); }
     } else if (h.kind == Rule) {
         const std::string id = r.key.substr(5, r.key.rfind(':') - 5);
@@ -5735,7 +5749,7 @@ int main() {
     g_screensChanged = false;
     /* legacy preload removed */
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Mango") loadMango();
-    if (g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General" || g.pages[g.page].name == "Interface")) loadSystem();
+    if (g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General" || g.pages[g.page].name == "Interface" || g.pages[g.page].name == "Mango")) loadSystem();
     if (g.page < static_cast<int>(g.pages.size()) && g.pages[g.page].name == "Appearance") { loadThemes(); loadPresets(); }
 
     g.surface = wl_compositor_create_surface(g.compositor);
@@ -5763,7 +5777,7 @@ int main() {
             timeout = std::clamp<long>(std::chrono::ceil<std::chrono::milliseconds>(nextFrame - before).count(), 0, stepMs);
         }
         else if (g.focusRow >= 0 || g.createPid > 0 || g.updChecking) timeout = 200;
-        if (g_sysFuture.valid()) timeout = std::min(timeout, 50);  // the About page fills in when its background read is done
+        if (g_sysSlowStarted && g_sysSlow.valid()) timeout = std::min(timeout, 50);  // the About page fills in when its background read is done
         if (g.repeatKey) timeout = std::min<long>(timeout, std::max<long>(1, std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - before).count()));
         if (g.searchOpen) {  // the caret blinks: wake at its next change, and repaint only then (a flat 200 ms loop made it blink unevenly)
             const long ms = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(before - g.caretReset).count() % 1000);
@@ -5788,7 +5802,7 @@ int main() {
         }
         if (g_rulesRebuild) { g_rulesRebuild = false; rebuildRuleRows(); }
         if (g.configured && g.animT >= 1 && !g_sysStarted) sysPreload();
-        if (g_sysDone && !g_sysLoaded && g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General" || g.pages[g.page].name == "Interface")) loadSystem();
+        if (g_sysDone && !g_sysLoaded && g.page < static_cast<int>(g.pages.size()) && (g.pages[g.page].name == "System" || g.pages[g.page].name == "General" || g.pages[g.page].name == "Interface" || g.pages[g.page].name == "Mango")) loadSystem();
         if (g_bubbleMoving) g.dirty = true;
         if (g.selDrag && std::chrono::duration<double>(now - g.dragTick).count() >= 0.04) {
             g.dragTick = now;

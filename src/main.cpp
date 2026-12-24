@@ -158,7 +158,6 @@ namespace {
 #include "parts/14r_island_card.inc"
 #include "parts/14r_identify.inc"
 #include "parts/14u_timers.inc"
-#include "parts/14v_osk.inc"
 #include "parts/14w_qr_card.inc"
 #include "parts/14wc_confirm_card.inc"
 #include "parts/14wf_forcequit.inc"

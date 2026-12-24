@@ -565,10 +565,11 @@ void toggleWorkspace(App&, int id) {
     const std::string c = "toggleview," + std::to_string(id);
     runDetached({"mmsg", "dispatch", c.c_str()});
 }// Workspaces: the bar's numbers. MangoWC's tags of the focused monitor.
-void focusWorkspace(App& app, int id) {
+void focusWorkspace(App&, int id) {
     if (wmKind() != Wm::Mango) return;
+    // MangoWC's `view,<current>` toggles back to the previous tag when view_current_to_back is on, as Super+<current> does.
     const std::string c = "view," + std::to_string(id);
-    if (app.workspace != id) runDetached({"mmsg", "dispatch", c.c_str()});  // app.workspace is kept current by the watch-events: no round trip to ask first
+    runDetached({"mmsg", "dispatch", c.c_str()});
 }
 
 int wmWorkspaceCount();  // (defined below; focusWorkspaceRelative needs it)
@@ -577,7 +578,7 @@ int wmWorkspaceCount();  // (defined below; focusWorkspaceRelative needs it)
 void focusWorkspaceRelative(App& app, int dir) {
     if (wmKind() != Wm::Mango) return;
     const int count = app.tagNum > 0 ? app.tagNum : wmWorkspaceCount();
-    if (count <= 0) return;
+    if (count <= 1) return;
     const int cur = app.workspace > 0 ? app.workspace : wmActiveWorkspace();
     focusWorkspace(app, (cur - 1 + dir + count) % count + 1);
 }

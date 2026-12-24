@@ -326,6 +326,10 @@ struct FreeformPage final : ToolPage {
     // Ctrl+V on the board: a picture from the clipboard becomes an image item, text becomes a text item ready to edit.
     void pasteClipboard() {
         commitEdit();
+        // freeSpot walks down/right looking for a clear place and can land past the bottom of the view: keep the paste on the board.
+        auto onCanvas = [&](ff::Pt p, double w, double h) {
+            return ff::Pt{std::clamp(p.x, 0.0, std::max(0.0, canvas.w - w)), std::clamp(p.y, 0.0, std::max(0.0, canvas.h - h))};
+        };
         std::string png;
         if (ffPasteImage(png)) {
             double iw = 0, ih = 0;
@@ -339,7 +343,7 @@ struct FreeformPage final : ToolPage {
             image.kind = ff::Item::Image;
             image.image = std::make_shared<const std::string>(png);
             image.size = 0;
-            const ff::Pt spot = ff::freeSpot(items, w, h, {x, y});
+            const ff::Pt spot = onCanvas(ff::freeSpot(items, w, h, {x, y}), w, h);
             image.pts = {spot, {spot.x + w, spot.y + h}};
             hist.record(before);
             selId = add(image);
@@ -354,7 +358,7 @@ struct FreeformPage final : ToolPage {
         ff::Item tx = newText({0, 0}, false);
         tx.text = t;
         ffdraw::fit(tx);
-        tx.pts[0] = ff::freeSpot(items, tx.textW, tx.textH, {(canvas.w - tx.textW) / 2, (canvas.h - tx.textH) / 2});
+        tx.pts[0] = onCanvas(ff::freeSpot(items, tx.textW, tx.textH, {(canvas.w - tx.textW) / 2, (canvas.h - tx.textH) / 2}), tx.textW, tx.textH);
         beginEdit(add(tx), true, before, 0);
     }
 

@@ -129,7 +129,7 @@ class SetResetImportExportTests(MangoConfCase):
         self.assertIn("cursor_size = 24", self.read("config.toml"))
         code, _ = call_main("--reset", "cursorSize")
         self.assertEqual(code, 0)
-        self.assertNotIn("cursor_size", self.read("rei.toml"))
+        self.assertIn("cursor_size = 24", self.read("rei.toml"))  # cursor stays explicit in rei.toml (source of truth)
         self.assertIn("cursor_size = 24", self.read("config.toml"))
 
     def test_refused_change_leaves_config_untouched(self):

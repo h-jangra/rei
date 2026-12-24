@@ -84,14 +84,6 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     auto* app = static_cast<App*>(d);
     app->enterSerial = serial;
     app->cursorShape = -1;
-    if (app->osk.dragging) {  // the drag goes on over whatever surface of the shell is under the pointer now: it follows by relative moves
-        const bool onKeyboard = app->osk.surface && surface == app->osk.surface;
-        app->osk.onOther = !onKeyboard;
-        app->onOsk = onKeyboard;
-        app->pointerX = app->osk.grabX = app->osk.otherX = wl_fixed_to_double(x);
-        app->pointerY = app->osk.grabY = app->osk.otherY = wl_fixed_to_double(y);
-        return;
-    }
     app->hoverBar = barForSurface(*app, surface);
     app->hotCorner = cornerForSurface(*app, surface);
     app->hotCornerOut.clear();
@@ -120,7 +112,6 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
     app->onAmenu = app->amenu.surface && surface == app->amenu.surface;
     app->onBtMenu = app->btMenu.surface && surface == app->btMenu.surface;
     app->onDrives = app->drivesMenu.surface && surface == app->drivesMenu.surface;
-    app->onOsk = app->osk.surface && surface == app->osk.surface;
     app->onQr = app->qr.surface && surface == app->qr.surface;
     app->onConfirm = app->confirm.surface && surface == app->confirm.surface;
     app->onFq = app->fq.surface && surface == app->fq.surface;
@@ -160,7 +151,6 @@ void onPointerEnter(void* d, wl_pointer*, uint32_t serial, wl_surface* surface, 
 
 void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
     auto* app = static_cast<App*>(d);
-    if (app->osk.dragging) return;  // (the drag goes on with whatever surface comes next: see onPointerEnter)
     Bar* bar = app->hoverBar;
     app->hoverBar = nullptr;
     if (app->hotCorner >= 0 && !anyPopupOpen(*app)) app->cornerLatch = -1;  // (it left the corner with nothing open)
@@ -218,7 +208,6 @@ void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
     if (app->onFq) { app->onFq = false; app->fq.hover = -1; drawForceQuit(*app); }
     if (app->onConfirm) { app->onConfirm = false; app->confirm.hover = -1; drawConfirmCard(*app); }
     if (app->onGame && app->game.dragW < 0 && !app->game.volDrag) { app->onGame = false; app->game.hover = 0; drawGame(*app); }
-    if (app->onOsk && !app->osk.dragging) { app->onOsk = false; app->osk.hover = -1; drawOsk(*app); }
     if (app->onBtMenu) {
         app->onBtMenu = false;
         app->btMenu.hover = -1;
@@ -251,7 +240,6 @@ void onPointerLeave(void* d, wl_pointer*, uint32_t, wl_surface*) {
 
 void onPointerMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
     auto* app = static_cast<App*>(d);
-    if (app->osk.dragging && app->osk.onOther) { oskDragOther(*app, wl_fixed_to_double(x), wl_fixed_to_double(y)); return; }
     if (app->onCap) {
         app->pointerX = wl_fixed_to_double(x);
         app->pointerY = wl_fixed_to_double(y);
@@ -360,12 +348,6 @@ void onPointerMotion(void* d, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y)
         qrMotion(*app);
         return;
     }
-    if (app->onOsk) {
-        app->pointerX = wl_fixed_to_double(x);
-        app->pointerY = wl_fixed_to_double(y);
-        oskMotion(*app);
-        return;
-    }
     if (app->onBtMenu) {
         app->pointerX = wl_fixed_to_double(x);
         app->pointerY = wl_fixed_to_double(y);
@@ -441,7 +423,6 @@ const char* hitModule(Hit h) {
 void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
     auto* app = static_cast<App*>(d);
     constexpr uint32_t kBtnLeft = 0x110, kBtnRight = 0x111;
-    if (app->osk.dragging && button == kBtnLeft && state == WL_POINTER_BUTTON_STATE_RELEASED) { oskButton(*app, button, false); return; }  // (wherever the pointer is now)
     if (app->onPk) { polkitButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onCap) { captureButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onAmenu) { audioMenuButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
@@ -452,7 +433,6 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
     if (app->onFq) { fqButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onConfirm) { confirmButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onQr) { qrButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
-    if (app->onOsk) { oskButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onDrives) { drivesMenuButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (app->onBtMenu) { btMenuButton(*app, button, state == WL_POINTER_BUTTON_STATE_PRESSED); return; }
     if (state != WL_POINTER_BUTTON_STATE_PRESSED) {
@@ -520,7 +500,9 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
                 drawAll(*app);
             }
         }
-        else if (rh == kHitStatus + 3) { quickAction(*app, kQaPerf); drawAll(*app); }
+        else if (rh == kHitStatus + 3) {
+            if (setConfig(*app, "batteryPercent", app->cfg.batteryPercent ? "0" : "1").empty()) { applyConfig(*app); drawAll(*app); }
+        }
         else if (rh == HitUpdates) startUpdatesNow(*app);
         else if (rh == HitVolume) runDetached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"});
         else if (rh == HitBluetooth) btTogglePower(*app);

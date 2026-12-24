@@ -1,0 +1,3 @@
+# Umbriel: the compositor.
+echo 'repository=https://universalrepo.pages.dev/void' | sudo tee /etc/xbps.d/10-universalrepository.conf
+umbriel

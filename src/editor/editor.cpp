@@ -220,6 +220,8 @@ struct App {
 
     // Mouse selection.
     bool selecting = false;
+    bool blockSelect = false;
+    t3::Pos blockAnchor{};
     int clickCount = 0;
     Clock::time_point lastClick{};
     int lastClickLine = -1, lastClickCol = -1;

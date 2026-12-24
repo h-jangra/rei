@@ -1000,7 +1000,6 @@ std::string readPerfProfile() {
 }
 bool readMicMuted() { return cmdFirstLine("wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null").find("MUTED") != std::string::npos; }
 
-void toggleOsk(App& app);  // (14v_osk.inc)
 void openQrCard(App& app, const std::string& text);  // (14w_qr_card.inc)
 void closeQrCard(App& app);
 void quickAction(App& app, int index, const std::string& connector = {}) {
@@ -1016,13 +1015,6 @@ void quickAction(App& app, int index, const std::string& connector = {}) {
     } else if (index == kQaMic) {
         runDetached({"wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"});
         app.micMuted = !app.micMuted;
-    } else if (index == kQaDark) {
-        if (setConfig(app, "colorMode", app.cfg.colorMode == "dark" ? "light" : "dark").empty()) {
-            applyConfig(app);
-            if (!app.wallpaper.empty()) runPalette(app, app.wallpaper);
-        }
-    } else if (index == kQaOsk) {
-        toggleOsk(app);
     } else if (index == kQaPerf) {
         const std::string cur = readPerfProfile();
         if (cur.empty()) return;

@@ -381,16 +381,16 @@ std::string qrSource(const std::string& q) {
     return "";
 }
 
-// "1usd to eur", "5 km in miles", "cuanto es 100 dolares a pesos mexicanos": the answer as one row. Currency rates are the ones the Tools page keeps
-// (refreshed here, in the background, when they are missing or old).
-struct LauncherConversion { bool ok = false, waiting = false; std::string text, copy; };
-LauncherConversion launcherConversion(const std::string& q) {
+// "1usd to eur", "5 km in miles", "cuanto es 100 dolares a pesos mexicanos": the answer as one row. With the math prefix ("=1GB", "=2km")
+// the unit alone is enough: one row per other unit of its category. Currency rates are the ones the Tools page keeps (refreshed here, in the
+// background, when they are missing or old).
+struct LauncherConversion { bool ok = false, waiting = false; std::string text, copy, type; };
+std::vector<LauncherConversion> launcherConversions(const std::string& q) {
     using namespace unitconv;
     static std::map<std::string, double> rates;
     static long long ratesAt = 0, fileStamp = 0, askedAt = 0;
     static std::vector<UnCategory> cats = unStaticCategories();
-    LauncherConversion out;
-    if (q.size() < 4 || q.size() > 120) return out;
+    std::vector<LauncherConversion> out;
     const std::string path = configDir() + "/tools/rates.json";
     struct stat st {};
     if (stat(path.c_str(), &st) == 0 && static_cast<long long>(st.st_mtime) != fileStamp) {
@@ -400,20 +400,61 @@ LauncherConversion launcherConversion(const std::string& q) {
         ss << f.rdbuf();
         if (unParseRates(ss.str(), rates, ratesAt)) cats[0].units = unCurrencyUnits(rates);
     }
-    const UnQuery r = unParseQuery(q, cats, !rates.empty());
+    const bool eq = !q.empty() && (q[0] == kPfxMath || q[0] == '=');
+    const std::string stripped = eq ? trimmed(q.substr(1)) : q;
+    if (stripped.size() > 120) return out;
     const long long now = static_cast<long long>(std::time(nullptr));
-    if ((r.needsRates || (r.ok && r.fromSym.size() == 3 && now - ratesAt > 6 * 3600)) && now - askedAt > 600) {
-        askedAt = now;
-        std::filesystem::create_directories(configDir() + "/tools");
-        runDetached({"bash", "-c", "curl -sf -m 15 https://open.er-api.com/v6/latest/USD -o \"$1.tmp\" && mv \"$1.tmp\" \"$1\"", "bash", path.c_str()});
+    const auto fetchRates = [&](bool needs, bool currency) {
+        if ((needs || currency && now - ratesAt > 6 * 3600) && now - askedAt > 600) {
+            askedAt = now;
+            std::filesystem::create_directories(configDir() + "/tools");
+            runDetached({"bash", "-c", "curl -sf -m 15 https://open.er-api.com/v6/latest/USD -o \"$1.tmp\" && mv \"$1.tmp\" \"$1\"", "bash", path.c_str()});
+        }
+    };
+    const auto plainCopy = [](double v, const std::string& sym) {
+        std::string plain;
+        for (char c : unFmt(v)) if (c != ',') plain += c;
+        return plain + " " + sym;
+    };
+    const auto waiting = [&] { LauncherConversion r; r.waiting = true; out.push_back(r); };
+    if (eq) {
+        const UnAmountUnit single = unParseAmountUnit(stripped, cats, !rates.empty());
+        if (single.needsRates) { fetchRates(true, false); waiting(); return out; }
+        if (single.ok) {
+            bool currency = false;
+            for (const UnRef& ref : single.refs) {
+                const UnCategory& cat = cats[static_cast<size_t>(ref.cat)];
+                const UnUnit& from = cat.units[static_cast<size_t>(ref.unit)];
+                currency = currency || ref.cat == 0;
+                int shown = 0;
+                for (size_t u = 0; u < cat.units.size(); u++) {
+                    if (static_cast<int>(u) == ref.unit || (ref.cat == 0 && shown >= 12) || out.size() >= 25) continue;  // the popular currencies first (cats[0] is ordered so)
+                    const double v = unConvert(ref.cat == kUnTemperature, single.amount, from, cat.units[u]);
+                    if (!std::isfinite(v)) continue;
+                    LauncherConversion r;
+                    r.ok = true;
+                    r.text = unFmt(v) + " " + cat.units[u].sym;
+                    r.copy = plainCopy(v, cat.units[u].sym);
+                    r.type = "Conversion · " + unFmt(single.amount) + " " + from.sym + " · " + cat.name + " → " + cat.units[u].name;
+                    out.push_back(std::move(r));
+                    shown++;
+                }
+            }
+            fetchRates(false, currency);
+            return out;
+        }
     }
-    if (r.needsRates) { out.waiting = true; return out; }
+    if (stripped.size() < 4) return out;
+    const UnQuery r = unParseQuery(stripped, cats, !rates.empty());
+    fetchRates(r.needsRates, r.ok && r.fromSym.size() == 3);
+    if (r.needsRates) { waiting(); return out; }
     if (!r.ok) return out;
-    out.ok = true;
-    out.text = unFmt(r.value) + " " + r.toSym;
-    std::string plain;
-    for (char c : unFmt(r.value)) if (c != ',') plain += c;
-    out.copy = plain + " " + r.toSym;
+    LauncherConversion row;
+    row.ok = true;
+    row.text = unFmt(r.value) + " " + r.toSym;
+    row.copy = plainCopy(r.value, r.toSym);
+    if (eq) row.type = "Conversion · " + unFmt(r.amount) + " " + r.fromSym + " → " + r.toName;
+    out.push_back(std::move(row));
     return out;
 }
 
@@ -785,7 +826,7 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
     };
     auto convRow = [&](const LauncherConversion& c) {
         LauncherResult r;
-        r.kind = ResConv; r.name = c.waiting ? "Getting the exchange rates…" : c.text; r.type = "Conversion"; r.verb = c.waiting ? "" : "Copy"; r.icon = "transfer-horizontal"; r.payload = c.copy;
+        r.kind = ResConv; r.name = c.waiting ? "Getting the exchange rates…" : c.text; r.type = c.type.empty() ? "Conversion" : c.type; r.verb = c.waiting ? "" : "Copy"; r.icon = "transfer-horizontal"; r.payload = c.copy;
         push(r);
     };
     auto qrRow = [&](const std::string& text) {
@@ -865,15 +906,18 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
         actionRows();
     } else {
         const std::string qrText = qrSource(q);
-        const LauncherConversion conv = qrText.empty() && first != kPfxShell && first != kPfxWeb ? launcherConversion(q) : LauncherConversion{};
-        const bool math = qrText.empty() && !conv.ok && !conv.waiting && looksLikeMath(q);
         const bool shell = first == kPfxShell, web = first == kPfxWeb;
+        const bool eqMode = first == kPfxMath || first == '=';
+        const std::vector<LauncherConversion> convs = qrText.empty() && !shell && !web ? launcherConversions(q) : std::vector<LauncherConversion>{};
+        const bool eqConv = eqMode && !convs.empty();  // "=1GB": the conversions are the whole list, nothing else follows
+        const bool math = qrText.empty() && convs.empty() && (eqMode || looksLikeMath(q));
         if (!qrText.empty()) qrRow(qrText);
-        if (conv.ok || conv.waiting) convRow(conv);
-        if (math) requestMath(app, first == kPfxMath ? cleanPrefix(q, kPfxMath) : q);
+        for (const LauncherConversion& c : convs) convRow(c);
+        if (math) requestMath(app, eqMode ? trimmed(q.substr(1)) : q);
         if (math) mathRow();
         else if (shell) commandRow(true);
         else if (web) webRow(true);
+        if (!eqConv) {
         std::vector<LauncherResult> appRows;
         for (const AppEntry* e : searchApps(app, cleanPrefix(q, kPfxApp))) {
             LauncherResult r;
@@ -908,6 +952,7 @@ void updateLauncherResults(App& app, bool keepSelection = false) {
         if (!shell) commandRow();
         if (!math) mathRow();
         if (!web) webRow();
+        }
     }
     L.selected = keepSelection ? std::clamp(prevSelected, 0, std::max(0, static_cast<int>(L.results.size()) - 1)) : 0;
     if (!keepSelection) L.scroll = 0;
@@ -1030,8 +1075,8 @@ constexpr double kLaunFooterGap = 8;
 double launcherPy(const App& app) { return app.pointerY - kLaunPadTop; }
 
 struct LaunButton { const char* icon; const char* key; };
-const LaunButton kLaunButtons[] = {{"clipboard-list", "prefixClipboard"}, {"apps", "gridApps"}};
-constexpr int kLaunButtonCount = 2;
+const LaunButton kLaunButtons[] = {{"apps", "gridApps"}};  // clipboard history stays on ';', no button needed
+constexpr int kLaunButtonCount = 1;
 constexpr double kLaunBtn = 34, kLaunBtnGap = 4, kLaunBtnMargin = 8;
 Rect launcherButtonRect(double px, double pw, int i) {
     const double x = px + pw - kLaunBtnMargin - (kLaunButtonCount - i) * kLaunBtn - (kLaunButtonCount - 1 - i) * kLaunBtnGap;
@@ -2335,12 +2380,8 @@ void launcherClick(App& app) {
         return;
     }
     if (const int btn = launcherButtonAt(app, app.pointerX, launcherPy(app)); btn >= 0) {
-        if (std::string(kLaunButtons[btn].key) == "gridApps") { launcherToggleGrid(app); return; }
-        launcherLeaveGrid(app);
-        L.text = std::string(1, kPfxClipboard);
-        L.cursor = 1;
-        L.btnHover = -1;
-        launcherTextChanged(app);
+        (void)btn;
+        launcherToggleGrid(app);
         return;
     }
     if ((L.gridMode || !L.text.empty()) && launcherPy(app) >= 0 && launcherPy(app) <= kLaunBarH && app.pointerX >= L.fieldX && app.pointerX <= L.fieldX + L.fieldW + 8) {

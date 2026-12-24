@@ -26,7 +26,6 @@ urgent_color = 0xf38ba8ff
 scratchpad_color = 0x45475acc
 global_color = 0xf5c2e7aa
 overlay_color = 0xb4befeff
-cursor_theme = "Adwaita"
 animation_type_close = "zoom"
 zoom_initial_ratio = 0.88
 zoom_end_ratio = 1.0

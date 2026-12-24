@@ -79,11 +79,13 @@ constexpr PhoneColor kPhoneColors[] = {
     {"{{DIM}}", "dim", "on_surface_variant"}, {"{{OK}}", "ok", "primary"}, {"{{ERR}}", "err", "error"},
 };
 
-// The page the phone opens: a picker to send files here (a queue with a bar per file and one for all of them) and the
-// offers of this computer. No external anything (the phone may have no internet): every style and script is in this
-// string, and every address is relative to the token path the page was served under. Its colors are the shell's.
+// The page the phone opens (page.html in the repo root, embedded here): this computer's clipboard text and a box to
+// send text back (GET/POST /<token>/clip), a picker to send files here (a queue with a bar per file and one for all
+// of them), and the offers of this computer. No external anything (the phone may have no internet): every style and
+// script is in this string, and every address is relative to the token path the page was served under. Its colors are the shell's.
 std::string phSharePage() {
-    std::string page = R"HTML(<!doctype html>
+    std::string page = R"HTML(
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -98,8 +100,14 @@ body{margin:0 auto;max-width:560px;min-height:100vh;padding:max(20px,env(safe-ar
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* sections */
-section{margin-bottom:28px}
-.ctitle{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 6px 10px;font-size:13px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--dim)}
+section{margin-bottom:14px;padding:16px;border-radius:var(--r-lg);background:var(--surface)}
+/* clipboard */
+textarea{display:block;width:100%;min-height:76px;padding:12px 14px;margin-bottom:10px;border:1px solid var(--surface2);border-radius:var(--r-md);background:var(--bg);color:var(--text);font:inherit;font-size:16px;resize:vertical}
+textarea:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.wide{width:100%}
+.from{display:flex;align-items:center;gap:12px;margin-top:12px;padding:12px 14px;border-radius:var(--r-md);background:var(--bg)}
+.cliptext{max-height:96px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.ctitle{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 2px 12px;font-size:13px;font-weight:600;letter-spacing:.4px;text-transform:uppercase;color:var(--dim)}
 .ctitle .t{display:flex;align-items:center;gap:8px;margin:0;font:inherit;letter-spacing:inherit;text-transform:inherit}
 .cnt{min-width:22px;padding:0 8px;border-radius:11px;text-align:center;font-size:11px;line-height:20px;letter-spacing:0;background:var(--surface2);color:var(--dim)}
 .tools{display:flex;gap:8px;flex-wrap:wrap}
@@ -113,21 +121,21 @@ section{margin-bottom:28px}
 .btn:focus-visible,.pick:focus-within{outline:2px solid var(--primary);outline-offset:2px}
 
 /* file picker */
-.pick{display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;min-height:132px;padding:20px;margin-bottom:14px;border-radius:var(--r-lg);background:var(--primary);color:var(--on-primary);font-size:19px;font-weight:600;text-align:center;cursor:pointer;user-select:none}
+.pick{display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;min-height:80px;padding:14px;border-radius:var(--r-lg);background:var(--primary);color:var(--on-primary);font-size:17px;font-weight:600;text-align:center;cursor:pointer;user-select:none}
 .pick small{display:block;margin-top:4px;font-size:13px;font-weight:400;opacity:.75}
 .pick:active{filter:brightness(.92)}
 .pick.over{outline:2px dashed var(--primary);outline-offset:4px}
 .pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font-size:16px}
 
 /* progress */
-.agg{margin-bottom:12px;padding:14px 16px;border-radius:var(--r-md);background:var(--surface)}
+.agg{margin-top:12px;padding:14px 16px;border-radius:var(--r-md);background:var(--bg)}
 .aggtop{display:flex;justify-content:space-between;gap:10px;font-size:14px;font-weight:600}
 .agg .meta{margin-top:6px}
 .bar{height:6px;margin-top:10px;border-radius:3px;background:var(--surface2);overflow:hidden}
 .fill{height:100%;width:0;background:var(--primary);border-radius:inherit;transition:width .12s linear}
 
 /* rows */
-.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;margin-bottom:10px;border-radius:var(--r-md);background:var(--surface)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;margin-bottom:10px;border-radius:var(--r-md);background:var(--bg)}
 .row:last-child{margin-bottom:0}
 .info{min-width:0;flex:1}
 .name{color:var(--text);font-weight:500;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -136,7 +144,8 @@ section{margin-bottom:28px}
 .empty b{display:block;margin-bottom:4px;color:var(--text);font-weight:600}
 
 /* upload queue */
-.q{padding:14px 16px;margin-bottom:10px;border-radius:var(--r-md);background:var(--surface)}
+#queue:not(:empty){margin-top:12px}
+.q{padding:14px 16px;margin-bottom:10px;border-radius:var(--r-md);background:var(--bg)}
 .q:last-child{margin-bottom:0}
 .qtop{display:flex;align-items:center;gap:10px}
 .acts{display:flex;gap:8px;flex-shrink:0}
@@ -154,6 +163,16 @@ section{margin-bottom:28px}
 </head>
 <body>
 
+<section aria-labelledby="h-clip">
+  <div class="ctitle"><h2 class="t" id="h-clip">Clipboard</h2></div>
+  <textarea id="cliptx" aria-label="Text to send to PC" placeholder="Long-press to paste text"></textarea>
+  <button type="button" class="btn wide" id="clipsend">Send to PC</button>
+  <div class="from">
+    <div class="info"><div class="meta">From PC</div><div class="cliptext" id="cliprx">Nothing yet</div></div>
+    <button type="button" class="btn sec" id="clipcopy" hidden>Copy</button>
+  </div>
+</section>
+
 <section aria-labelledby="h-up">
   <div class="ctitle"><h2 class="t" id="h-up">Send to PC <span class="cnt" id="qcnt" hidden>0</span></h2></div>
   <label class="pick" id="pickbox">Tap to choose files<small>Multiple files supported</small><input id="pick" type="file" multiple></label>
@@ -164,7 +183,7 @@ section{margin-bottom:28px}
   </div>
   <div id="queue"></div>
   <div class="ctl">
-    <button type="button" class="btn" id="go" disabled>Upload</button>
+    <button type="button" class="btn" id="go" hidden>Upload</button>
     <button type="button" class="btn sec" id="cx" hidden>Cancel all</button>
     <button type="button" class="btn sec" id="clr" hidden>Clear finished</button>
   </div>
@@ -190,7 +209,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 function say(m){const l=$("live");l.textContent="";setTimeout(()=>{l.textContent=m;},50);}
 
 addEventListener("offline",()=>dropActive("Network offline"));
-addEventListener("online",()=>{load();pump();});
+addEventListener("online",()=>{load();loadClip();pump();});
 
 /* the shell theme can change while this page is open: ask for its colors again and repaint */
 function applyTheme(t){
@@ -260,8 +279,58 @@ $("dlall").addEventListener("click",()=>{
   flash($("dlall"),"Downloading all files");
 });
 $("rf").addEventListener("click",load);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden)load();});
-setInterval(()=>{if(!document.hidden){load();loadTheme();}},5000);
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){load();loadClip();}});
+setInterval(()=>{if(!document.hidden){load();loadClip();loadTheme();}},5000);
+
+/* clipboard: plain http has no Clipboard API, so copying falls back to execCommand */
+let pcClip="";
+async function loadClip(){
+  try{
+    const r=await fetch("/"+TOKEN+"/clip",{cache:"no-store"});
+    if(!r.ok)return;
+    const d=await r.json();
+    const t=typeof d.text==="string"?d.text:"";
+    if(t===pcClip)return;
+    pcClip=t;
+    $("cliprx").textContent=t||"Nothing yet";
+    $("clipcopy").hidden=!t;
+  }catch(_){}
+}
+function note(btn,msg){
+  clearTimeout(btn._t);
+  if(!btn._label)btn._label=btn.textContent;
+  btn.textContent=msg;say(msg);
+  btn._t=setTimeout(()=>{btn.textContent=btn._label;},2500);
+}
+function oldCopy(t){
+  const a=document.createElement("textarea");
+  a.value=t;a.readOnly=true;a.style.position="fixed";a.style.opacity="0";
+  document.body.appendChild(a);
+  a.focus();a.select();a.setSelectionRange(0,t.length);
+  let ok=false;
+  try{ok=document.execCommand("copy");}catch(_){}
+  a.remove();
+  return ok;
+}
+$("clipcopy").addEventListener("click",async()=>{
+  let ok=false;
+  if(window.isSecureContext&&navigator.clipboard){
+    try{await navigator.clipboard.writeText(pcClip);ok=true;}catch(_){}
+  }
+  if(!ok)ok=oldCopy(pcClip);
+  note($("clipcopy"),ok?"Copied \u2713":"Long-press to copy");
+});
+$("clipsend").addEventListener("click",async()=>{
+  const b=$("clipsend"),t=$("cliptx").value;
+  if(!t){note(b,"Paste some text first");return;}
+  b.disabled=true;
+  try{
+    const r=await fetch("/"+TOKEN+"/clip",{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:t});
+    if(r.ok){$("cliptx").value="";note(b,"Sent \u2713");}
+    else note(b,"Failed: error "+r.status);
+  }catch(_){note(b,"Can't reach your PC");}
+  b.disabled=false;
+});
 
 /* upload queue: two files at a time, a bar each and one for all of them */
 const Q=[],MAX=2;let nid=1;
@@ -312,7 +381,7 @@ function sync(){
   $("aggbar").setAttribute("aria-valuenow",p);
   $("aggs").textContent=fmt(ld)+" / "+fmt(tot)+(fail||canc?" ("+n+" of "+(n+fail+canc)+" files)":"");
   const go=$("go");
-  go.disabled=!ready;
+  go.hidden=!ready;
   go.textContent=ready?"Upload "+ready+(ready>1?" files":" file"):"Upload";
   $("cx").hidden=!act;
   $("clr").hidden=!fin;
@@ -447,6 +516,7 @@ addEventListener("beforeunload",e=>{
 
 sync();
 load();
+loadClip();
 loadTheme();
 </script>
 </body>
@@ -470,7 +540,7 @@ std::string phThemeJson() {
 }
 
 struct PhonePage final : ToolPage {
-    enum Id { None, Toggle, Copy, Apply, PortField, AddrChip, AddFiles, RemoveFile };
+    enum Id { None, Toggle, Copy, AddFiles, RemoveFile };
     struct Hit { Rect r; int id, arg = 0; };
 
     phone_share::ShareServer server;
@@ -481,20 +551,18 @@ struct PhonePage final : ToolPage {
     std::string qrUrl, qrError;
     std::string toast;
     Clock::time_point toastUntil{};
-    std::vector<std::string> addrs;
-    size_t addrIndex = 0;
+    std::vector<std::string> addrs;  // the 192.168.x.x addresses (the ones a phone on this LAN can reach)
     Clock::time_point addrsAt{};  // when the address list was last read (the network can change while the page is open)
+    Clock::time_point clipAt{};   // when this computer's clipboard was last read for the phone page
+    std::string clipSent;         // the clipboard text last handed to the phone (so an unchanged one is not sent again)
+    unsigned long clipSeen = 0;   // the phone-sent clipboard sequence already applied here
 
-    // The port field: the port to share on (empty: any), and the firewall button for it.
+    // The configured sharing port (phone.conf; empty until the first start picks one and keeps it), and the
+    // firewall state for it: the input chain of /etc/nftables.conf and whether the phone has connected yet.
     std::string portText;
-    size_t portCur = 0;
-    bool portFocus = false;
-    Rect portBox{};
-    Clock::time_point lastKey = Clock::now();
-    std::string fwTool, fwStatus;
-    bool fwFailed = false;
-    int appliedPort = 0, fwPort = 0;  // appliedPort: the port the firewall was last opened for (it is removed before the next one)
-    TrJob fwJob;
+    phone_share::NftInput fw;
+    bool fwNoConnect = false;  // sharing is on, the port is not accepted in the ruleset, and no phone has opened the page
+    Clock::time_point shareSince{};
 
     conv::Proc picker;  // the Files app as a file dialog, as the other Tools pages start it
     bool dirty = true;
@@ -503,25 +571,24 @@ struct PhonePage final : ToolPage {
     const char* name() const override { return "Phone"; }
     const char* icon() const override { return "smartphone"; }
     ~PhonePage() override { server.stop(); }
+    static std::vector<std::string> lanAddrs() {
+        std::vector<std::string> out;
+        for (const std::string& a : phone_share::ShareServer::localAddresses())
+            if (a.rfind("192.168.", 0) == 0) out.push_back(a);
+        return out;
+    }
     void init() override {
         std::ifstream f(portConf());
-        for (std::string line; std::getline(f, line);) {
+        for (std::string line; std::getline(f, line);)
             if (line.rfind("port=", 0) == 0) portText = line.substr(5);
-            else if (line.rfind("applied=", 0) == 0) appliedPort = std::atoi(line.substr(8).c_str());
-        }
-        portCur = portText.size();
-        addrs = phone_share::ShareServer::localAddresses();
-        for (const char* t : {"ufw", "firewall-cmd", "nft", "iptables"})
-            if (!phFind(t).empty()) { fwTool = t; break; }
+        addrs = lanAddrs();
     }
     // While files arrive (or the QR is being made) the window redraws at full rate, so the bars move with the bytes.
     bool animating() const override {
-        return !shown.active.empty() || !toast.empty() || fwJob.running() || portFocus || picker.active();
+        return !shown.active.empty() || !toast.empty() || picker.active();
     }
-    bool grabsKeys() const override { return portFocus; }
     // The window may close while the phone page is served: sharing keeps running until Stop sharing is pressed.
     bool keepsRunning() const override { return server.running(); }
-    void blur() override { portFocus = false; }
     void say(const std::string& s) {
         toast = s;
         toastUntil = Clock::now() + std::chrono::seconds(4);
@@ -531,14 +598,14 @@ struct PhonePage final : ToolPage {
     void savePort() const {
         mkdir(stateDir().c_str(), 0755);
         std::ofstream f(portConf(), std::ios::trunc);
-        f << "port=" << portText << "\napplied=" << appliedPort << "\n";
+        f << "port=" << portText << "\n";
     }
 
-    // The URL for the address chosen among the local ones (a phone may reach one interface and not another).
+    // The URL on the LAN address: the first 192.168.x.x one (the default route's, usually), else the server's own.
     std::string displayUrl() const {
         if (!shown.running) return "";
         if (addrs.empty() || shown.token.empty()) return shown.url;
-        return "http://" + addrs[addrIndex % addrs.size()] + ":" + std::to_string(shown.port) + "/" + shown.token + "/";
+        return "http://" + addrs[0] + ":" + std::to_string(shown.port) + "/" + shown.token + "/";
     }
 
     bool tick() override {
@@ -548,13 +615,13 @@ struct PhonePage final : ToolPage {
         // (getifaddrs is cheap but not free), and make the QR follow when it does.
         if (Clock::now() - addrsAt > std::chrono::seconds(3)) {
             addrsAt = Clock::now();
-            std::vector<std::string> now = phone_share::ShareServer::localAddresses();
+            std::vector<std::string> now = lanAddrs();
             if (now != addrs) {
                 addrs = std::move(now);
-                if (addrIndex >= addrs.size()) addrIndex = 0;
                 makeQr(displayUrl());
                 changed = true;
             }
+            if (server.running()) refreshFw();  // the ruleset file can change while sharing
         }
         if (server.running()) {
             auto now = server.snapshot();
@@ -564,21 +631,30 @@ struct PhonePage final : ToolPage {
             shown = {};
             changed = true;
         }
+        if (server.running()) {
+            // The phone page shows this computer's clipboard: read it now and then while sharing (wl-paste answers
+            // at once; the 2s gap keeps the forking off the redraw path).
+            if (Clock::now() - clipAt >= std::chrono::seconds(2)) {
+                clipAt = Clock::now();
+                std::string t;
+                if (ffPasteText(t) && t != clipSent) { clipSent = t; server.setClip(t); }
+            }
+            // ...and the other way: text the phone sent becomes this computer's clipboard, once per send.
+            if (shown.clipSeq != clipSeen) {
+                clipSeen = shown.clipSeq;
+                clipSent = shown.clipFromPhone;
+                if (!shown.clipFromPhone.empty() && phCopy(shown.clipFromPhone)) say(phT("Copied from the phone"));
+            }
+            // The phone still has not opened the page a while after starting, and the ruleset does not accept
+            // the port: the firewall is the likely reason, and the card shows the command to allow it.
+            const bool noConnect = !fw.portAccepted && shareSince != Clock::time_point{} &&
+                                   Clock::now() - shareSince >= std::chrono::seconds(20) && shown.pageViews == 0;
+            if (noConnect != fwNoConnect) { fwNoConnect = noConnect; changed = true; }
+        }
         // The page follows the shell theme: tickAll reloads colors.json, then the page's colors are pushed again.
         if (server.running() && g.colorsStamp != themeStamp) {
             themeStamp = g.colorsStamp;
             server.setTheme(phThemeJson());
-        }
-        if (fwJob.running() && fwJob.poll()) {
-            std::string first = trClean(fwJob.out), line;
-            std::istringstream in(first);
-            while (std::getline(in, line) && (line = trTrim(line)).empty()) {}
-            // lost: the exit status went to another reaper; the command's own output is all that is left to judge by.
-            const bool ok = fwJob.ok || (fwJob.lost && fwJob.out.empty());
-            fwFailed = !ok;
-            fwStatus = ok ? phT("Port opened") : (line.empty() ? phT("The command failed") : line);
-            if (ok && fwPort > 0) { appliedPort = fwPort; savePort(); }
-            changed = true;
         }
         if (picker.active() && picker.finished()) {
             // The output is the truth, not the exit code: the code can be lost to another reaper of the child.
@@ -607,6 +683,11 @@ struct PhonePage final : ToolPage {
         if (server.running()) {
             server.stop();
             shown = {};
+            clipSent.clear();
+            clipSeen = 0;
+            clipAt = {};
+            shareSince = {};
+            fwNoConnect = false;
             dirty = true;
             return;
         }
@@ -622,11 +703,16 @@ struct PhonePage final : ToolPage {
             return;
         }
         shown = server.snapshot();
-        if (portText.empty()) {  // the port the server picked is shown (and kept), so the firewall can be opened for it
+        if (portText.empty()) {  // keep the picked port as the configured one: a firewall rule for it stays valid
             portText = std::to_string(shown.port);
-            portCur = portText.size();
         }
         savePort();
+        refreshFw();
+        shareSince = Clock::now();
+        fwNoConnect = false;
+        clipSent.clear();
+        clipSeen = 0;
+        clipAt = {};
         themeStamp = g.colorsStamp;
         server.setTheme(phThemeJson());
         makeQr(displayUrl());
@@ -640,48 +726,17 @@ struct PhonePage final : ToolPage {
         say(phT("Copied to the clipboard"));
     }
 
-    // The port the firewall should open: the one typed, or the one the running server got.
-    int firewallPort() const {
-        if (!portText.empty()) return portValue();
-        return shown.running ? shown.port : 0;
+    // The firewall's view of the sharing port, from /etc/nftables.conf (the file the nftables service loads at
+    // boot): which chain hooks input, and whether it accepts the port. This page only ever reads the file; the
+    // allow command below is the user's to run, live and persisted in that same file. Nothing is flushed or
+    // rewritten here.
+    void refreshFw() { fw = phone_share::nftInput(readFile("/etc/nftables.conf"), portValue() ? portValue() : shown.port); }
+    std::string fwRule(int p) const {
+        return (fw.found ? fw.family : "inet") + " " + (fw.found ? fw.table : "filter") + " " +
+               (fw.found ? fw.chain : "input") + " tcp dport " + std::to_string(p) + " accept";
     }
-
-    void applyFirewall() {
-        if (fwJob.running()) return;
-        const int port = firewallPort();
-        if (port <= 0) { say(phT("Set a port first")); return; }
-        if (fwTool.empty() || phFind(fwTool.c_str()).empty()) { say(phT("No firewall program found")); return; }
-        const std::string pkexec = phFind("pkexec");
-        if (pkexec.empty()) { say(phT("pkexec is not installed")); return; }
-        const std::string p = std::to_string(port), old = std::to_string(appliedPort);
-        // One prompt for both steps: the rule of the port applied before goes, the new one comes in the same privileged command.
-        std::string script;
-        if (fwTool == "ufw") {
-            if (appliedPort > 0) script += "ufw delete allow " + old + "/tcp >/dev/null 2>&1; ";
-            script += "ufw allow " + p + "/tcp";
-        } else if (fwTool == "firewall-cmd") {
-            if (appliedPort > 0) script += "firewall-cmd --remove-port=" + old + "/tcp >/dev/null 2>&1; ";
-            script += "firewall-cmd --add-port=" + p + "/tcp";
-        } else if (fwTool == "nft") {
-            // The rule says rei-share, so it is found by handle and deleted before the new one: applying again changes nothing twice.
-            // -a prints the handle ("# handle 12") at the end of each rule line: without it the last word is the comment, not a number.
-            script += "for h in $(nft -a list chain inet filter input 2>/dev/null | awk '/rei-share/ {print $NF}'); do nft delete rule inet filter input handle $h; done; ";
-            script += "nft insert rule inet filter input tcp dport " + p + " accept comment \"rei-share\"";
-        } else if (fwTool == "iptables") {
-            if (appliedPort > 0) script += "while iptables -D INPUT -p tcp --dport " + old + " -j ACCEPT 2>/dev/null; do :; done; ";
-            script += "iptables -I INPUT -p tcp --dport " + p + " -j ACCEPT";
-        } else {
-            say(phT("No firewall program found"));
-            return;
-        }
-        // pkexec gives root a secure PATH: the sbin folders (where nft, iptables and ufw live) are put back.
-        script = "PATH=\"$PATH:/usr/sbin:/sbin\"; " + script;
-        fwStatus.clear();
-        fwPort = port;
-        // `sh -s` reads the script from stdin, so the command line is the same every time: polkit keeps the
-        // authorization for a few minutes and the next Apply does not ask for the password again.
-        if (!fwJob.start({pkexec, "/bin/sh", "-s"}, script, 120000, true, true)) say(phT("Could not start"));
-    }
+    std::string fwCmd(int p) const { return "sudo nft add rule " + fwRule(p); }
+    std::string fwPersistCmd(int p) const { return "sudo sh -c \"echo 'add rule " + fwRule(p) + "' >> /etc/nftables.conf\""; }
 
     void startPick() {
         if (picker.active() || !shown.running) return;
@@ -697,9 +752,13 @@ struct PhonePage final : ToolPage {
         return hover == id && (arg == 0 || hoverArg == arg);
     }
     void card(cairo_t* cr, Rect r) {
-        src(cr, g.color("surface_container"));
+        src(cr, g.color("surface_container_high"));
         rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
         cairo_fill(cr);
+        src(cr, g.color("outline_variant"), 0.55);
+        cairo_set_line_width(cr, 1);
+        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
+        cairo_stroke(cr);
     }
     double pillW(const std::string& s, bool ic) const {
         double tw = 0, th = 0;
@@ -738,105 +797,83 @@ struct PhonePage final : ToolPage {
         qrPaint(cr, qrCode, box.x + 10, box.y + 10, box.w - 20);
     }
 
-    void drawPort(cairo_t* cr, Rect r) {
-        portBox = r;
-        const bool hv = hot(r, PortField);
-        src(cr, g.color(hv || portFocus ? "surface_container_highest" : "surface_container_high"));
-        rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
-        cairo_fill(cr);
-        if (portFocus) {
-            src(cr, g.color("primary"));
-            rrect(cr, r.x + 1, r.y + 1, r.w - 2, r.h - 2, uimetric::kControl - 1);
-            cairo_set_line_width(cr, 2);
-            cairo_stroke(cr);
-        }
-        const std::string s = portText.empty() ? phT("Auto") : portText;
-        double tw = 0, th = 0;
-        measure(s, 15, false, 0, tw, th);
-        const double x = r.x + 14, y = r.y + (r.h - th) / 2;
-        text(cr, s, x, y, 15, false, g.color(portText.empty() ? "on_surface_variant" : "on_surface"));
-        if (!portFocus) return;
-        const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - lastKey).count();
-        if (idle >= 1000 && idle % 1000 >= 600) return;
-        double cw = 0, ch = 0;
-        measure(portText.substr(0, portCur), 15, false, 0, cw, ch);
-        src(cr, g.color("primary"));
-        cairo_rectangle(cr, x + cw, r.y + (r.h - 20) / 2, 2, 20);
-        cairo_fill(cr);
-    }
-
+    // The top card: the QR code on the left and, centred on it, one row holding the Start/Stop sharing button
+    // and (while sharing) the LAN URL with its Copy button. The row never moves: starting or stopping only shows
+    // or hides the URL pill beside the button. Under it, only when needed, the firewall hint.
     void drawShare(cairo_t* cr, Rect c) {
         card(cr, c);
         const Color fg = g.color("on_surface"), dim = g.color("on_surface_variant"), primary = g.color("primary");
-        ::icon(cr, "smartphone", c.x + 24, c.y + 22, 28, primary);
-        line(cr, phT("Phone Share"), c.x + 62, c.y + 22, 20, true, fg);
-        line(cr, phT("Send files from your phone to this computer over the local network."), c.x + 62, c.y + 50, 14, false, dim, c.w - 90);
-
-        const double qy = c.y + 108, qrSide = 190;
-        const Rect qr{c.x + 24, qy, qrSide, qrSide};
+        const double qy = c.y + 16;
+        const Rect qr{c.x + 16, qy, 150, 150};
         if (shown.running && qrCode.ok) {
             drawQr(cr, qr);
         } else {
-            src(cr, g.color("surface_container_high"));
+            src(cr, g.color("surface_container"));
             rrect(cr, qr.x, qr.y, qr.w, qr.h, uimetric::kWindow);
             cairo_fill(cr);
-            ::icon(cr, "qr-code", qr.x + (qr.w - 56) / 2, qr.y + (qr.h - 56) / 2 - 8, 56, dim);
-            const std::string hint = !shown.running ? "" : qrError;
-            if (!hint.empty()) {
+            ::icon(cr, "qr-code", qr.x + (qr.w - 44) / 2, qr.y + (qr.h - 44) / 2 - 6, 44, dim);
+            if (!qrError.empty()) {
                 double tw = 0, th = 0;
-                measure(hint, 12, false, qr.w - 24, tw, th);
-                text(cr, hint, qr.x + 12, qr.y + qr.h - 12 - th, 12, false, dim, qr.w - 24);
+                measure(qrError, 12, false, qr.w - 20, tw, th);
+                text(cr, qrError, qr.x + 10, qr.y + qr.h - 10 - th, 12, false, dim, qr.w - 20);
             }
         }
-        const double tx = qr.x + qr.w + 20, tw = c.x + c.w - 24 - tx;
-        src(cr, shown.running ? primary : dim);
-        cairo_arc(cr, tx + 5, qy + 9, 5, 0, 2 * M_PI);
-        cairo_fill(cr);
-        line(cr, phT(shown.running ? "Sharing" : "Not sharing"), tx + 18, qy, 16, true, shown.running ? primary : dim);
-        if (shown.running) {
-            line(cr, displayUrl(), tx, qy + 28, 12, false, fg, tw);
-            double chipX = tx, chipY = qy + 92;
-            for (size_t i = 0; i < addrs.size() && i < 4 && addrs.size() > 1; i++) {  // one address needs no choice
-                const std::string& a = addrs[i];
-                double aw = 0, ah = 0;
-                measure(a, 12, false, 0, aw, ah);
-                const Rect chip{chipX, chipY, aw + 20, 24};
-                if (chip.x + chip.w > tx + tw) break;
-                const bool sel = i == addrIndex;
-                src(cr, sel ? primary : g.color("surface_container_high"));
-                rrect(cr, chip.x, chip.y, chip.w, chip.h, uimetric::kControl);
-                cairo_fill(cr);
-                text(cr, a, chip.x + 10, chip.y + (chip.h - ah) / 2, 12, sel, sel ? g.color("on_primary") : dim);
-                hot(chip, AddrChip, static_cast<int>(i));
-                chipX += chip.w + 6;
-            }
-            const std::string copyLabel = phT("Copy");
-            const Rect cb{tx, qy + 128, pillW(copyLabel, true), 36};
-            pill(cr, cb, copyLabel, "copy", false, hot(cb, Copy));
-            line(cr, phT("Scan the code with the phone's camera."), tx, qy + 170, 12, false, dim, tw);
-        } else {
-            line(cr, phT("Start sharing to show the QR code."), tx, qy + 30, 13, false, dim, tw);
-            line(cr, phT("Files are saved in Downloads."), tx, qy + 80, 13, false, dim, tw);
-        }
-
-        const double py = qr.y + qr.h + 26;
-        line(cr, phT("Port"), c.x + 24, py + 11, 14, false, dim);
-        drawPort(cr, {c.x + 72, py, 104, 40});
-        const std::string applyLabel = phT(fwJob.running() ? "Applying" : "Apply");
-        const Rect ab{c.x + 184, py, pillW(applyLabel, false) + 6, 40};
-        pill(cr, ab, applyLabel, nullptr, false, !fwJob.running() && hot(ab, Apply), fwJob.running() ? 0.5 : 1);
-        const std::string fw = !fwStatus.empty() ? fwStatus : fwTool.empty() ? phT("No firewall program found") : fwTool;
-        line(cr, fw, ab.x + ab.w + 14, py + 10, 13, false, !fwStatus.empty() && fwFailed ? g.color("error") : dim, c.x + c.w - 24 - (ab.x + ab.w + 14));
-
+        const double tx = qr.x + qr.w + 20, tw = c.x + c.w - 16 - tx;
+        const double rowY = qy + (qr.h - 38) / 2;  // centred on the QR, in both states
         const std::string label = phT(shown.running ? "Stop sharing" : "Start sharing");
-        const Rect b{c.x + 24, c.y + c.h - 64, pillW(label, true), 44};
-        pill(cr, b, label, shown.running ? "stop-circle" : "play-circle", true, hot(b, Toggle));
-        if (!toast.empty())
-            line(cr, toast, b.x + b.w + 16, b.y + 14, 14, true, primary, c.x + c.w - 24 - (b.x + b.w + 16));
+        const Color bc = shown.running ? g.color("error") : primary;
+        double lw = 0, lh = 0;
+        measure(label, 16, true, 0, lw, lh);
+        const Rect b{tx, rowY, lw + 38, 38};
+        if (hot(b, Toggle)) {
+            src(cr, bc, 0.12);
+            rrect(cr, b.x - 6, b.y - 2, b.w + 12, b.h + 4, uimetric::kControl);
+            cairo_fill(cr);
+        }
+        ::icon(cr, shown.running ? "stop-circle" : "play-circle", b.x + 4, rowY + (38 - 22) / 2, 22, bc);
+        text(cr, label, b.x + 32, rowY + (38 - lh) / 2, 16, true, bc);
+        double y = rowY + 38;
+        if (shown.running) {
+            const Rect up{b.x + b.w + 12, rowY, tx + tw - (b.x + b.w + 12), 38};
+            src(cr, g.color("surface_container"));
+            rrect(cr, up.x, up.y, up.w, up.h, uimetric::kControl);
+            cairo_fill(cr);
+            const std::string copyLabel = phT("Copy");
+            const Rect cb{up.x + up.w - 6 - pillW(copyLabel, true), up.y + 3, pillW(copyLabel, true), 32};
+            std::string url = displayUrl();  // one line, cut with an ellipsis only when the window is too narrow for it
+            double uw = 0, uh = 0;
+            measure(url, 12, false, 0, uw, uh);
+            bool cut = false;
+            while (uw > up.w - cb.w - 34 && url.size() > 1) { url.pop_back(); cut = true; measure(url + "\xE2\x80\xA6", 12, false, 0, uw, uh); }
+            text(cr, cut ? url + "\xE2\x80\xA6" : url, up.x + 12, up.y + (up.h - uh) / 2, 12, false, fg);
+            pill(cr, cb, copyLabel, "copy", false, hot(cb, Copy));
+        }
+        if (!toast.empty()) {
+            double tw2 = 0, th = 0;
+            measure(toast, 15, true, tw, tw2, th);
+            if (y + 10 + th <= c.y + c.h - 8) { text(cr, toast, tx, y + 10, 15, true, primary, tw); y += 10 + th + 2; }
+        }
+        if (fwNoConnect) {
+            y += 8;
+            const int p = portValue() ? portValue() : shown.port;
+            auto hintLine = [&](const std::string& s, const Color& col) {
+                double w = 0, h = 0;
+                measure(s, 14, false, tw, w, h);
+                if (p <= 0 || y + h > c.y + c.h - 6) return;
+                text(cr, s, tx, y, 14, false, col, tw);
+                y += h + 2;
+            };
+            hintLine(phT("Port ") + std::to_string(p) + phT(" may be blocked by the firewall. Allow it:"), g.color("error"));
+            if (p > 0) {
+                hintLine(fwCmd(p), fg);
+                hintLine(fwPersistCmd(p), fg);
+                hintLine(phT("The second command makes the rule persistent across reboots."), dim);
+            }
+        }
     }
 
     void drawRow(cairo_t* cr, Rect c, double& y, const std::string& name, const std::string& detail, double frac, bool done) {
-        const Rect r{c.x + 12, y, c.w - 24, 52};
+        const Rect r{c.x + 16, y, c.w - 32, 52};
         src(cr, g.color("surface_container_high"));
         rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
         cairo_fill(cr);
@@ -850,23 +887,43 @@ struct PhonePage final : ToolPage {
         y += 60;
     }
 
-    void drawLog(cairo_t* cr, Rect c) {
+    // The two lower cards of layout.html, side by side: what the phone is offered, and what came from it.
+    void drawToPhone(cairo_t* cr, Rect c) {
         card(cr, c);
         const Color fg = g.color("on_surface"), dim = g.color("on_surface_variant"), primary = g.color("primary");
-        ::icon(cr, "download-minimalistic", c.x + 24, c.y + 22, 28, primary);
-        line(cr, phT("Transfers"), c.x + 62, c.y + 22, 20, true, fg);
-
-        double y = c.y + 92;
-        line(cr, phT("To the phone"), c.x + 24, y, 14, true, dim);
+        ::icon(cr, "file-send", c.x + 16, c.y + 16, 20, primary);
+        line(cr, phT("To the phone"), c.x + 44, c.y + 16, 14, true, fg);
         const std::string addLabel = phT("Add files");
-        const Rect ab{c.x + c.w - 24 - pillW(addLabel, true), y - 9, pillW(addLabel, true), 32};
+        const Rect ab{c.x + c.w - 16 - pillW(addLabel, true), c.y + 12, pillW(addLabel, true), 32};
         pill(cr, ab, addLabel, "add-circle", false, shown.running && hot(ab, AddFiles), shown.running ? 1 : 0.4);
-        y += 38;
-        int rows = 0;
+
+        const double y0 = c.y + 56;
+        if (shown.files.empty()) {  // the dashed drop box of layout.html, inside this card
+            const Rect z{c.x + 16, y0, c.w - 32, std::max(0.0, c.y + c.h - 16 - y0)};
+            const std::string msg = phT("Nothing yet: add files to send them to the phone.");
+            double tw = 0, th = 0;
+            measure(msg, 13, false, std::max(1.0, z.w - 32), tw, th);
+            if (z.h >= th) {  // short windows: the box (and its icon) shrink away instead of overflowing the card
+                if (z.h >= 52) {
+                    src(cr, g.color("outline_variant"));
+                    cairo_set_line_width(cr, 1.5);
+                    const double dash[2] = {6, 4};
+                    cairo_set_dash(cr, dash, 2, 0);
+                    rrect(cr, z.x, z.y, z.w, z.h, uimetric::kControl);
+                    cairo_stroke(cr);
+                    cairo_set_dash(cr, nullptr, 0, 0);
+                }
+                const double cy = z.h >= 110 ? z.y + z.h / 2 + 6 : z.y + (z.h - th) / 2;
+                if (z.h >= 110) ::icon(cr, "file-send", z.x + (z.w - 32) / 2, z.y + z.h / 2 - 36, 32, dim);
+                text(cr, msg, z.x + (z.w - tw) / 2, cy, 13, false, dim, std::max(1.0, z.w - 32));
+            }
+            return;
+        }
+        double y = y0;
         for (const auto& [id, path] : shown.files) {
-            if (rows++ >= 4 || y + 44 > c.y + c.h - 180) break;
-            const Rect r{c.x + 12, y, c.w - 24, 44};
-            src(cr, g.color("surface_container_high"));
+            if (y + 44 > c.y + c.h - 16) break;
+            const Rect r{c.x + 16, y, c.w - 32, 44};
+            src(cr, g.color("surface_container"));
             rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl);
             cairo_fill(cr);
             ::icon(cr, "file", r.x + 14, r.y + 10, 24, dim);
@@ -884,34 +941,64 @@ struct PhonePage final : ToolPage {
             ::icon(cr, "close-circle", xb.x + 6, xb.y + 6, 16, dim);
             y += 50;
         }
-        if (shown.files.empty()) {
-            line(cr, phT("Nothing yet: add files to send them to the phone."), c.x + 24, y, 13, false, dim, c.w - 48);
-            y += 34;
+    }
+
+    void drawFromPhone(cairo_t* cr, Rect c) {
+        card(cr, c);
+        const Color fg = g.color("on_surface"), dim = g.color("on_surface_variant"), primary = g.color("primary");
+        ::icon(cr, "download-minimalistic", c.x + 16, c.y + 16, 20, primary);
+        line(cr, phT("From phone"), c.x + 44, c.y + 16, 14, true, fg);
+        const std::string where = "~/Downloads";
+        double ww = 0, wh = 0;
+        measure(where, 12, false, 0, ww, wh);
+        const Rect wb{c.x + c.w - 16 - (ww + 20), c.y + 14, ww + 20, 24};
+        src(cr, g.color("surface_container"));
+        rrect(cr, wb.x, wb.y, wb.w, wb.h, uimetric::kControl);
+        cairo_fill(cr);
+        text(cr, where, wb.x + 10, wb.y + (wb.h - wh) / 2, 12, false, dim);
+
+        double y = c.y + 56;
+        if (shown.active.empty() && shown.recent.empty()) {
+            const std::string msg = shown.running ? phT("No uploads yet") : phT("Start sharing to receive files.");
+            double tw = 0, th = 0;
+            measure(msg, 13, false, std::max(1.0, c.w - 64), tw, th);
+            const double avail = c.y + c.h - 16 - y;
+            if (avail >= 70) {  // the bordered box of layout.html, shrunk to the space the card has
+                const Rect z{c.x + 16, y, c.w - 32, std::min(140.0, avail)};
+                src(cr, g.color("outline_variant"), 0.7);
+                cairo_set_line_width(cr, 1);
+                rrect(cr, z.x, z.y, z.w, z.h, uimetric::kControl);
+                cairo_stroke(cr);
+                if (z.h >= 110) ::icon(cr, "download-minimalistic", z.x + (z.w - 28) / 2, z.y + z.h / 2 - 36, 28, dim);
+                text(cr, msg, z.x + (z.w - tw) / 2, z.h >= 110 ? z.y + z.h / 2 + 2 : z.y + (z.h - th) / 2, 13, false, dim, std::max(1.0, z.w - 32));
+            } else if (avail >= th) {
+                text(cr, msg, c.x + 16, y + (avail - th) / 2, 13, false, dim, c.w - 32);
+            }
         }
-        y += 10;
-        line(cr, phT("From the phone") + "  \xC2\xB7  ~/Downloads", c.x + 24, y, 14, true, dim);
-        y += 30;
         for (const auto& a : shown.active) {
-            if (y + 52 > c.y + c.h) return;
+            if (y + 52 > c.y + c.h - 16) break;
             const double frac = a.total > 0 ? static_cast<double>(a.received) / static_cast<double>(a.total) : 0;
             drawRow(cr, c, y, a.name, phSize(a.received), frac, false);
         }
         for (const auto& [name, bytes] : shown.recent) {
-            if (y + 52 > c.y + c.h) return;
+            if (y + 52 > c.y + c.h - 16) break;
             drawRow(cr, c, y, name, phSize(bytes), 1, true);
         }
-        if (shown.active.empty() && shown.recent.empty())
-            line(cr, shown.running ? phT("No uploads yet") : phT("Start sharing to receive files."), c.x + 24, y, 15, false, dim, c.w - 48);
         if (!shown.error.empty())
-            line(cr, shown.error, c.x + 24, c.y + c.h - 40, 13, false, g.color("error"), c.w - 48);
+            line(cr, shown.error, c.x + 16, c.y + c.h - 36, 13, false, g.color("error"), c.w - 32);
     }
 
     void draw(cairo_t* cr, Rect r) override {
-        hits.clear();
-        constexpr double gap = 12;
-        const double w = std::clamp(r.w * 0.48, 380.0, 560.0);
-        drawShare(cr, {0, 0, w, r.h});
-        drawLog(cr, {w + gap, 0, r.w - w - gap, r.h});
+        hits.clear();  // no outer card: the three cards sit directly on the page background
+        constexpr double pad = 12, gap = 12;
+        double topH = 182;  // the 150px QR code and the column beside it; the firewall hint needs a little more
+        if (fwNoConnect) topH = 222;
+        topH = std::min(topH, std::max(140.0, r.h - 2 * pad - gap - 140));  // short windows: the lower cards keep their share
+        const Rect top{r.x + pad, r.y + pad, r.w - 2 * pad, topH};
+        drawShare(cr, top);
+        const double by = top.y + top.h + gap, bh = std::max(0.0, r.y + r.h - pad - by), bw = (top.w - gap) / 2;
+        drawToPhone(cr, {top.x, by, bw, bh});
+        drawFromPhone(cr, {top.x + bw + gap, by, bw, bh});
     }
 
     // ---- input ----------------------------------------------------------------------------------------------------------------
@@ -934,59 +1021,16 @@ struct PhonePage final : ToolPage {
     }
     Cursor cursor(double x, double y) const override {
         const auto [id, arg] = hitAt(x, y);
-        if (id == PortField) return Cursor::Text;
         return id != None ? Cursor::Pointer : Cursor::Default;
     }
     bool click(double x, double y, bool press) override {
         if (!press) return false;
         const auto [id, arg] = hitAt(x, y);
-        if (id == PortField) {
-            portFocus = true;
-            portCur = tbCaretAt(portText, 15, x - (portBox.x + 14));
-            lastKey = Clock::now();
-            return true;
-        }
-        const bool had = portFocus;
-        portFocus = false;
-        if (had) savePort();
         if (id == Toggle) toggle();
         else if (id == Copy) copy();
-        else if (id == Apply) applyFirewall();
-        else if (id == AddrChip && arg >= 0 && arg < static_cast<int>(addrs.size())) {
-            addrIndex = static_cast<size_t>(arg);
-            makeQr(displayUrl());
-            dirty = true;
-        } else if (id == AddFiles) startPick();
+        else if (id == AddFiles) startPick();
         else if (id == RemoveFile) { server.removeFile(static_cast<uint64_t>(arg)); dirty = true; }
-        return id != None || had;
+        return id != None;
     }
 
-    bool key(const KeyEvent& k) override {
-        if (!portFocus) return false;
-        lastKey = Clock::now();
-        if (k.ctrl) return false;
-        switch (k.sym) {
-            case XKB_KEY_Escape:
-            case XKB_KEY_Return:
-            case XKB_KEY_KP_Enter:
-            case XKB_KEY_Tab:
-                portFocus = false;
-                savePort();
-                return true;
-            case XKB_KEY_BackSpace:
-                if (portCur > 0) { portText.erase(portCur - 1, 1); portCur--; }
-                return true;
-            case XKB_KEY_Delete:
-                if (portCur < portText.size()) portText.erase(portCur, 1);
-                return true;
-            case XKB_KEY_Left: if (portCur > 0) portCur--; return true;
-            case XKB_KEY_Right: if (portCur < portText.size()) portCur++; return true;
-            case XKB_KEY_Home: portCur = 0; return true;
-            case XKB_KEY_End: portCur = portText.size(); return true;
-            default: break;
-        }
-        for (const char ch : k.text)
-            if (ch >= '0' && ch <= '9' && portText.size() < 5) portText.insert(portCur++, 1, ch);
-        return true;
-    }
 };

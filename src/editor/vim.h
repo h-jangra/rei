@@ -77,7 +77,7 @@ struct VimState {
             default: return "NORMAL";
         }
     }
-    bool isBlockCursor() const { return enabled && mode == VimMode::Normal; }
+    bool isBlockCursor() const { return enabled && mode != VimMode::Insert; }
 
     void reset() {
         mode = VimMode::Normal;

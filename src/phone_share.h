@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <utility>
@@ -159,6 +160,51 @@ private:
     bool failed_ = false, done_ = false;
 };
 
+// The input-hook chain of an nftables ruleset - the text of /etc/nftables.conf (which the nftables service loads
+// at boot and anyone can read, unlike the live ruleset, which needs root). found is false when no chain hooks
+// input; portAccepted says that chain already accepts the sharing port. The allow command for the user is built
+// from this, so it names the chain that actually exists instead of assuming "inet filter input".
+struct NftInput {
+    bool found = false;
+    std::string family, table, chain;
+    bool portAccepted = false;
+};
+
+inline NftInput nftInput(const std::string& ruleset, int port) {
+    NftInput out;
+    std::string family, table, chain;
+    bool inInput = false;
+    auto word = [](const std::string& s, size_t i) {  // the i-th word of s, trailing braces stripped
+        std::istringstream ss(s);
+        for (std::string w; ss >> w;)
+            if (i-- == 0) { while (!w.empty() && (w.back() == '{' || w.back() == '}')) w.pop_back(); return w; }
+        return std::string();
+    };
+    auto acceptsPort = [&](const std::string& s) {
+        if (port <= 0) return false;
+        const std::string needle = "dport " + std::to_string(port);
+        for (size_t at = s.find(needle); at != std::string::npos; at = s.find(needle, at + 1)) {
+            const size_t e = at + needle.size();
+            if ((e >= s.size() || !std::isdigit(static_cast<unsigned char>(s[e]))) && s.find("accept", e) != std::string::npos) return true;
+        }
+        return false;
+    };
+    std::istringstream in(ruleset);
+    for (std::string raw; std::getline(in, raw);) {
+        const size_t b = raw.find_first_not_of(" \t");
+        const std::string t = b == std::string::npos ? "" : raw.substr(b);
+        if (t.rfind("table ", 0) == 0) { family = word(t, 1); table = word(t, 2); chain.clear(); inInput = false; }
+        else if (t.rfind("chain ", 0) == 0) { chain = word(t, 1); inInput = false; }
+        if (!chain.empty() && t.find("hook input") != std::string::npos && !out.found) {
+            out = {true, family, table, chain, false};
+            inInput = true;
+        }
+        if (inInput && acceptsPort(t)) out.portAccepted = true;
+        if (t == "}") { chain.clear(); inInput = false; }
+    }
+    return out;
+}
+
 // The HTTP server of Phone Share: the page, its files and colors (GET) and one upload (POST), all under /<token>/.
 class ShareServer {
 public:
@@ -175,6 +221,9 @@ public:
         std::vector<Active> active;
         std::vector<std::pair<std::string, uint64_t>> recent;              // the last files saved, newest first
         std::vector<std::pair<uint64_t, std::string>> files;              // the files offered to the phone (id, path)
+        std::string clipFromPhone;                                        // text the phone sent to this computer's clipboard
+        unsigned long clipSeq = 0;                                        // grows on every clipFromPhone: the page applies each new one once
+        unsigned long pageViews = 0;                                      // times the phone opened the page (a blocked port shows as none)
     };
 
     ShareServer() = default;
@@ -265,6 +314,9 @@ public:
         for (const auto& [id, a] : state_->active) s.active.push_back(a);
         for (const auto& [id, path] : state_->files) s.files.emplace_back(id, path);
         s.recent = state_->recent;
+        s.clipFromPhone = state_->clipFromPhone;
+        s.clipSeq = state_->clipSeq;
+        s.pageViews = state_->pageViews;
         return s;
     }
 
@@ -289,6 +341,14 @@ public:
         std::lock_guard lock(state_->m);
         state_->files.clear();
         state_->revision++;
+    }
+
+    // This computer's clipboard text, for the phone page to show (GET /<token>/clip). The page sets it from the
+    // real clipboard on its own thread; the server only stores and serves it.
+    void setClip(std::string text) {
+        if (!state_ || !state_->running) return;
+        std::lock_guard lock(state_->m);
+        if (text != state_->clip) state_->clip = std::move(text);
     }
 
     // The page's colors as JSON: the page reads them again (GET /<token>/theme) so it follows the shell theme.
@@ -340,6 +400,7 @@ public:
 
 private:
     static constexpr uint64_t kMaxUpload = 32ull << 30;  // a request larger than this is refused
+    static constexpr uint64_t kMaxClip = 1u << 20;       // clipboard text is small; a plain field never needs more
 
     struct State {
         std::atomic<bool> running{true};
@@ -356,6 +417,10 @@ private:
         std::map<uint64_t, Active> active;
         std::map<uint64_t, std::string> files;  // what the phone may download: id -> path on this computer
         std::vector<std::pair<std::string, uint64_t>> recent;
+        std::string clip;           // this computer's clipboard text, served at /<token>/clip
+        std::string clipFromPhone;  // what the phone posted there, for the page to put on the real clipboard
+        unsigned long clipSeq = 0;
+        unsigned long pageViews = 0;
     };
 
     std::shared_ptr<State> state_;
@@ -515,6 +580,7 @@ private:
         }
         const std::string route = path.substr(prefix.size());
         if (method == "GET" && (route.empty() || route == "index.html")) {
+            { std::lock_guard lock(st->m); st->pageViews++; }
             std::string page = st->page;
             for (size_t at = page.find("{{TOKEN}}"); at != std::string::npos; at = page.find("{{TOKEN}}", at + st->token.size()))
                 page.replace(at, 9, st->token);
@@ -540,6 +606,36 @@ private:
                 theme = st->theme;
             }
             reply(fd, 200, theme.empty() ? "{}" : theme, "application/json");
+        } else if (method == "GET" && route == "clip") {
+            std::string clip;
+            {
+                std::lock_guard lock(st->m);
+                clip = st->clip;
+            }
+            reply(fd, 200, "{\"text\":\"" + jsonEsc(clip) + "\"}", "application/json");
+        } else if (method == "POST" && route == "clip") {
+            const auto lengthAt = headers.find("content-length");
+            if (lengthAt == headers.end()) {
+                reply(fd, 411, "Expected a length");
+            } else {
+                const uint64_t length = std::strtoull(lengthAt->second.c_str(), nullptr, 10);
+                if (length > kMaxClip) {
+                    reply(fd, 413, "Too large");
+                } else {
+                    std::string text = rest.substr(0, static_cast<size_t>(length));
+                    while (text.size() < length) {
+                        const ssize_t n = recv(fd, buf, static_cast<size_t>(std::min<uint64_t>(sizeof buf, length - text.size())), 0);
+                        if (n <= 0) break;
+                        text.append(buf, static_cast<size_t>(n));
+                    }
+                    if (text.size() == length) {
+                        std::lock_guard lock(st->m);
+                        st->clipFromPhone = std::move(text);
+                        st->clipSeq++;
+                        reply(fd, 200, "OK");
+                    } else reply(fd, 400, "Incomplete");
+                }
+            }
         } else if (method == "GET" && route.rfind("file/", 0) == 0) {
             serveFile(st, fd, route.substr(5));
         } else if (method == "POST" && route.rfind("upload", 0) == 0) {

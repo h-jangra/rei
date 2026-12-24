@@ -19,16 +19,16 @@ void strokeBorder(cairo_t* cr, const Rect& r, double rad, const Color& c, double
     cairo_stroke(cr);
 }
 
-void miniIconButton(cairo_t* cr, const Rect& r, int id, const char* ic, bool active = false, int iconSz = 16) {
+void miniIconButton(cairo_t* cr, const Rect& r, int id, const char* ic, bool active = false, int iconSz = 16, bool plain = false) {
     const bool hov = hot(r, id);
     const Color bg = active ? color("secondary_container") : color("surface_container_high");
     const Color fg = active ? color("on_secondary_container") : color("on_surface_variant");
-    if (active || hov) {
+    if (!plain && (active || hov)) {
         src(cr, active ? bg : mix(color("on_surface"), color("background"), 0.10));
         rrect(cr, r.x, r.y, r.w, r.h, uimetric::kSmall);
         cairo_fill(cr);
     }
-    if (active) strokeBorder(cr, r, uimetric::kSmall, color("primary"), 0.45);
+    if (!plain && active) strokeBorder(cr, r, uimetric::kSmall, color("primary"), 0.45);
     icon(cr, ic, r.x + (r.w - iconSz) / 2, r.y + (r.h - iconSz) / 2, iconSz, hov && !active ? color("on_surface") : fg, active || hov ? 1.0 : 0.85);
 }
 
@@ -1450,7 +1450,7 @@ void drawEditor(cairo_t* cr, const Rect& card) {
     double rx = bar.x + bar.w - 6;
     auto iconBtn = [&](int id, const char* ic, bool active, const char* tip) {
         const Rect r{rx - 24, bar.y + (bar.h - 22) / 2, 24, 22};
-        miniIconButton(cr, r, id, ic, active, 15);
+        miniIconButton(cr, r, id, ic, active, 15, id == MdModeBtn);
         trackTip(r, id, tip);
         rx = r.x - 4;
     };
@@ -2140,7 +2140,7 @@ void drawHelp(cairo_t* cr, int W, int H) {
     }
     const double colW = (w - 44.0 - 28.0) / 2.0;
     const bool dense = h < 560.0;
-    const double rowStep = dense ? 16.0 : 20.0, groupStep = dense ? 14.0 : 16.0, chipH = dense ? 15.0 : 17.0;
+    const double rowStep = dense ? 18.0 : 22.0, groupStep = dense ? 15.0 : 18.0, chipH = dense ? 16.0 : 18.0;
     double colY[2] = {listTop, listTop};
     const double maxY = y + h - 16.0;
     for (const auto& grp : groups) {

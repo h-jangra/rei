@@ -1,6 +1,3 @@
-# Fresh Void Linux install:  make        (runs ./install.sh)
-# Dev targets:               make build / test / install / uninstall / setup
-
 BUILD := build
 PREFIX ?= /usr/local
 DESTDIR ?=
@@ -25,7 +22,7 @@ DEV_BIN := /usr/local/bin
 
 .PHONY: all setup help compile build test link unlink install uninstall restart clean
 
-all: setup
+all: compile install restart
 
 setup:
 	./install.sh
@@ -51,30 +48,8 @@ compile:
 	fi
 	ninja -C "$(BUILD)" $(if $(JOBS),-j$(JOBS))
 
-build: compile
-
 test:
 	meson test -C "$(BUILD)" --print-errorlogs
-
-link:
-	@mkdir -p "$(DEV_BIN)"
-	@set -e; for name in $(BINARIES); do \
-		src="$(BUILD)/$$name"; \
-		if [ -x "$$src" ]; then \
-			ln -sfn "$$(realpath "$$src")" "$(DEV_BIN)/$$name"; \
-			echo "Linked $$name"; \
-		fi; \
-	done
-
-unlink:
-	@set -e; for name in $(BINARIES); do \
-		link="$(DEV_BIN)/$$name"; \
-		expected="$$(realpath -m "$(BUILD)/$$name")"; \
-		if [ -L "$$link" ] && [ "$$(readlink "$$link")" = "$$expected" ]; then \
-			rm -f "$$link"; \
-			echo "Unlinked $$name"; \
-		fi; \
-	done
 
 install: 
 	$(SUDO) meson install -C "$(BUILD)" --no-rebuild $(if $(DESTDIR),--destdir "$(DESTDIR)")

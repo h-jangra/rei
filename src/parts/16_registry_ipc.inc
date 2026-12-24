@@ -586,12 +586,6 @@ void handleClient(App& app, int listenFd) {
         reply = timersCommand(app, cmd.substr(0, sp), sp == std::string::npos ? "" : cmd.substr(sp + 1));
         timersCheck(app);
     }
-    else if (cmd == "osk" || cmd.rfind("osk ", 0) == 0) {
-        const std::string a = cmd.size() > 4 ? cmd.substr(4) : "toggle";
-        if (a == "open") openOsk(app); else if (a == "close") closeOsk(app); else toggleOsk(app);
-        drawAll(app);  // (the quick action lights while it is open)
-        reply = app.osk.surface ? "open" : "closed";
-    }
     else if (cmd.rfind("qr ", 0) == 0) { openQrCard(app, cmd.substr(3)); reply = app.qr.surface ? "open" : "failed"; }
     else if (cmd == "popuptab next" || cmd == "popuptab prev") { popupTabStep(app, cmd == "popuptab next" ? 1 : -1); reply = "ok"; }
     else if (cmd == "overview close") { closeOverview(app); reply = "ok"; }
@@ -872,7 +866,6 @@ bool readWmEvents(App& app, int fd, std::string& pending) {
     }
     if (ev.layout && ev.monitorLayout != app.monitorLayout) { app.monitorLayout = ev.monitorLayout; changed = true; }
     if (ev.keyboard && kbdRead(app, ev.keyboardName)) {
-        oskSync(app);
         changed = true;
         if (app.clockP.open() && app.clockP.kind == 5) drawClockPanel(app);
     }

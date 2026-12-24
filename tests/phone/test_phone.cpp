@@ -165,6 +165,7 @@ static void server() {
 
     const std::string page = request(port, "GET /" + token + "/ HTTP/1.1\r\nHost: x\r\n\r\n");
     CHECK(page.find("HTTP/1.1 200") != std::string::npos);
+    CHECK(s.snapshot().pageViews == 1);  // the phone opening the page counts (a blocked port never gets here)
     CHECK(page.find("<p>" + token + "</p>") != std::string::npos);
     CHECK(request(port, "GET /deadbeef/ HTTP/1.1\r\nHost: x\r\n\r\n").find("403") != std::string::npos);
     CHECK(request(port, "GET /" + token + "/nope HTTP/1.1\r\nHost: x\r\n\r\n").find("404") != std::string::npos);
@@ -173,6 +174,16 @@ static void server() {
     const std::string theme = request(port, "GET /" + token + "/theme HTTP/1.1\r\nHost: x\r\n\r\n");
     CHECK(theme.find("application/json") != std::string::npos);
     CHECK(theme.find("{\"bg\":\"#2e3440\"}") != std::string::npos);
+
+    CHECK(request(port, "GET /" + token + "/clip HTTP/1.1\r\nHost: x\r\n\r\n").find("{\"text\":\"\"}") != std::string::npos);  // nothing copied yet
+    s.setClip("from \"pc\"\nline");
+    CHECK(request(port, "GET /" + token + "/clip HTTP/1.1\r\nHost: x\r\n\r\n").find("from \\\"pc\\\"\\u000aline") != std::string::npos);
+    const std::string clipBody = "phone text";
+    CHECK(request(port, "POST /" + token + "/clip HTTP/1.1\r\nHost: x\r\nContent-Type: text/plain\r\nContent-Length: " +
+                            std::to_string(clipBody.size()) + "\r\n\r\n" + clipBody)
+              .find("200 OK") != std::string::npos);
+    CHECK(s.snapshot().clipFromPhone == clipBody);
+    CHECK(s.snapshot().clipSeq == 1);
 
     const std::string boundary = "----ReiTest";
     auto body = [&](const std::string& name, const std::string& content) {
@@ -239,11 +250,41 @@ static void server() {
     CHECK(!ec);
 }
 
+static void nftChains() {
+    // shaped like /etc/nftables.conf as the nftables service loads it
+    const std::string rules =
+        "table inet filter {\n"
+        "\tchain input {\n"
+        "\t\ttype filter hook input priority 0; policy drop;\n"
+        "\t\tiif lo accept\n"
+        "\t\ttcp dport 22 accept\n"
+        "\t}\n"
+        "\tchain forward {\n"
+        "\t\ttype filter hook forward priority 0; policy drop;\n"
+        "\t}\n"
+        "}\n";
+    const NftInput in = nftInput(rules, 22);
+    CHECK(in.found && in.family == "inet" && in.table == "filter" && in.chain == "input" && in.portAccepted);
+    CHECK(!nftInput(rules, 44670).portAccepted);  // the sharing port is not allowed yet
+    CHECK(!nftInput(rules, 220).portAccepted);    // dport 22 must not match a longer number
+    CHECK(!nftInput("", 80).found);
+
+    // a ruleset that is not inet/filter/input: the command must name what exists
+    const std::string custom =
+        "table ip6 mango {\n"
+        " chain in6 { type filter hook input priority 0; policy drop;\n"
+        "  tcp dport 80 accept }\n"
+        "}\n";
+    const NftInput c = nftInput(custom, 80);
+    CHECK(c.found && c.family == "ip6" && c.table == "mango" && c.chain == "in6" && c.portAccepted);
+}
+
 int main() {
     names();
     candidates();
     boundaries();
     multipart();
+    nftChains();
     server();
     std::printf("%d checks, %d failed\n", g_run, g_fail);
     return g_fail == 0 ? 0 : 1;

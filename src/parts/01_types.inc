@@ -315,7 +315,6 @@ struct Config {
     int patternSize = 4;
     int lockOnStart = 0;
     int unlockKeyring = 1;
-    int lockPlayer = 1;  // the lock screen shows what is playing, with its controls
     std::string lockScreens;
     std::string frameColor = "black";
     int barFollowsFrame = 0;
@@ -390,7 +389,7 @@ struct Config {
     std::vector<std::string> sideRight = {"systray", "battery", "notifications", "settings", "clock"};
     std::string workspaceNumbers = "normal";
     std::string workspaceStyle = "icons";
-    std::string specialWorkspaceIndicator = "focus";
+    std::string specialWorkspaceIndicator = "compact";
     std::string specialWorkspacePlacement = "after";
     std::string colorScheme = "scheme-neutral";
     std::string colorMode = "dark";
@@ -398,7 +397,7 @@ struct Config {
     std::string wallpaperTransition = "fade";
     std::string selectorFolders = "sidebar";  // where the wallpaper selector shows the folders: sidebar, or tiles of the grid (first / last)
     int wallpaperTransitionMs = 700;
-    int renderOptimizations = 0;
+    int renderOptimizations = 1;
     int perMonitorWallpapers = 0;
     std::string wallpaperPrimaryMonitor;
     int wallpaperAuto = 0;
@@ -1499,17 +1498,6 @@ struct ImageW : DeskWidget {
     std::chrono::steady_clock::time_point lastClick{};
 };
 
-struct OskState {  // the on-screen keyboard
-    wl_surface* surface = nullptr;
-    hidpi::SurfaceScale scale;
-    zwlr_layer_surface_v1* layer = nullptr;
-    bool configured = false, placed = false, caps = false, shiftLock = false, dragging = false, movePending = false, relayout = false;
-    int mods = 0, hover = -1, pressed = -1;
-    double marginLeft = 0, marginBottom = 40, grabX = 0, grabY = 0;
-    Bar* bar = nullptr;                              // the bar of the monitor it is on
-    bool onOther = false;                            // while dragging, the pointer is over another surface of the shell (it moved faster than the keyboard)
-    double otherX = 0, otherY = 0, accDx = 0, accDy = 0;
-};
 struct CfItem { std::string comm, name, kind; };
 struct CfState {  // the card that lists the programs that conflict with the shell
     wl_surface* surface = nullptr;
@@ -1784,7 +1772,7 @@ struct App {
     PrivacyBar privacy;
     DrivesMenu drivesMenu;
     bool onBtMenu = false;
-    bool onOsk = false, onQr = false, onConfirm = false, onFq = false, onCf = false, onDrives = false, onGame = false, onViz = false;
+    bool onQr = false, onConfirm = false, onFq = false, onCf = false, onDrives = false, onGame = false, onViz = false;
     IslandCard ic;
     bool onIsland = false;
     int screenH = 0;
@@ -1799,7 +1787,6 @@ struct App {
     ClockPanel clockP;
     ClockTimer timer;
     bool onClockP = false;
-    OskState osk;
     QrState qr;
     ConfirmState confirm;
     FqState fq;
@@ -1892,8 +1879,8 @@ constexpr double kM3Inset = 2;  // (the M3 pills are as tall as the other design
 // The M3 looks draw their own pill. In the Separated group style the other widgets sit on cells (the box plus kGroupPad on each side), so the
 // M3 pill grows to the height of a cell and the disc inside with it. Set by applyM3Box whenever the config changes.
 inline double kM3Box = kQuickBox, kM3Disc = kQuickBox - 2 * kM3Inset;
-enum QuickAct { kQaPicker = 0, kQaRecord, kQaScreenshot, kQaWallpaper, kQaMic, kQaDark, kQaPerf, kQaOsk, kQaCount };
-const char* const kQuickNames[kQaCount] = {"picker", "record", "screenshot", "wallpaper", "mic", "darkmode", "perfprofile", "osk"};
+enum QuickAct { kQaPicker = 0, kQaRecord, kQaScreenshot, kQaWallpaper, kQaMic, kQaPerf, kQaCount };
+const char* const kQuickNames[kQaCount] = {"picker", "record", "screenshot", "wallpaper", "mic", "perfprofile"};
 constexpr int kNetW = 26;
 constexpr int kNetLabelW = 84;
 constexpr int kVolLevelW = 64, kVolPctW = 60;
@@ -1934,7 +1921,6 @@ void closeDrivesMenu(App& app);
 void drivesMenuMotion(App& app);
 void drivesMenuButton(App& app, uint32_t button, bool pressed);
 bool drivesIconPressed(const App& app);
-void oskDragOther(App& app, double x, double y);
 void toggleGame(App& app);
 void openGame(App& app);
 void retractGame(App& app);
@@ -1944,7 +1930,6 @@ void gameButton(App& app, uint32_t button, bool pressed);
 void drawGame(App& app);
 void tickGame(App& app, std::chrono::steady_clock::time_point now);
 std::chrono::steady_clock::time_point gameWake(const App& app);
-void oskButton(App& app, uint32_t button, bool pressed);
 void tickDrivesMenu(App& app, std::chrono::steady_clock::time_point now);
 void drawDrivesMenu(App& app);
 bool btShown(const App& app);

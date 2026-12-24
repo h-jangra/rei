@@ -296,7 +296,6 @@ void removeSideRoot(const std::string& root) {
     readSideDir();
 }
 void followActiveFile() {
-    if (!g.sideRoots.empty()) return;
     const std::string& p = doc().path;
     if (p.empty()) return;
     const std::string dir = fs::path(p).parent_path().string();
@@ -1470,10 +1469,25 @@ bool handleKey(uint32_t key) {
         }
         g.sideFocus = false;
     }
+    t3::Pos posAt(double x, double y);
     if (g.vim.enabled && g.focus == 0 && !alt) {
-        auto snapVert = [&](t3::Pos from, int dy) {
-            t3::Pos p = d.vertical(from, dy);
-            if (liveMd(d) && g.mdTableOfLine.size() == static_cast<size_t>(d.lineCount()) && g.mdTableOfLine[static_cast<size_t>(p.line)] >= 0) {
+        auto snapVert = [&](t3::Pos from, int dy) -> t3::Pos {
+            t3::Pos p;
+            if (g.wordWrap || liveMd(d)) {
+                const int keep = d.wantVis < 0 ? t3::visualColumn(d.lines[static_cast<size_t>(from.line)], from.col) : d.wantVis;
+                const double x = g.textRect.x + 8 + keep * g.charW - d.scrollX;
+                const double top = g.textRect.y + lineTop(d, from.line) - d.scrollY - g.band.over;
+                double curY = top + g.lineH * 0.5;
+                for (int i = 0; i < 400; i++) { // shortcut: linear probe to locate current visual row; fine for wrapped text sizes.
+                    const double y = top + i * g.lineH + g.lineH * 0.5;
+                    const t3::Pos hit = posAt(x, y);
+                    if (hit.line > from.line || (hit.line == from.line && hit.col >= from.col)) { curY = y; break; }
+                }
+                p = posAt(x, curY + dy * g.lineH);
+            } else {
+                p = d.vertical(from, dy);
+            }
+            if (liveMd(d) && g.mdTableOfLine.size() == static_cast<size_t>(d.lineCount()) && p.line >= 0 && p.line < d.lineCount() && g.mdTableOfLine[static_cast<size_t>(p.line)] >= 0) {
                 const auto& tbl = g.mdTables[static_cast<size_t>(g.mdTableOfLine[static_cast<size_t>(p.line)])];
                 p.line = dy < 0 ? std::max(0, tbl.startLine - 1) : std::min(d.lineCount() - 1, tbl.endLine + 1);
             }
@@ -1570,23 +1584,24 @@ bool handleKey(uint32_t key) {
     switch (sym) {
         case XKB_KEY_Left: if (d.hasSelection() && !shift) moveBy(d.selStart(), false); else moveBy(d.left(d.cur), shift); return true;
         case XKB_KEY_Right: if (d.hasSelection() && !shift) moveBy(d.selEnd(), false); else moveBy(d.right(d.cur), shift); return true;
-        case XKB_KEY_Up: {
-            const int keep = d.wantVis;
-            t3::Pos p = d.vertical(d.cur, -1);
-            if (liveMd(d) && g.mdTableOfLine.size() == static_cast<size_t>(d.lineCount()) && g.mdTableOfLine[static_cast<size_t>(p.line)] >= 0) {
-                const auto& tbl = g.mdTables[static_cast<size_t>(g.mdTableOfLine[static_cast<size_t>(p.line)])];
-                p.line = std::max(0, tbl.startLine - 1);
-            }
-            d.cur = d.clampPos(p); if (!shift) d.anchor = d.cur;
-            d.wantVis = keep < 0 ? t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) : keep;
-            ensureCursorVisible(); return true;
-        }
+        case XKB_KEY_Up:
         case XKB_KEY_Down: {
+            const int dy = (sym == XKB_KEY_Down) ? 1 : -1;
             const int keep = d.wantVis;
-            t3::Pos p = d.vertical(d.cur, 1);
-            if (liveMd(d) && g.mdTableOfLine.size() == static_cast<size_t>(d.lineCount()) && g.mdTableOfLine[static_cast<size_t>(p.line)] >= 0) {
+            const int keepCol = keep < 0 ? t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) : keep;
+            t3::Pos p;
+            if (g.wordWrap || liveMd(d)) {
+                const double x = g.textRect.x + 8 + keepCol * g.charW - d.scrollX;
+                const double top = g.textRect.y + lineTop(d, d.cur.line) - d.scrollY - g.band.over;
+                double curY = top + g.lineH * 0.5;
+                for (int i = 0; i < 400; i++) { const double y = top + i * g.lineH + g.lineH * 0.5; const t3::Pos hit = posAt(x, y); if (hit.line > d.cur.line || (hit.line == d.cur.line && hit.col >= d.cur.col)) { curY = y; break; } }
+                p = posAt(x, curY + dy * g.lineH);
+            } else {
+                p = d.vertical(d.cur, dy);
+            }
+            if (liveMd(d) && g.mdTableOfLine.size() == static_cast<size_t>(d.lineCount()) && p.line >= 0 && p.line < d.lineCount() && g.mdTableOfLine[static_cast<size_t>(p.line)] >= 0) {
                 const auto& tbl = g.mdTables[static_cast<size_t>(g.mdTableOfLine[static_cast<size_t>(p.line)])];
-                p.line = std::min(d.lineCount() - 1, tbl.endLine + 1);
+                p.line = dy < 0 ? std::max(0, tbl.startLine - 1) : std::min(d.lineCount() - 1, tbl.endLine + 1);
             }
             d.cur = d.clampPos(p); if (!shift) d.anchor = d.cur;
             d.wantVis = keep < 0 ? t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) : keep;
@@ -1991,10 +2006,15 @@ void onClick(uint32_t button) {
             const bool again = now - g.lastClick < std::chrono::milliseconds(420) && p.line == g.lastClickLine && std::abs(p.col - g.lastClickCol) <= 1;
             g.clickCount = again ? g.clickCount % 3 + 1 : 1;
             g.lastClick = now; g.lastClickLine = p.line; g.lastClickCol = p.col;
-            if (modActive(XKB_MOD_NAME_SHIFT)) d.setCursor(p, true);
-            else if (g.clickCount == 2) d.selectWordAt(p);
-            else if (g.clickCount == 3) d.selectLine(p.line);
-            else d.setCursor(p, false);
+            const bool alt = modActive(XKB_MOD_NAME_ALT);
+            if (alt) { g.blockSelect = true; g.blockAnchor = p; d.setCursor(p, false); }
+            else {
+                g.blockSelect = false;
+                if (modActive(XKB_MOD_NAME_SHIFT)) d.setCursor(p, true);
+                else if (g.clickCount == 2) d.selectWordAt(p);
+                else if (g.clickCount == 3) d.selectLine(p.line);
+                else d.setCursor(p, false);
+            }
             g.selecting = true; g.focus = 0; g.vim.lastInsertCh = 0; g.caretReset = Clock::now(); g.dirty = true;
             break;
         }
@@ -2188,7 +2208,8 @@ void tick() {
     }
     if (!g.toast.empty()) g.dirty = true;
     {
-        const bool on = std::chrono::duration_cast<std::chrono::milliseconds>(now - g.caretReset).count() / 530 % 2 == 0;
+        const bool blink = !(g.vim.enabled && g.vim.mode == t3::VimMode::Insert);
+        const bool on = !blink || (std::chrono::duration_cast<std::chrono::milliseconds>(now - g.caretReset).count() / 530 % 2 == 0);
         if (on != g.caretOn) { g.caretOn = on; g.dirty = true; }
     }
 }

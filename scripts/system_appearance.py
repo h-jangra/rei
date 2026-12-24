@@ -39,6 +39,9 @@ def run(*cmd):
 def mangoconf_mod():
     """scripts/mangoconf.py (the house editor of the MangoWC config), or None when it is not importable."""
     try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
         import mangoconf
         return mangoconf
     except ImportError:
@@ -46,11 +49,11 @@ def mangoconf_mod():
 
 
 def mango_cursor_values():
-    """cursor_theme / cursor_size as MangoWC reads them (rei.toml over the main config): what the pointer really is, so it wins over gsettings."""
+    """cursor_theme / cursor_size from rei.toml: the single source of truth for the pointer."""
     mc = mangoconf_mod()
-    if mc is None or not mc.main_config():
+    if mc is None:
         return {}
-    glob = mc.effective_globals()
+    glob = mc.file_globals(mc.REI_CONFIG)
     return {k: glob[k] for k in ("cursor_theme", "cursor_size") if k in glob}
 
 
@@ -129,9 +132,17 @@ def split_font(spec, default_size=11):
 
 
 def get():
-    cursor = gsettings_get("cursor-theme") or ini_get("gtk-cursor-theme-name")
+    cursor = gsettings_get("cursor-theme") or ini_get("gtk-cursor-theme-name") or "Adwaita"
     size = gsettings_get("cursor-size") or ini_get("gtk-cursor-theme-size") or "24"
-    got = mango_cursor_values()  # what MangoWC itself uses wins: it is what the pointer really is
+    got = mango_cursor_values()  # rei.toml is the source of truth
+    if "cursor_theme" not in got or "cursor_size" not in got:
+        mc = mangoconf_mod()
+        if mc is not None and mc.main_config():
+            old = mc.effective_globals()  # migrate existing main-config/gsettings values into rei.toml once
+            cursor = str(old.get("cursor_theme") or (got.get("cursor_theme") if "cursor_theme" in got else cursor))
+            size = old.get("cursor_size") or (got.get("cursor_size") if "cursor_size" in got else size)
+            mango_cursor_set(cursor, int(float(str(size))))
+            got = {"cursor_theme": cursor, "cursor_size": int(float(str(size)))}
     cursor = got.get("cursor_theme") or cursor
     size = got.get("cursor_size") or size
     icons = gsettings_get("icon-theme") or ini_get("gtk-icon-theme-name")
@@ -140,7 +151,7 @@ def get():
     uf, us = split_font(ui or "Sans 11")
     mf, ms = split_font(mono or "Monospace 11")
     print(f"cursor={cursor}")
-    print(f"cursorSize={int(float(size)) if size.replace('.', '', 1).isdigit() else 24}")
+    print(f"cursorSize={int(float(str(size))) if str(size).replace('.', '', 1).lstrip('-').isdigit() else 24}")
     print(f"icons={icons}")
     print(f"font={uf}")
     print(f"fontSize={us}")
@@ -174,6 +185,11 @@ def gsettings_set(key, value):
         run("gsettings", "set", "org.gnome.desktop.interface", key, str(value))
 
 
+def gsettings_reset(key):
+    if shutil.which("gsettings"):
+        run("gsettings", "reset", "org.gnome.desktop.interface", key)
+
+
 def qt_set(section, key, value):
     """qt5ct / qt6ct: only when the app has made its file (we do not create a Qt setup out of nothing)."""
     for app in ("qt5ct", "qt6ct"):
@@ -194,34 +210,53 @@ def qt_set(section, key, value):
 
 
 def set_cursor(theme, size):
-    gsettings_set("cursor-theme", f"'{theme}'")
-    gsettings_set("cursor-size", size)
-    ini_set({"gtk-cursor-theme-name": theme, "gtk-cursor-theme-size": size})
+    gsettings_set("cursor-theme", theme)
+    gsettings_set("cursor-size", str(size))
+    ini_set({"gtk-cursor-theme-name": theme, "gtk-cursor-theme-size": str(size)})
     d = os.path.join(HOME, ".icons", "default")
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, "index.theme"), "w") as f:
         f.write(f"[Icon Theme]\nName=Default\nComment=Default cursor theme (rei)\nInherits={theme}\n")
     # Qt / KDE apps read kcminputrc
-    if shutil.which("kwriteconfig6"):
-        run("kwriteconfig6", "--file", "kcminputrc", "--group", "Mouse", "--key", "cursorTheme", theme)
-        run("kwriteconfig6", "--file", "kcminputrc", "--group", "Mouse", "--key", "cursorSize", str(size))
+    for kw in ("kwriteconfig6", "kwriteconfig5"):
+        if shutil.which(kw):
+            run(kw, "--file", "kcminputrc", "--group", "Mouse", "--key", "cursorTheme", theme)
+            run(kw, "--file", "kcminputrc", "--group", "Mouse", "--key", "cursorSize", str(size))
+            break
+    # XDG/Wayland sessions read these from the environment; keep a drop-in for next login.
+    envd = os.path.join(CONF, "environment.d")
+    os.makedirs(envd, exist_ok=True)
+    with open(os.path.join(envd, "50-rei-cursor.conf"), "w") as f:
+        f.write(f"XCURSOR_THEME={theme}\nXCURSOR_SIZE={size}\n")
     mango_cursor_set(theme, size)
 
 
 def set_icons(theme):
-    gsettings_set("icon-theme", f"'{theme}'")
+    gsettings_set("icon-theme", theme)
     ini_set({"gtk-icon-theme-name": theme})
     qt_set("Appearance", "icon_theme", theme)
+    for kw in ("kwriteconfig6", "kwriteconfig5"):
+        if shutil.which(kw):
+            run(kw, "--file", "kdeglobals", "--group", "Icons", "--key", "Theme", theme)
+            break
 
 
 def set_font(which, family, size):
     if which == "ui":
-        gsettings_set("font-name", f"'{family} {size}'")
+        gsettings_set("font-name", f"{family} {size}")
         ini_set({"gtk-font-name": f"{family} {size}"})
         qt_set("Fonts", "general", f'"{family},{size},-1,5,50,0,0,0,0,0"')
+        for kw in ("kwriteconfig6", "kwriteconfig5"):
+            if shutil.which(kw):
+                run(kw, "--file", "kdeglobals", "--group", "General", "--key", "font", f"{family},{size},-1,5,50,0,0,0,0,0")
+                break
     else:
-        gsettings_set("monospace-font-name", f"'{family} {size}'")
+        gsettings_set("monospace-font-name", f"{family} {size}")
         qt_set("Fonts", "fixed", f'"{family},{size},-1,5,50,0,0,0,0,0"')
+        for kw in ("kwriteconfig6", "kwriteconfig5"):
+            if shutil.which(kw):
+                run(kw, "--file", "kdeglobals", "--group", "General", "--key", "fixed", f"{family},{size},-1,5,50,0,0,0,0,0")
+                break
 
 
 def main(argv):

@@ -46,6 +46,7 @@ MANGO_TYPES = {
     "repeat_delay": "int", "repeat_rate": "int", "xkb_rules_layout": "str", "xkb_rules_variant": "str",
     "numlock_on": "bool", "mouse_natural_scrolling": "bool", "trackpad_natural_scrolling": "bool", "tap_to_click": "bool",
     "cursor_size": "int",
+    "cursor_theme": "str",
 }
 
 # page key -> (kind, lo, hi, mango keys, default). Kinds: int, bool, percent (a slider of % shown on the page),
@@ -101,6 +102,7 @@ DEFAULTS = {
     "repeat_delay": 600, "repeat_rate": 25, "xkb_rules_layout": "us", "xkb_rules_variant": "",
     "numlock_on": 0, "mouse_natural_scrolling": 0, "trackpad_natural_scrolling": 0, "tap_to_click": 1,
     "cursor_size": 24,
+    "cursor_theme": "Adwaita",
 }
 
 
@@ -530,19 +532,27 @@ def cmd_set(args):
 
 def cmd_reset(keys):
     for k in keys:
-        if k not in KEYS:
+        if k not in KEYS and k != "cursor_theme":
             print("error: unknown option " + k)
             return 1
 
     def apply(lines):
         for key in keys:
+            if key == "cursor_theme":
+                # cursor is rei.toml's source of truth: keep an explicit default instead of dropping the key
+                lines = set_key(lines, "cursor_theme", json.dumps(DEFAULTS.get("cursor_theme", "Adwaita")), True)
+                continue
             spec = KEYS[key]
             if spec[0] == "monitorScale":
                 lines = set_rule_scale(lines, current_monitor()[0], None)
                 continue
             mkeys = ANIM_KEYS + ("animations",) if spec[0] == "anim" else spec[-1]
             for mk in mkeys:
-                lines = reset_key(lines, mk, True)
+                # cursor is rei.toml's source of truth: keep an explicit default instead of dropping the key
+                if mk == "cursor_size":
+                    lines = set_key(lines, mk, render_value(mk, DEFAULTS.get(mk, 24), True), True)
+                else:
+                    lines = reset_key(lines, mk, True)
         return lines
 
     return 0 if save_rei(apply) else 1

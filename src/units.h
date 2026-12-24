@@ -135,7 +135,16 @@ inline std::string unNorm(const std::string& s, bool keepSpaces) {
         if (folded) continue;
         const char c = s[i++];
         if (c == ' ' || c == '\t') { if (keepSpaces) out += ' '; continue; }
-        if (c == '.' || c == '\'' || c == '_' || c == '-' ) { if (c == '-' && keepSpaces) out += c; continue; }
+        if (c == '.') {  // a decimal point stays ("1.5", ".5"); a thousands point ("1.000") goes, as a dot in a name always does
+            if (keepSpaces && i < s.size() && std::isdigit(static_cast<unsigned char>(s[i]))) {
+                const bool afterDigit = !out.empty() && std::isdigit(static_cast<unsigned char>(out.back()));
+                size_t digits = 0;
+                while (i + digits < s.size() && std::isdigit(static_cast<unsigned char>(s[i + digits]))) digits++;
+                if (!afterDigit || !(afterDigit && digits == 3)) out += c;
+            }
+            continue;
+        }
+        if (c == '\'' || c == '_' || c == '-' ) { if (c == '-' && keepSpaces) out += c; continue; }
         out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
     return out;
@@ -247,28 +256,57 @@ inline bool unParseNumber(const std::string& s, double& v) {
     return end && *end == 0;
 }
 
-// "1usd to eur", "convert 5 km in miles", "cuanto es 100 dolares a pesos mexicanos". `cats` is the category list with the currencies filled in (empty when no rates are known).
-inline UnQuery unParseQuery(const std::string& query, const std::vector<UnCategory>& cats, bool haveRates) {
-    UnQuery res;
-    std::string q = unNorm(query, true);
-    while (!q.empty() && (q.back() == ' ' || q.back() == '?')) q.pop_back();
+inline void unStripLeadPhrases(std::string& q) {
     static const char* const kLead[] = {"a cuanto equivale", "cuanto equivale", "cuanto es", "cuanto son", "cuantos son", "cuantas son", "cuanto cuesta", "cuanto vale", "cuanto seria", "how much is", "how much are", "how many",
                                         "what is", "what's", "whats", "convertir", "convierte", "convert", "conversion de", "conversion", "equivalencia de", "pasar", "cambiar", "cambia", "calcula", "calcular"};
     for (bool again = true; again;) {
         again = false;
         for (const char* p : kLead) if (unStartsWith(q, p)) { q = q.size() > std::strlen(p) ? q.substr(std::strlen(p) + 1) : ""; again = true; break; }
     }
-    // the number (it may be glued to the unit: "1usd")
+}
+
+// The amount at the start of `q` (it may be glued to the unit: "1usd"); returns where the rest starts (where the amount started, when there is none).
+inline size_t unScanAmount(const std::string& q, double& amount, bool& hasNumber) {
+    amount = 1;
+    hasNumber = false;
     size_t i = 0;
     while (i < q.size() && q[i] == ' ') i++;
     size_t j = i;
     if (j < q.size() && q[j] == '-') j++;
     while (j < q.size() && (std::isdigit(static_cast<unsigned char>(q[j])) || q[j] == '.' || q[j] == ',' || (q[j] == ' ' && j + 1 < q.size() && std::isdigit(static_cast<unsigned char>(q[j + 1])) && j > i && std::isdigit(static_cast<unsigned char>(q[j - 1]))))) j++;
+    if (j < q.size() && (q[j] == 'e' || q[j] == 'E')) {  // an exponent, when digits follow ("1e3km", not "1eur")
+        size_t k = j + 1;
+        if (k < q.size() && (q[k] == '+' || q[k] == '-')) k++;
+        if (k < q.size() && std::isdigit(static_cast<unsigned char>(q[k]))) { while (k < q.size() && std::isdigit(static_cast<unsigned char>(q[k]))) k++; j = k; }
+    }
+    if (j > i && unParseNumber(q.substr(i, j - i), amount)) { hasNumber = true; return j; }
+    return i;
+}
+
+inline bool unLooksCurrency(const std::string& n) {
+    const std::string k = unNorm(n, false);
+    if (k.size() == 3 && unCurrencyNames().count([&] { std::string u = k; for (char& ch : u) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch))); return u; }())) return true;
+    for (const auto& [code, list] : unCurrencyAliases()) {
+        size_t from = 0;
+        while (from <= list.size()) {
+            size_t comma = list.find(',', from);
+            if (comma == std::string::npos) comma = list.size();
+            if (list.substr(from, comma - from) == k) return true;
+            from = comma + 1;
+        }
+    }
+    return false;
+}
+
+// "1usd to eur", "convert 5 km in miles", "cuanto es 100 dolares a pesos mexicanos". `cats` is the category list with the currencies filled in (empty when no rates are known).
+inline UnQuery unParseQuery(const std::string& query, const std::vector<UnCategory>& cats, bool haveRates) {
+    UnQuery res;
+    std::string q = unNorm(query, true);
+    while (!q.empty() && (q.back() == ' ' || q.back() == '?')) q.pop_back();
+    unStripLeadPhrases(q);
     double amount = 1;
     bool hasNumber = false;
-    if (j > i && unParseNumber(q.substr(i, j - i), amount)) hasNumber = true;
-    else j = i;
-    const std::string rest = q.substr(hasNumber ? j : i);
+    const std::string rest = q.substr(unScanAmount(q, amount, hasNumber));
     const std::vector<std::string> tok = unSplit(rest);
     static const char* const kConnectors[] = {"to", "in", "into", "as", "a", "en", "->", "=", "\xe2\x86\x92", "equals", "es", "hacia", "al"};
     size_t cut = 0;
@@ -291,23 +329,35 @@ inline UnQuery unParseQuery(const std::string& query, const std::vector<UnCatego
         }
     }
     // a currency was named but no rates are known yet: say so instead of staying silent
-    if (!haveRates) {
-        const auto looksCurrency = [&](const std::string& n) {
-            const std::string k = unNorm(n, false);
-            if (k.size() == 3 && unCurrencyNames().count([&] { std::string u = k; for (char& ch : u) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch))); return u; }())) return true;
-            for (const auto& [code, list] : unCurrencyAliases()) {
-                size_t from = 0;
-                while (from <= list.size()) {
-                    size_t comma = list.find(',', from);
-                    if (comma == std::string::npos) comma = list.size();
-                    if (list.substr(from, comma - from) == k) return true;
-                    from = comma + 1;
-                }
-            }
-            return false;
-        };
-        if (looksCurrency(from) && looksCurrency(to)) { res.needsRates = true; res.amount = amount; }
+    if (!haveRates && unLooksCurrency(from) && unLooksCurrency(to)) { res.needsRates = true; res.amount = amount; }
+    return res;
+}
+
+struct UnAmountUnit {
+    bool ok = false, needsRates = false;
+    double amount = 1;
+    std::vector<UnRef> refs;  // one per category the unit may belong to (usually one: "ms" is a speed and a time)
+};
+
+// "1gb", "500 MB", "25°C", "-40f": an amount and one unit, the target left to the caller.
+inline UnAmountUnit unParseAmountUnit(const std::string& query, const std::vector<UnCategory>& cats, bool haveRates) {
+    UnAmountUnit res;
+    std::string q = unNorm(query, true);
+    while (!q.empty() && (q.back() == ' ' || q.back() == '?')) q.pop_back();
+    unStripLeadPhrases(q);
+    bool hasNumber = false;
+    const std::string rest = q.substr(unScanAmount(q, res.amount, hasNumber));
+    if (unNorm(rest, false).empty()) return res;
+    for (const UnRef& r : unCandidates(rest, cats)) {
+        bool seen = false;
+        for (const UnRef& s : res.refs) seen = seen || s.cat == r.cat;
+        if (!seen) res.refs.push_back(r);
     }
+    if (res.refs.empty()) {
+        if (!haveRates && unLooksCurrency(rest)) res.needsRates = true;
+        return res;
+    }
+    res.ok = true;
     return res;
 }
 

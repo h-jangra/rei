@@ -66,6 +66,7 @@ playerctl
 
 # --- network and bluetooth (enabled by default)
 NetworkManager
+nftables
 bluez
 upower
 power-profiles-daemon
