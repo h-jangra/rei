@@ -485,6 +485,51 @@ inline void mdFormatInlineMapped(const std::string& s, size_t from, size_t to,
     }
 }
 
+// Expands [selA,selB) to the full raw construct only when the selection covers the construct's
+// entire content (so deleting rendered content doesn't leave empty/broken Markdown like []() or ****).
+inline void mdExpandDeleteRange(const std::string& s, size_t from, size_t to, int selA, int selB, int& outA, int& outB) {
+    if (selA >= selB) return;
+    for (size_t i = from; i < to;) {
+        if (s[i] == '\\' && i + 1 < to && mdInlinePunct(s[i + 1])) { i += 2; continue; }
+        if (s[i] == '`') {
+            const size_t j = s.find('`', i + 1);
+            if (j != std::string::npos && j < to && j > i + 1) {
+                if (selA <= static_cast<int>(i + 1) && selB >= static_cast<int>(j)) { outA = std::min(outA, static_cast<int>(i)); outB = std::max(outB, static_cast<int>(j + 1)); }
+                i = j + 1; continue;
+            }
+        }
+        if (s[i] == '[') {
+            const size_t close = s.find("](", i + 1);
+            const size_t end = close != std::string::npos && close < to ? s.find(')', close + 2) : std::string::npos;
+            if (end != std::string::npos && end < to && close > i + 1) {
+                // only expand if the whole label content is selected
+                if (selA <= static_cast<int>(i + 1) && selB >= static_cast<int>(close)) { outA = std::min(outA, static_cast<int>(i)); outB = std::max(outB, static_cast<int>(end + 1)); }
+                else mdExpandDeleteRange(s, i + 1, close, selA, selB, outA, outB);
+                i = end + 1; continue;
+            }
+        }
+        if ((s.compare(i, 7, "http://") == 0 || s.compare(i, 8, "https://") == 0) && (i == from || !mdInlineWord(s[i - 1]))) {
+            size_t e = i; while (e < to && s[e] != ' ' && s[e] != '\t') e++; while (e > i && std::strchr(".,;:!?)", s[e - 1])) e--;
+            i = e; continue;
+        }
+        bool matched = false;
+        const struct { const char* mark; } rules[] = {{"**"}, {"__"}, {"~~"}, {"=="}, {"*"}, {"_"}};
+        for (const auto& r : rules) {
+            const size_t n = std::strlen(r.mark);
+            if (i + n >= to || s.compare(i, n, r.mark) != 0 || s[i + n] == ' ') continue;
+            if (n == 1 && r.mark[0] == '_' && i > from && mdInlineWord(s[i - 1])) continue;
+            const size_t j = mdInlineFindClose(s, r.mark, i + n);
+            if (j == std::string::npos || j + n > to) continue;
+            if (n == 1 && r.mark[0] == '_' && j + 1 < to && mdInlineWord(s[j + 1])) continue;
+            if (selA <= static_cast<int>(i + n) && selB >= static_cast<int>(j)) { outA = std::min(outA, static_cast<int>(i)); outB = std::max(outB, static_cast<int>(j + n)); }
+            else mdExpandDeleteRange(s, i + n, j, selA, selB, outA, outB);
+            i = j + n; matched = true; break;
+        }
+        if (matched) continue;
+        i++;
+    }
+}
+
 // ---- Sidebar path safety helpers -------------------------------------------------------------------------------------------------------
 inline bool validEntryName(const std::string& raw) {
     const std::string name = mdTrim(raw);

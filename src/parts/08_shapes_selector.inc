@@ -370,54 +370,7 @@ std::mutex g_onMx;
 std::vector<OnlineEvent> g_onEvents;
 int g_onlineFd = -1, g_onlineWrite = -1;
 
-std::string captureArgv(const std::vector<std::string>& argv, const std::string& input = "") {
-    int in[2], out[2];
-    if (pipe2(in, O_CLOEXEC) != 0) return "";
-    if (pipe2(out, O_CLOEXEC) != 0) { close(in[0]); close(in[1]); return ""; }
-    const int nul = open("/dev/null", O_WRONLY | O_CLOEXEC);
-    posix_spawn_file_actions_t fa;
-    posix_spawn_file_actions_init(&fa);
-    posix_spawn_file_actions_adddup2(&fa, in[0], 0);
-    posix_spawn_file_actions_adddup2(&fa, out[1], 1);
-    if (nul >= 0) posix_spawn_file_actions_adddup2(&fa, nul, 2);
-    posix_spawnattr_t at;
-    posix_spawnattr_init(&at);
-    sigset_t none, dflt;  // the shell blocks some signals and ignores SIGCHLD: the helper starts clean
-    sigemptyset(&none);
-    sigemptyset(&dflt);
-    sigaddset(&dflt, SIGCHLD);
-    posix_spawnattr_setsigmask(&at, &none);
-    posix_spawnattr_setsigdefault(&at, &dflt);
-    posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
-    std::vector<char*> av;
-    for (const auto& a : argv) av.push_back(const_cast<char*>(a.c_str()));
-    av.push_back(nullptr);
-    pid_t pid = 0;
-    const int rc = posix_spawnp(&pid, argv[0].c_str(), &fa, &at, av.data(), environ);
-    posix_spawn_file_actions_destroy(&fa);
-    posix_spawnattr_destroy(&at);
-    close(in[0]);
-    close(out[1]);
-    if (nul >= 0) close(nul);
-    std::string result;
-    if (rc == 0) {
-        for (size_t off = 0; off < input.size();) {
-            const ssize_t n = write(in[1], input.data() + off, input.size() - off);
-            if (n <= 0) break;
-            off += static_cast<size_t>(n);
-        }
-        close(in[1]);
-        char buf[4096];
-        ssize_t n;
-        while ((n = read(out[0], buf, sizeof buf)) > 0) result.append(buf, static_cast<size_t>(n));
-        int st = 0;
-        waitpid(pid, &st, 0);  // (fails with ECHILD while SIGCHLD is ignored: nothing to do)
-    } else {
-        close(in[1]);
-    }
-    close(out[0]);
-    return result;
-}
+
 
 void onlinePost(OnlineEvent ev) {
     {
@@ -503,7 +456,7 @@ void onlineDownload(App& app, const OnlineItem& it, bool apply, WallpaperDestina
     }
     const OnlineItem item = it;
     std::thread([=] {
-        const std::string out = captureArgv({"python3", "-I", script, "--download", provider, item.id, item.full, dest});
+        const std::string out = captureArgv({"python3", "-I", script, "--download", provider, item.id, item.full, dest}, "", 4 * 1024 * 1024, 60000);
         onlinePost({"download", provider, firstLine(out), item.id, 0, false, apply, destination});
     }).detach();
 }

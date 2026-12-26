@@ -70,7 +70,7 @@ inline bool moveNoReplace(const fs::path& from, const fs::path& to, std::string&
     return true;
 }
 
-inline bool moveToTrash(const std::string& path, std::string& error) {
+inline bool moveToTrash(const std::string& path, std::string& error, std::string* landed = nullptr) {  // landed: where it landed in the Trash (for undo)
     std::error_code ec;
     const fs::file_status st = fs::symlink_status(path, ec);
     if (ec || !fs::exists(st)) { error = ec ? ec.message() : "file does not exist"; return false; }
@@ -98,6 +98,7 @@ inline bool moveToTrash(const std::string& path, std::string& error) {
         if (!info.good()) { fs::remove(infoPath, ec); error = "could not write trash metadata"; return false; }
     }
     if (!moveNoReplace(abs, dest, error)) { fs::remove(infoPath, ec); return false; }
+    if (landed) *landed = dest;
     return true;
 }
 

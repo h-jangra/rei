@@ -1,4 +1,4 @@
-// Tools > Keybinds, the data: the binds read from and written to MangoWC's own config (~/.config/mango/config.toml).
+// Tools > Keybinds, the data: default binds read from ~/.config/mango/config.toml, edits written to rei.toml (user overrides).
 // Included by src/tools.cpp (inside its anonymous namespace), before the page.
 
 struct Kb {
@@ -68,6 +68,10 @@ const KbKind* kbKind(const std::string& id) {
 static std::string kbMangoPath() {
     const char* x = std::getenv("XDG_CONFIG_HOME");
     return std::string(x && *x ? x : homeDir() + "/.config") + "/mango/config.toml";
+}
+static std::string kbReiPath() {
+    const char* x = std::getenv("XDG_CONFIG_HOME");
+    return std::string(x && *x ? x : homeDir() + "/.config") + "/mango/rei.toml";
 }
 
 static std::string kbTrim(const std::string& s) {
@@ -376,7 +380,25 @@ std::string kbSerializeConfig(const std::string& original, const std::vector<Kb>
     return s;
 }
 
-std::vector<Kb> kbLoad() { return kbParseConfig(readFile(kbMangoPath())); }
+static std::string kbBindId(const Kb& b) { return kbBindHeader(b.cat, b.flags) + "\n" + kbNorm(b.keys); }
+std::vector<Kb> kbLoad() {
+    std::vector<Kb> rows = kbParseConfig(readFile(kbMangoPath()));
+    for (const Kb& rb : kbParseConfig(readFile(kbReiPath()))) {
+        const std::string id = kbBindId(rb);
+        int idx = -1;
+        for (size_t i = 0; i < rows.size(); i++) if (kbBindId(rows[i]) == id) { idx = static_cast<int>(i); break; }
+        if (idx < 0) {
+            if (rb.kind.empty()) continue; // tombstone for a bind the defaults do not have: nothing to disable
+            rows.push_back(rb);
+        } else if (rb.kind.empty() || (rb.kind == "spawn" && rb.arg == "true" && !(rows[static_cast<size_t>(idx)].kind == "spawn" && rows[static_cast<size_t>(idx)].arg == "true"))) {
+            rows[static_cast<size_t>(idx)].set('d', true); // tombstone (empty, or spawn,true): keep the default action, show it off
+        } else {
+            Kb& cur = rows[static_cast<size_t>(idx)];
+            cur.kind = rb.kind; cur.arg = rb.arg; cur.desc = rb.desc;
+        }
+    }
+    return rows;
+}
 
 static std::string kbRunCapture(const char* cmd) {
     std::string out; FILE* f = popen(cmd, "r"); if (!f) return out;
@@ -407,22 +429,30 @@ static bool kbWriteAtomicFile(const std::string& path, const std::string& text) 
 }
 
 bool kbSave(const std::vector<Kb>& rows) {
-    const std::string path = kbMangoPath();
-    const std::string original = readFile(path);
-    if (original.empty()) return false;
-    // back up once before first rei edit (same baseline mangoconf.py uses)
-    const char* xdg = std::getenv("XDG_STATE_HOME");
-    const std::string state = std::string(xdg && *xdg ? xdg : homeDir() + "/.local/state") + "/rei";
-    mkdir(state.c_str(), 0755);
-    const std::string baseline = state + "/mango-baseline";
-    if (access(baseline.c_str(), R_OK) != 0) { std::ofstream f(baseline, std::ios::trunc); f << original; }
-    const std::string text = kbSerializeConfig(original, rows);
-    // validate on a candidate
+    const std::string path = kbReiPath();
+    // rei.toml must be sourced last ([global] at the end of config.toml) or its binds lose to the defaults.
+    kbRunCapture(("python3 -I '" + assetsDir() + "/../scripts/mangoconf.py' --ensure-source 2>/dev/null").c_str());
+    std::string original = readFile(path);
+    if (original.empty()) original = "[global]\n";
+    // Full current bind set plus tombstones (spawn,true; an empty bind is ignored by MangoWC) for defaults that are off or deleted, so the
+    // defaults in config.toml do not come back. config.toml itself is never written here.
+    std::vector<Kb> out = rows;
+    const std::vector<Kb> defaults = kbParseConfig(readFile(kbMangoPath()));
+    for (const Kb& d : defaults) {
+        const std::string id = kbBindId(d);
+        bool enabled = false;
+        for (const Kb& b : rows) if (!b.has('d') && kbBindId(b) == id) { enabled = true; break; }
+        if (enabled) continue;
+        bool tomb = false;
+        for (const Kb& b : out) if (kbBindId(b) == id && b.kind == "spawn" && b.arg == "true") tomb = true;
+        if (!tomb) { Kb t; t.cat = d.cat; t.keys = d.keys; t.flags = d.flags; t.kind = "spawn"; t.arg = "true"; out.push_back(t); }
+    }
+    const std::string text = kbSerializeConfig(original, out);
     const std::string cand = path + ".rei-check";
     if (!kbWriteAtomicFile(cand, text)) return false;
     std::string cmd = "mango -c '" + cand + "' -d -p 2>&1; echo __RC__$?";
-    std::string out = kbRunCapture(cmd.c_str());
-    const bool ok = out.find("__RC__0") != std::string::npos && out.find("[ERROR]") == std::string::npos;
+    std::string outtxt = kbRunCapture(cmd.c_str());
+    const bool ok = outtxt.find("__RC__0") != std::string::npos && outtxt.find("[ERROR]") == std::string::npos;
     std::remove(cand.c_str());
     if (!ok) return false;
     return kbWriteAtomicFile(path, text);

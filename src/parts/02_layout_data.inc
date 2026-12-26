@@ -733,6 +733,69 @@ void runDetachedInDir(std::vector<const char*> argv, const char* cwd) {
 void runDetachedArgs(std::vector<const char*> argv) { runDetachedInDir(std::move(argv), nullptr); }
 void runDetached(std::initializer_list<const char*> args) { runDetachedArgs(std::vector<const char*>(args)); }
 
+std::string captureArgv(const std::vector<std::string>& argv, const std::string& input = "", size_t maxBytes = 4 * 1024 * 1024, int timeoutMs = 15000) {
+    int in[2], out[2];
+    if (pipe2(in, O_CLOEXEC) != 0) return "";
+    if (pipe2(out, O_CLOEXEC) != 0) { close(in[0]); close(in[1]); return ""; }
+    const int nul = open("/dev/null", O_WRONLY | O_CLOEXEC);
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, in[0], 0);
+    posix_spawn_file_actions_adddup2(&fa, out[1], 1);
+    if (nul >= 0) posix_spawn_file_actions_adddup2(&fa, nul, 2);
+    posix_spawnattr_t at;
+    posix_spawnattr_init(&at);
+    sigset_t none, dflt;  // the shell blocks some signals and ignores SIGCHLD: the helper starts clean
+    sigemptyset(&none);
+    sigemptyset(&dflt);
+    sigaddset(&dflt, SIGCHLD);
+    posix_spawnattr_setsigmask(&at, &none);
+    posix_spawnattr_setsigdefault(&at, &dflt);
+    posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+    std::vector<char*> av;
+    for (const auto& a : argv) av.push_back(const_cast<char*>(a.c_str()));
+    av.push_back(nullptr);
+    pid_t pid = 0;
+    const int rc = posix_spawnp(&pid, argv[0].c_str(), &fa, &at, av.data(), environ);
+    posix_spawn_file_actions_destroy(&fa);
+    posix_spawnattr_destroy(&at);
+    close(in[0]);
+    close(out[1]);
+    if (nul >= 0) close(nul);
+    std::string result;
+    if (rc == 0) {
+        for (size_t off = 0; off < input.size();) {
+            const ssize_t n = write(in[1], input.data() + off, input.size() - off);
+            if (n <= 0) break;
+            off += static_cast<size_t>(n);
+        }
+        close(in[1]);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+        for (;;) {
+            const auto rem = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+            if (rem <= 0) { kill(pid, SIGKILL); break; }
+            pollfd p{out[0], POLLIN, 0};
+            const int pr = poll(&p, 1, static_cast<int>(rem));
+            if (pr < 0) { if (errno == EINTR) continue; break; }
+            if (pr == 0) { kill(pid, SIGKILL); break; }
+            char buf[4096];
+            const ssize_t n = read(out[0], buf, sizeof buf);
+            if (n < 0) { if (errno == EINTR) continue; break; }
+            if (n == 0) break;
+            const size_t room = maxBytes > result.size() ? maxBytes - result.size() : 0;
+            if (room == 0) { kill(pid, SIGKILL); break; }
+            result.append(buf, static_cast<size_t>(n) < room ? static_cast<size_t>(n) : room);
+            if (result.size() >= maxBytes) { kill(pid, SIGKILL); break; }
+        }
+        int st = 0;
+        waitpid(pid, &st, 0);  // (fails with ECHILD while SIGCHLD is ignored: nothing to do)
+    } else {
+        close(in[1]);
+    }
+    close(out[0]);
+    return result;
+}
+
 // The Files app is the file dialog of the shell (`rei-files --pick`): it sits beside this program. "" when it is not installed.
 std::string filesProgram() {
     char exe[4096];
@@ -833,6 +896,7 @@ int g_artFetchFd = -1;
 int g_artFetchWrite = -1;
 
 void fetchCover(const std::string& url, const std::string& path) {
+    pruneCacheFiles(path.substr(0, path.rfind('/')), 128);  // bound art cache growth over long uptime
     if (fork() == 0) {
         childSignalReset();
         dup2(g_artFetchWrite, STDOUT_FILENO);

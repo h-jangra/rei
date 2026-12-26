@@ -293,6 +293,36 @@ void loadProfile() {
 
 int g_wake[2] = {-1, -1};
 std::atomic<bool> g_keyringPending{false};  // the keyring unlock of the accepted password is still running
+static volatile sig_atomic_t g_term = 0;
+static void onTerm(int) { g_term = 1; if (g_wake[1] >= 0) { const char b = 'q'; (void)!write(g_wake[1], &b, 1); } }
+
+static std::string g_prevPowerProfile;
+
+static std::string runCmdOut(const std::string& cmd) {
+    std::string out;
+    if (FILE* f = popen(cmd.c_str(), "r")) {
+        char buf[256];
+        while (fgets(buf, sizeof buf, f)) out += buf;
+        pclose(f);
+    }
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ')) out.pop_back();
+    return out;
+}
+static bool safeProfileName(const std::string& s) {
+    return !s.empty() && s.size() < 64 &&
+           std::all_of(s.begin(), s.end(), [](unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'; });
+}
+static void applyPowerSaverOnLock() {
+    const std::string cur = runCmdOut("powerprofilesctl get 2>/dev/null");
+    if (!safeProfileName(cur) || cur == "power-saver") return;
+    if (std::system("powerprofilesctl set power-saver >/dev/null 2>&1") == 0) g_prevPowerProfile = cur;
+}
+static void restorePowerProfile() {
+    if (!safeProfileName(g_prevPowerProfile)) return;
+    const std::string prev = g_prevPowerProfile;
+    g_prevPowerProfile.clear();
+    std::system(("powerprofilesctl set " + prev + " >/dev/null 2>&1").c_str());
+}
 
 int pamConv(int n, const pam_message** msg, pam_response** resp, void* data) {
     auto* pw = static_cast<const std::string*>(data);
@@ -704,20 +734,21 @@ lockgrid::ThemePalette buildLockPalette() {
 bool drawAssetIcon(cairo_t* cr, const std::string& name, double cx, double cy, int size, const Color& c, double alpha) {
     if (size <= 0 || alpha <= 0.001) return false;
     static std::map<std::string, cairo_surface_t*> cache;
+    static std::map<std::string, RsvgHandle*> handles;
     const int px = hidpi::bufferExtent(size, hidpi::scaleOf(cr));
     const std::string key = name + "|" + std::to_string(px);
     cairo_surface_t* mask = nullptr;
     if (auto it = cache.find(key); it != cache.end()) {
         mask = it->second;
     } else {
-        const std::string path = assetsDir() + "/icons/filled-color/" + name + ".svg";
-        if (RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr)) {
+        RsvgHandle*& h = handles[name];
+        if (!h) h = rsvg_handle_new_from_file((assetsDir() + "/icons/filled-color/" + name + ".svg").c_str(), nullptr);
+        if (h) {
             mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
             cairo_t* mcr = cairo_create(mask);
             RsvgRectangle vp = {0, 0, double(px), double(px)};
             rsvg_handle_render_document(h, mcr, &vp, nullptr);
             cairo_destroy(mcr);
-            g_object_unref(h);
         }
         cache[key] = mask;
     }
@@ -903,6 +934,39 @@ void runDetachedShell(const char* cmd) {
         _exit(0);
     }
     if (first > 0) waitpid(first, nullptr, 0);
+}
+
+static int g_blankSec = 0;  // 0 = never blank
+static std::chrono::steady_clock::time_point g_lastInput = std::chrono::steady_clock::now();
+static bool g_blanked = false;
+
+static void noteActivity() {
+    g_lastInput = std::chrono::steady_clock::now();
+    if (!g_blanked) return;
+    g_blanked = false;
+    for (auto& o : g.outputs) { o->cacheDirty = true; o->framePending = false; }
+    g.dirty = true;
+}
+
+static void blankOutputs() {
+    if (g_blanked || g_blankSec <= 0 || !g.lock) return;
+    g_blanked = true;
+    // Black frame only (no DPMS/wlopm): avoids a lingering "display off" system side effect if the lock dies.
+    for (auto& o : g.outputs) {
+        if (!o->configured || o->w <= 0 || o->h <= 0) continue;
+        const double sc = o->scale.factor();
+        hidpi::Frame hf;
+        if (!hidpi::begin(hf, o->w, o->h, sc, "rei-lock")) continue;
+        cairo_t* cr = mkcr(hf.surface);
+        cairo_set_source_rgb(cr, 0, 0, 0);
+        cairo_paint(cr);
+        cairo_destroy(cr);
+        wl_buffer* buffer = hidpi::buffer(hf, g.shm);
+        if (!buffer) continue;
+        wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
+        hidpi::present(o->surface, buffer, hf, o->scale);
+    }
+    wl_display_flush(g.display);
 }
 
 void paintFrame(cairo_t* cr, int W, int H, const std::string& connector = {}) {
@@ -1125,6 +1189,7 @@ void refreshLockCache(Output& o, double sc, int pixelW) {
 
 void draw(Output& o, bool force = true) {
     if (!g.lock || !o.configured || o.w <= 0 || o.h <= 0) return;
+    if (g_blanked) return;
     if (!o.fullLockScreen && o.wallpaperDrawn) return;
     const bool animating = o.fullLockScreen && g.animPhase != App::AnimIdle;
     if ((animating || !force) && o.framePending) return;  // wait for compositor frame callback during continuous animation
@@ -1151,7 +1216,8 @@ void draw(Output& o, bool force = true) {
     wl_buffer* buffer = hidpi::buffer(hf, g.shm);
     if (!buffer) return;
     wl_buffer_add_listener(buffer, &kBufferListener, nullptr);
-    if (o.fullLockScreen && !o.framePending) {
+    // Frame callback only while animating/grid-updating: an idle static screen must not wake the loop every compositor frame.
+    if (o.fullLockScreen && !o.framePending && (animating || !force || g.pendingUnlock)) {
         o.framePending = true;
         o.frameAt = std::chrono::steady_clock::now();
         o.frameCb = wl_surface_frame(o.surface);
@@ -1290,7 +1356,9 @@ void submit() {
 }
 
 void onKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state) {
-    if (state != WL_KEYBOARD_KEY_STATE_PRESSED || !g.xkbState || g.status == App::Checking || g.pendingUnlock || g.unlocking) return;
+    if (state != WL_KEYBOARD_KEY_STATE_PRESSED) return;
+    noteActivity();
+    if (!g.xkbState || g.status == App::Checking || g.pendingUnlock || g.unlocking) return;
     const uint32_t code = key + 8;
     const xkb_keysym_t sym = xkb_state_key_get_one_sym(g.xkbState, code);
     const bool ctrl = xkb_state_mod_name_is_active(g.xkbState, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
@@ -1316,6 +1384,7 @@ void onKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state
         char buf[16];
         const int n = xkb_state_key_get_utf8(g.xkbState, code, buf, sizeof buf);
         if (n <= 0 || static_cast<unsigned char>(buf[0]) < 0x20 || buf[0] == 0x7f) return;
+        if (g.password.size() + static_cast<size_t>(n) > 1024) return;
         g.password.append(buf, n);
         g.grid.onType(now);
     } else {
@@ -1340,6 +1409,7 @@ int actionHitAt(double x, double y) {
     return -1;
 }
 void onPtrEnter(void*, wl_pointer*, uint32_t, wl_surface* surface, wl_fixed_t x, wl_fixed_t y) {
+    noteActivity();
     g_ptrSurface = surface;
     g_ptrX = wl_fixed_to_double(x);
     g_ptrY = wl_fixed_to_double(y);
@@ -1351,12 +1421,14 @@ void onPtrLeave(void*, wl_pointer*, uint32_t, wl_surface*) {
     if (g_btnHover != -1) { g_btnHover = -1; g.dirty = true; }
 }
 void onPtrMotion(void*, wl_pointer*, uint32_t, wl_fixed_t x, wl_fixed_t y) {
+    noteActivity();
     g_ptrX = wl_fixed_to_double(x);
     g_ptrY = wl_fixed_to_double(y);
     const int hover = actionHitAt(g_ptrX, g_ptrY);
     if (hover != g_btnHover) { g_btnHover = hover; g.dirty = true; }
 }
 void onPtrButton(void*, wl_pointer*, uint32_t, uint32_t, uint32_t button, uint32_t state) {
+    if (state == WL_POINTER_BUTTON_STATE_PRESSED) noteActivity();
     if (state != WL_POINTER_BUTTON_STATE_PRESSED || button != 0x110 || g.unlocking || g.pendingUnlock) return;
     const int id = actionHitAt(g_ptrX, g_ptrY);
     if (id == kBtnSleep) runDetachedShell("systemctl suspend || loginctl suspend || zzz");
@@ -1652,6 +1724,7 @@ void readAnimConfig() {
     if (jsonValue(cfg, "patternOpacity", v) && !v.empty()) g_patternOpacity = std::atoi(v.c_str());
     if (jsonValue(cfg, "patternSpacing", v) && !v.empty()) g_patternSpacing = std::atoi(v.c_str());
     if (jsonValue(cfg, "patternSize", v) && !v.empty()) g_patternSize = std::atoi(v.c_str());
+    if (jsonValue(cfg, "lockBlankSec", v) && !v.empty()) g_blankSec = std::max(0, std::atoi(v.c_str()));
 }
 
 // `rei-lock --dump-frames DIR`: writes pictures of every animation at some points of it (no lock is taken), to look at them.
@@ -1764,6 +1837,8 @@ int main(int argc, char** argv) {
     if (const char* n = std::getenv("REI_LOCK_NOCACHE")) g_pixCache = !*n || std::strcmp(n, "0") == 0;
     markBeforeMain();
     if (pipe(g_wake) != 0) return 1;
+    std::signal(SIGTERM, onTerm);
+    std::signal(SIGINT, onTerm);
     loadColors();
     applyShellFont(fontFamilyFromConfig(configPath()), fontWeightFromConfig(configPath(), "fontWeightText", 450), fontWeightFromConfig(configPath(), "fontWeightTitle", 550));
     const std::string config = readFile(configPath());
@@ -1797,21 +1872,30 @@ int main(int argc, char** argv) {
     if (!g.manager || !g.compositor || !g.shm) { std::fprintf(stderr, "rei-lock: the compositor lacks ext-session-lock-v1\n"); return 1; }
     mark("Wayland connected");
 
+    // Warm caches before locking so the first committed frame is fast (less black gap before it appears).
+    { cairo_surface_t* s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 64, 64);
+      if (surfOk(s)) { cairo_t* cr = mkcr(s); paintFrame(cr, 64, 64); cairo_destroy(cr); }
+      if (s) cairo_surface_destroy(s);
+      g_bgGradCache.clear(); }
+
     g.lock = ext_session_lock_manager_v1_lock(g.manager);
     ext_session_lock_v1_add_listener(g.lock, &kLockListener, nullptr);
     for (auto& o : g.outputs) createLockSurface(*o);
     wl_display_roundtrip(g.display);
     if (g.finished) { std::fprintf(stderr, "rei-lock: another lock screen is already running\n"); return 1; }
     mark("lock asked for, first events handled");
+    applyPowerSaverOnLock();
 
     // The startup lock needs the login password to unlock the keyring after autologin.
     if (argc < 2 || std::strcmp(argv[1], "--startup") != 0) startFingerprint();
 
     int lastMinute = -1;
     while (!g.done && !g.finished) {
+        if (g_blanked) g.dirty = false;
         if (g.dirty && g.lock) { g.dirty = false; drawAll(true); }
         wl_display_flush(g.display);
         while (wl_display_prepare_read(g.display) != 0) wl_display_dispatch_pending(g.display);
+        if (g_blanked) g.dirty = false;
         if (g.dirty && g.lock) {
             wl_display_cancel_read(g.display);
             g.dirty = false;
@@ -1822,7 +1906,21 @@ int main(int argc, char** argv) {
         const auto loopNow = std::chrono::steady_clock::now();
         const bool gridMoving = g.grid.isAnimating(loopNow);
         const int frameMs = g.refreshHz > 30 ? std::max(1, 1000 / g.refreshHz) : 16;
-        const int pollMs = (g.animPhase != App::AnimIdle || gridMoving || g.pendingUnlock) ? frameMs : 1000;
+        int pollMs = frameMs;
+        if (g.animPhase == App::AnimIdle && !gridMoving && !g.pendingUnlock) {
+            timespec ts{};
+            clock_gettime(CLOCK_REALTIME, &ts);
+            const int msIntoMinute = static_cast<int>((ts.tv_sec % 60) * 1000 + ts.tv_nsec / 1000000);
+            const int msToMinute = 60000 - msIntoMinute + 10;  // wake just after the minute rolls, not every second
+            if (g_blankSec > 0) {
+                const auto idleMs = std::chrono::duration_cast<std::chrono::milliseconds>(loopNow - g_lastInput).count();
+                if (!g_blanked && idleMs >= g_blankSec * 1000) blankOutputs();
+                if (g_blanked) pollMs = 60000;  // black screen: no minute redraw, wake on input
+                else pollMs = std::max(1, std::min(msToMinute, g_blankSec * 1000 - static_cast<int>(idleMs)));
+            } else {
+                pollMs = std::max(1, msToMinute);
+            }
+        }
         if (poll(fds.data(), fds.size(), pollMs) < 0 && errno != EINTR) { wl_display_cancel_read(g.display); break; }
         if (fds[0].revents & POLLIN) wl_display_read_events(g.display);
         else wl_display_cancel_read(g.display);
@@ -1837,6 +1935,7 @@ int main(int argc, char** argv) {
         if (fds[1].revents & POLLIN) {
             char b[16];
             const ssize_t n = read(g_wake[0], b, sizeof b);
+            if (n > 0) noteActivity();
             for (ssize_t i = 0; i < n; i++) {
                 if (b[i] == 'w') g.dirty = true;
                 if (b[i] == '1' || b[i] == '2') {
@@ -1854,6 +1953,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        if (g_term) break;
         if (g.pendingUnlock && g.grid.unlockCascadeDone(tickNow)) {
             g.pendingUnlock = false;
             startUnlock();
@@ -1864,8 +1964,8 @@ int main(int argc, char** argv) {
         const time_t now = time(nullptr);
         tm lt{};
         localtime_r(&now, &lt);
-        if (lt.tm_min != lastMinute) { lastMinute = lt.tm_min; g.dirty = true; }
-        if ((g.dirty || redraw) && g.lock) {
+        if (lt.tm_min != lastMinute) { lastMinute = lt.tm_min; if (!g_blanked) g.dirty = true; }
+        if ((g.dirty || redraw) && g.lock && !g_blanked) {
             const bool force = g.dirty;
             g.dirty = false;
             drawAll(force);
@@ -1876,6 +1976,7 @@ int main(int argc, char** argv) {
 #endif
     }
     if (g.finished && g.lock) std::fprintf(stderr, "rei-lock: the compositor ended the lock\n");
+    restorePowerProfile();
     std::fflush(nullptr);
     _exit(g.done ? 0 : 1);
 }

@@ -1,6 +1,7 @@
 # Optional programs of the Void Linux repositories. install.sh shows this list and you pick which ones to install.
 # Format: package | what it is
 foot           | terminal, with the config of this package (the MangoWC template uses it)
+tmux           | terminal multiplexer (foot launches it via shell=tmux; ncurses-term provides tmux-256color)
 eza            | ls with colours and icons
 btop           | resource monitor
 cava           | audio visualizer for the media panel

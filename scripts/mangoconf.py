@@ -45,12 +45,41 @@ MANGO_TYPES = {
     "animation_duration_tag": "int", "animation_duration_close": "int",
     "repeat_delay": "int", "repeat_rate": "int", "xkb_rules_layout": "str", "xkb_rules_variant": "str",
     "numlock_on": "bool", "mouse_natural_scrolling": "bool", "trackpad_natural_scrolling": "bool", "tap_to_click": "bool",
-    "cursor_size": "int",
-    "cursor_theme": "str",
+    "cursor_size": "int", "cursor_theme": "str",
+    # behavior / layout
+    "title_message_bar_height": "int", "title_message_bar_gap": "int",
+    "title_message_bar_decorate_fg_color": "color", "title_message_bar_decorate_bg_color": "color",
+    "title_message_bar_decorate_focus_fg_color": "color", "title_message_bar_decorate_focus_bg_color": "color",
+    "title_message_bar_decorate_border_color": "color", "title_message_bar_decorate_border_width": "int",
+    "title_message_bar_decorate_corner_radius": "int", "title_message_bar_decorate_font_desc": "str",
+    "view_current_to_back": "bool", "monocle_no_border": "bool", "monocle_no_radius": "bool",
+    "focused_opacity": "float", "unfocused_opacity": "float", "scroller_structs": "int",
+    "scroller_prefer_overspread": "bool", "scroller_focus_center": "bool", "scroller_default_proportion_single": "float",
+    "scroller_prefer_center": "bool", "scroller_proportion_preset": "float_list", "circle_layout": "str_list",
+    # colors
+    "root_color": "color", "maximized_screen_color": "color", "urgent_color": "color", "scratchpad_color": "color",
+    "global_color": "color", "overlay_color": "color",
+    # animation extras
+    "animation_type_open": "str", "animation_type_close": "str", "zoom_initial_ratio": "float", "zoom_end_ratio": "float",
+    "animation_curve_open": "float_list", "animation_curve_move": "float_list", "animation_curve_tag": "float_list", "animation_curve_close": "float_list",
+    # shadows extras
+    "shadow_only_floating": "bool", "shadows_size": "int", "shadows_position_x": "int", "shadows_position_y": "int", "shadows_color": "color",
+    # group bar
+    "group_bar_height": "int", "group_bar_decorate_fg_color": "color", "group_bar_decorate_bg_color": "color",
+    "group_bar_decorate_focus_fg_color": "color", "group_bar_decorate_focus_bg_color": "color",
+    "group_bar_decorate_border_color": "color", "group_bar_decorate_border_width": "int",
+    "group_bar_decorate_corner_radius": "int", "group_bar_decorate_font_desc": "str",
+    # tab bar
+    "tab_bar_height": "int", "tab_bar_decorate_fg_color": "color", "tab_bar_decorate_bg_color": "color",
+    "tab_bar_decorate_focus_bg_color": "color", "tab_bar_decorate_focus_fg_color": "color",
+    "tab_bar_decorate_border_color": "color", "tab_bar_decorate_border_width": "int",
+    "tab_bar_decorate_corner_radius": "int", "tab_bar_decorate_font_desc": "str",
+    # hotareas
+    "hotarea_size": "int", "enable_hotarea": "bool", "hotarea_corner": "int",
 }
 
-# page key -> (kind, lo, hi, mango keys, default). Kinds: int, bool, percent (a slider of % shown on the page),
-# anim (off/fast/normal/slow over the four durations), color (#rrggbb[aa] or 0x…), text.
+# page key -> spec. Kinds: int, bool, percent (0-100 slider -> 0..1 float), floatpct (0-100 -> 0..1 float),
+# float (raw float slider scaled), color, text, anim, float_list (comma), str_list (comma), monitorScale.
 KEYS = {
     "gapsIn": ("int", 0, 40, ("gap_inner_horizontal", "gap_inner_vertical")),
     "gapsOut": ("int", 0, 60, ("gap_outer_horizontal", "gap_outer_vertical")),
@@ -58,7 +87,8 @@ KEYS = {
     "masterFactor": ("percent", 5, 95, ("default_master_factor",)),
     "masterCount": ("int", 0, 4, ("default_master_count",)),
     "newIsMaster": ("bool", ("new_is_master",)),
-    "tag_num": ("int", 1, 31, ("tag_num",)),
+    "tagNum": ("int", 1, 31, ("tag_num",)),
+    "tag_num": ("int", 1, 31, ("tag_num",)),  # alias kept for older callers/tests
     "scrollerProportion": ("percent", 10, 100, ("scroller_default_proportion",)),
     "radius": ("int", 0, 40, ("border_radius",)),
     "borderPx": ("int", 0, 10, ("border_px",)),
@@ -82,7 +112,82 @@ KEYS = {
     "trackpadNatural": ("bool", ("trackpad_natural_scrolling",)),
     "tapToClick": ("bool", ("tap_to_click",)),
     "cursorSize": ("int", 8, 64, ("cursor_size",)),
+    "cursorTheme": ("text", ("cursor_theme",)),
     "monitorScale": ("monitorScale", 50, 300, ("monitor_rule",)),
+    # behavior / layout
+    "titleBarHeight": ("int", 0, 80, ("title_message_bar_height",)),
+    "titleBarGap": ("int", 0, 40, ("title_message_bar_gap",)),
+    "titleBarFg": ("color", ("title_message_bar_decorate_fg_color",)),
+    "titleBarBg": ("color", ("title_message_bar_decorate_bg_color",)),
+    "titleBarFocusFg": ("color", ("title_message_bar_decorate_focus_fg_color",)),
+    "titleBarFocusBg": ("color", ("title_message_bar_decorate_focus_bg_color",)),
+    "titleBarBorderColor": ("color", ("title_message_bar_decorate_border_color",)),
+    "titleBarBorderWidth": ("int", 0, 10, ("title_message_bar_decorate_border_width",)),
+    "titleBarRadius": ("int", 0, 40, ("title_message_bar_decorate_corner_radius",)),
+    "titleBarFont": ("text", ("title_message_bar_decorate_font_desc",)),
+    "viewCurrentToBack": ("bool", ("view_current_to_back",)),
+    "monocleNoBorder": ("bool", ("monocle_no_border",)),
+    "monocleNoRadius": ("bool", ("monocle_no_radius",)),
+    "focusedOpacity": ("floatpct", 10, 100, ("focused_opacity",)),
+    "unfocusedOpacity": ("floatpct", 10, 100, ("unfocused_opacity",)),
+    "scrollerStructs": ("int", 1, 50, ("scroller_structs",)),
+    "scrollerPreferOverspread": ("bool", ("scroller_prefer_overspread",)),
+    "scrollerFocusCenter": ("bool", ("scroller_focus_center",)),
+    "scrollerProportionSingle": ("percent", 10, 100, ("scroller_default_proportion_single",)),
+    "scrollerPreferCenter": ("bool", ("scroller_prefer_center",)),
+    "scrollerPreset": ("float_list", ("scroller_proportion_preset",)),
+    "circleLayout": ("str_list", ("circle_layout",)),
+    # colors
+    "rootColor": ("color", ("root_color",)),
+    "maximizedScreenColor": ("color", ("maximized_screen_color",)),
+    "urgentColor": ("color", ("urgent_color",)),
+    "scratchpadColor": ("color", ("scratchpad_color",)),
+    "globalColor": ("color", ("global_color",)),
+    "overlayColor": ("color", ("overlay_color",)),
+    # animation extras
+    "animDurationMove": ("int", 0, 3000, ("animation_duration_move",)),
+    "animDurationOpen": ("int", 0, 3000, ("animation_duration_open",)),
+    "animDurationTag": ("int", 0, 3000, ("animation_duration_tag",)),
+    "animDurationClose": ("int", 0, 3000, ("animation_duration_close",)),
+    "animTypeOpen": ("choice", ("zoom", "slide", "fade"), ("animation_type_open",)),
+    "animTypeClose": ("choice", ("zoom", "slide", "fade"), ("animation_type_close",)),
+    "zoomInitialRatio": ("floatpct", 10, 100, ("zoom_initial_ratio",)),
+    "zoomEndRatio": ("floatpct", 10, 100, ("zoom_end_ratio",)),
+    "curveOpen": ("float_list", ("animation_curve_open",)),
+    "curveMove": ("float_list", ("animation_curve_move",)),
+    "curveTag": ("float_list", ("animation_curve_tag",)),
+    "curveClose": ("float_list", ("animation_curve_close",)),
+    # shadows extras
+    "layerShadows": ("bool", ("layer_shadows",)),
+    "shadowOnlyFloating": ("bool", ("shadow_only_floating",)),
+    "shadowsSize": ("int", 0, 100, ("shadows_size",)),
+    "shadowsPosX": ("int", -100, 100, ("shadows_position_x",)),
+    "shadowsPosY": ("int", -100, 100, ("shadows_position_y",)),
+    "shadowsColor": ("color", ("shadows_color",)),
+    # group bar
+    "groupBarHeight": ("int", 0, 80, ("group_bar_height",)),
+    "groupBarFg": ("color", ("group_bar_decorate_fg_color",)),
+    "groupBarBg": ("color", ("group_bar_decorate_bg_color",)),
+    "groupBarFocusFg": ("color", ("group_bar_decorate_focus_fg_color",)),
+    "groupBarFocusBg": ("color", ("group_bar_decorate_focus_bg_color",)),
+    "groupBarBorderColor": ("color", ("group_bar_decorate_border_color",)),
+    "groupBarBorderWidth": ("int", 0, 10, ("group_bar_decorate_border_width",)),
+    "groupBarRadius": ("int", 0, 40, ("group_bar_decorate_corner_radius",)),
+    "groupBarFont": ("text", ("group_bar_decorate_font_desc",)),
+    # tab bar
+    "tabBarHeight": ("int", 0, 80, ("tab_bar_height",)),
+    "tabBarFg": ("color", ("tab_bar_decorate_fg_color",)),
+    "tabBarBg": ("color", ("tab_bar_decorate_bg_color",)),
+    "tabBarFocusBg": ("color", ("tab_bar_decorate_focus_bg_color",)),
+    "tabBarFocusFg": ("color", ("tab_bar_decorate_focus_fg_color",)),
+    "tabBarBorderColor": ("color", ("tab_bar_decorate_border_color",)),
+    "tabBarBorderWidth": ("int", 0, 10, ("tab_bar_decorate_border_width",)),
+    "tabBarRadius": ("int", 0, 40, ("tab_bar_decorate_corner_radius",)),
+    "tabBarFont": ("text", ("tab_bar_decorate_font_desc",)),
+    # hotareas
+    "hotareaSize": ("int", 0, 40, ("hotarea_size",)),
+    "enableHotarea": ("bool", ("enable_hotarea",)),
+    "hotareaCorner": ("int", 0, 3, ("hotarea_corner",)),
 }
 ANIM_KEYS = ("animation_duration_move", "animation_duration_open", "animation_duration_tag", "animation_duration_close")
 ANIM_PRESETS = {
@@ -92,17 +197,41 @@ ANIM_PRESETS = {
 }
 # MangoWC's own defaults (its /etc/mango example config), shown while the main config does not set a key
 DEFAULTS = {
-    "gap_inner_horizontal": 5, "gap_inner_vertical": 5, "gap_outer_horizontal": 10, "gap_outer_vertical": 10,
+    "gap_inner_horizontal": 5, "gap_inner_vertical": 5, "gap_outer_horizontal": 5, "gap_outer_vertical": 5,
     "smart_gaps": 0, "default_master_factor": 0.55, "default_master_count": 1, "new_is_master": 1,
     "tag_num": 9, "scroller_default_proportion": 0.8,
-    "border_radius": 6, "border_px": 4, "shadows": 0, "layer_shadows": 0, "shadows_blur": 15, "blur": 0,
+    "border_radius": 0, "border_px": 2, "shadows": 1, "layer_shadows": 1, "shadows_blur": 12, "blur": 0,
     "sloppy_focus": 1, "warp_cursor": 1, "focus_on_activate": 1, "no_border_when_single": 0, "no_radius_when_single": 0,
-    "animations": 1, "animation_duration_move": 500, "animation_duration_open": 400,
-    "animation_duration_tag": 350, "animation_duration_close": 800,
+    "animations": 1, "animation_duration_move": 200, "animation_duration_open": 180,
+    "animation_duration_tag": 160, "animation_duration_close": 200,
     "repeat_delay": 600, "repeat_rate": 25, "xkb_rules_layout": "us", "xkb_rules_variant": "",
     "numlock_on": 0, "mouse_natural_scrolling": 0, "trackpad_natural_scrolling": 0, "tap_to_click": 1,
-    "cursor_size": 24,
-    "cursor_theme": "Adwaita",
+    "cursor_size": 24, "cursor_theme": "Adwaita",
+    "title_message_bar_height": 36, "title_message_bar_gap": 8,
+    "title_message_bar_decorate_fg_color": "0xc6d0f5ff", "title_message_bar_decorate_bg_color": "0x292c3cff",
+    "title_message_bar_decorate_focus_fg_color": "0xc6d0f5ff", "title_message_bar_decorate_focus_bg_color": "0x414559ff",
+    "title_message_bar_decorate_border_color": "0x414559ff", "title_message_bar_decorate_border_width": 0,
+    "title_message_bar_decorate_corner_radius": 6, "title_message_bar_decorate_font_desc": "sans-serif Medium 11",
+    "view_current_to_back": 1, "monocle_no_border": 1, "monocle_no_radius": 1,
+    "focused_opacity": 1.0, "unfocused_opacity": 0.8, "scroller_structs": 10,
+    "scroller_prefer_overspread": 0, "scroller_focus_center": 0, "scroller_default_proportion_single": 1.0,
+    "scroller_prefer_center": 0, "scroller_proportion_preset": [0.5, 0.8, 1.0], "circle_layout": ["tile", "scroller", "monocle"],
+    "root_color": "0x1e1e2eff", "border_color": "0x4c566a00", "focus_color": "0x4c566a80",
+    "maximized_screen_color": "0x7aa2f7ff", "urgent_color": "0xf38ba8ff", "scratchpad_color": "0x292e42ff",
+    "global_color": "0xbb9af7ff", "overlay_color": "0x7dcfffff",
+    "animation_type_open": "zoom", "animation_type_close": "zoom", "zoom_initial_ratio": 0.92, "zoom_end_ratio": 1.0,
+    "animation_curve_open": [0.16, 1.0, 0.3, 1.0], "animation_curve_move": [0.22, 1.0, 0.36, 1.0],
+    "animation_curve_tag": [0.16, 1.0, 0.3, 1.0], "animation_curve_close": [0.7, 0.0, 0.84, 0.0],
+    "shadow_only_floating": 1, "shadows_size": 8, "shadows_position_x": 0, "shadows_position_y": 2, "shadows_color": "0x00000055",
+    "group_bar_height": 26, "group_bar_decorate_fg_color": "0xa9b1d6ff", "group_bar_decorate_bg_color": "0x1a1b26ff",
+    "group_bar_decorate_focus_fg_color": "0x1a1b26ff", "group_bar_decorate_focus_bg_color": "0x7aa2f7ff",
+    "group_bar_decorate_border_color": "0x414868ff", "group_bar_decorate_border_width": 0, "group_bar_decorate_corner_radius": 8,
+    "group_bar_decorate_font_desc": "sans-serif Medium 11",
+    "tab_bar_height": 26, "tab_bar_decorate_fg_color": "0xa9b1d6ff", "tab_bar_decorate_bg_color": "0x232634ff",
+    "tab_bar_decorate_focus_bg_color": "0x51576dff", "tab_bar_decorate_focus_fg_color": "0xc0caf5ff",
+    "tab_bar_decorate_border_color": "0x414559ff", "tab_bar_decorate_border_width": 1, "tab_bar_decorate_corner_radius": 8,
+    "tab_bar_decorate_font_desc": "MapleMono NL NF Medium 11",
+    "hotarea_size": 5, "enable_hotarea": 1, "hotarea_corner": 2,
 }
 
 
@@ -282,18 +411,28 @@ def dump_value(key, glob):
         move = glob.get("animation_duration_move", DEFAULTS["animation_duration_move"])
         return "fast" if move <= 300 else ("slow" if move >= 600 else "normal")
     keys = spec[-1]
+    v = glob.get(keys[0], DEFAULTS.get(keys[0], ""))
     if kind == "int":
-        return str(glob.get(keys[0], DEFAULTS.get(keys[0], "")))
+        try: return str(int(float(v)))
+        except Exception: return str(v)
     if kind == "bool":
-        return "1" if glob.get(keys[0], DEFAULTS.get(keys[0], 0)) else "0"
-    if kind == "percent":
-        return str(round(float(glob.get(keys[0], DEFAULTS.get(keys[0], 0))) * 100))
+        return "1" if v else "0"
+    if kind in ("percent", "floatpct"):
+        try: return str(round(float(v) * 100))
+        except Exception: return str(v)
     if kind == "color":
-        v = glob.get(keys[0], "")
         if isinstance(v, int):
             return "#%08x" % (v & 0xFFFFFFFF)
         return str(v)
-    return str(glob.get(keys[0], DEFAULTS.get(keys[0], "")))  # text
+    if kind == "float_list":
+        if isinstance(v, list): return ", ".join(("%g" % float(x)) for x in v)
+        return str(v)
+    if kind == "str_list":
+        if isinstance(v, list): return ", ".join(str(x) for x in v)
+        return str(v)
+    if kind == "choice":
+        return str(v)
+    return str(v)  # text
 
 
 # ---- writing the main config
@@ -303,6 +442,17 @@ def render_value(mkey, value, is_toml):
         return ("%g" % value)
     if kind == "str":
         return json.dumps(value) if is_toml else value
+    if kind == "float_list":
+        if isinstance(value, str):
+            items = [x.strip() for x in value.split(",") if x.strip()]
+            return "[" + ", ".join(("%g" % float(x)) for x in items) + "]"
+        return "[" + ", ".join(("%g" % float(x)) for x in value) + "]"
+    if kind == "str_list":
+        if isinstance(value, str):
+            items = [x.strip() for x in value.split(",") if x.strip()]
+        else:
+            items = list(value)
+        return "[" + ", ".join(json.dumps(x) for x in items) + "]"
     return str(value)  # int, bool (1/0), color (0x…): the same in both formats
 
 
@@ -393,28 +543,42 @@ def rei_lines():
     return (read(REI_CONFIG) or "").splitlines()
 
 
+def normalized_source_text(lines, is_toml, want):
+    """config.toml text with [global] (minus our source lines) moved to the end of the file, source last in it.
+
+    MangoWC only honours `source` inside [global] and processes the sourced file where the line sits, so rei.toml
+    must come last or the main config's later bind/rule tables would win over rei.toml overrides."""
+    pat = re.compile(r"^\s*source(?:_optional)?\s*=.*rei\.toml")
+    start, end = find_global_span(lines, True)
+    if start is None:
+        body, glob = lines, []
+    else:
+        glob = [l for l in lines[start:end] if not pat.match(l)]
+        body = lines[:start - 1] + lines[end:]  # drop the "[global]" header line too
+    while glob and not glob[-1].strip():
+        glob.pop()
+    while body and not body[-1].strip():
+        body.pop()
+    out = body + ([""] if body else []) + ["[global]"] + glob + [want]
+    return "\n".join(out) + "\n"
+
+
 def ensure_source(main=None):
-    """Put one `source` line for rei.toml at the end of [global] (or at the end of a .conf), so its values win."""
+    """Put one `source` line for rei.toml at the end of [global], with [global] last in the file so rei.toml wins."""
     main = main or main_config()
     if main is None:
         return False, "no config.conf or config.toml found in ~/.config/mango"
     is_toml = main.endswith(".toml")
     original = read(main) or ""
     lines = original.splitlines()
-    pat = re.compile(r"^\s*source(?:_optional)?\s*=.*rei\.toml")
     want = 'source = "%s"' % REI_CONFIG if is_toml else "source=%s" % REI_CONFIG
     if is_toml:
-        start, end = find_global_span(lines, True)
-        if start is None:
-            lines[0:0] = ["[global]", want, ""]
-        else:
-            lines = [l for i, l in enumerate(lines) if i not in range(start, end) or not pat.match(l)]
-            start, end = find_global_span(lines, True)
-            lines.insert(end, want)
+        text = normalized_source_text(lines, True, want)
     else:
+        pat = re.compile(r"^\s*source(?:_optional)?\s*=.*rei\.toml")
         lines = [l for l in lines if not pat.match(l)]
         lines.append(want)
-    text = "\n".join(lines) + "\n"
+        text = "\n".join(lines) + "\n"
     if text == original:
         return True, ""
     fd, cand = tempfile.mkstemp(dir=os.path.dirname(main), prefix=".mangoconf-check-")
@@ -438,6 +602,7 @@ def save_rei(get_lines):
         set_status("error: no config.conf or config.toml found in ~/.config/mango")
         print("error: no MangoWC config found in ~/.config/mango")
         return False
+    os.makedirs(CONFIG_DIR, exist_ok=True)
     original = read(REI_CONFIG) or ""
     lines = get_lines(original.splitlines())
     text = "\n".join(lines)
@@ -476,6 +641,8 @@ def parse_value(key, raw):
         return max(spec[1], min(spec[2], int(float(raw))))
     if kind == "percent":
         return max(spec[1], min(spec[2], int(float(raw)))) / 100.0
+    if kind == "floatpct":
+        return max(spec[1], min(spec[2], int(float(raw)))) / 100.0
     if kind == "color":
         if not re.fullmatch(r"(#|0x)[0-9a-fA-F]{6}([0-9a-fA-F]{2})?", raw):
             raise ValueError("%s must be a colour like #rrggbb" % key)
@@ -484,9 +651,33 @@ def parse_value(key, raw):
             digits += "ff"
         return "0x" + digits.lower()
     if kind == "text":
-        if not re.fullmatch(r"[A-Za-z0-9_.,-]{0,40}", raw):
-            raise ValueError("%s may only have letters, digits and . , - _" % key)
+        # allow spaces and common font desc chars; keep it single-line and bounded
+        if "\n" in raw or "\r" in raw or len(raw) > 120:
+            raise ValueError("%s is too long" % key)
+        if not re.fullmatch(r"[A-Za-z0-9_.,:;+\- /]*", raw):
+            raise ValueError("%s contains unsupported characters" % key)
+        return raw.strip()
+    if kind == "choice":
+        allowed = spec[1]
+        if raw not in allowed:
+            raise ValueError("%s must be one of: %s" % (key, ", ".join(allowed)))
         return raw
+    if kind == "float_list":
+        items = [x.strip() for x in raw.split(",") if x.strip()]
+        if not items:
+            raise ValueError("%s needs a comma-separated list" % key)
+        vals = []
+        for x in items:
+            vals.append(float(x))
+        return vals
+    if kind == "str_list":
+        items = [x.strip() for x in raw.split(",") if x.strip()]
+        if not items:
+            raise ValueError("%s needs a comma-separated list" % key)
+        for x in items:
+            if not re.fullmatch(r"[A-Za-z0-9_.:-]+", x):
+                raise ValueError("%s has an invalid item: %s" % (key, x))
+        return items
     if kind == "anim":
         if raw not in ("off", "fast", "normal", "slow"):
             raise ValueError("anim must be one of off, fast, normal, slow")
@@ -518,6 +709,13 @@ def cmd_set(args):
                 else:
                     lines = set_key(lines, "animations", render_value("animations", 1, is_toml), is_toml)
                     for mk, dv in zip(ANIM_KEYS, ANIM_PRESETS[value]):
+                        lines = set_key(lines, mk, render_value(mk, dv, is_toml), is_toml)
+                    preset = {
+                        "fast":   {"animation_curve_open":[0.16,1.0,0.3,1.0], "animation_curve_move":[0.2,1.0,0.3,1.0], "animation_curve_tag":[0.16,1.0,0.3,1.0], "animation_curve_close":[0.4,0.0,1.0,1.0], "zoom_initial_ratio":0.92, "zoom_end_ratio":1.0},
+                        "normal": {"animation_curve_open":[0.16,1.0,0.3,1.0], "animation_curve_move":[0.22,1.0,0.36,1.0], "animation_curve_tag":[0.16,1.0,0.3,1.0], "animation_curve_close":[0.7,0.0,0.84,0.0], "zoom_initial_ratio":0.92, "zoom_end_ratio":1.0},
+                        "slow":   {"animation_curve_open":[0.16,1.0,0.3,1.0], "animation_curve_move":[0.22,1.0,0.36,1.0], "animation_curve_tag":[0.16,1.0,0.3,1.0], "animation_curve_close":[0.7,0.0,0.84,0.0], "zoom_initial_ratio":0.90, "zoom_end_ratio":1.0},
+                    }.get(value, {})
+                    for mk, dv in preset.items():
                         lines = set_key(lines, mk, render_value(mk, dv, is_toml), is_toml)
             elif spec[0] == "text" and value == "":
                 for mk in spec[-1]:
@@ -725,6 +923,12 @@ def main(argv):
             print("error: --import needs a file")
             return 2
         return 0 if import_globals(rest[0]) else 1
+    elif a == "--ensure-source":
+        ok, why = ensure_source()
+        if not ok:
+            set_status("error: " + why)
+            print("error: " + why)
+            return 1
     elif a == "--export":
         return cmd_export(rest[0] if rest else "")
     elif a == "--status":

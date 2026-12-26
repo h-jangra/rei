@@ -32,6 +32,8 @@ greetd
 # --- Wayland desktop and terminal
 mangowc
 foot
+tmux
+ncurses-term
 xdg-desktop-portal
 mesa-dri
 

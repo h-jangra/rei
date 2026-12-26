@@ -19,6 +19,164 @@ std::string pasteFromClipboard() {
     return ok ? s : g.clipboard;
 }
 
+static std::string mdVisibleLineSlice(const t3::Doc& d, int line, int selA, int selB) {
+    const std::string& s = d.lines[static_cast<size_t>(line)];
+    selA = std::clamp(selA, 0, static_cast<int>(s.size()));
+    selB = std::clamp(selB, 0, static_cast<int>(s.size()));
+    if (selA >= selB) return {};
+    // code fence / frontmatter: copy raw content (already visible as-is) unless it's a hidden fence line
+    const auto& pm = docPresMeta(const_cast<t3::Doc&>(d));
+    const int fmEnd = pm.hasFrontmatter ? pm.fmEndLine : -1;
+    if (line <= fmEnd) return s.substr(static_cast<size_t>(selA), static_cast<size_t>(selB - selA));
+    // detect fence block
+    int fenceStart = -1, fenceEnd = -1; char fenceCh = 0;
+    {
+        int fStart = -1; char fCh = 0;
+        for (int l = fmEnd + 1; l < d.lineCount(); l++) {
+            char ch = 0;
+            if (t3::mdIsFenceLine(d.lines[static_cast<size_t>(l)], &ch)) {
+                if (fStart < 0) { fStart = l; fCh = ch; }
+                else if (ch == fCh) {
+                    if (line >= fStart && line <= l) { fenceStart = fStart; fenceEnd = l; fenceCh = fCh; (void)fenceCh; break; }
+                    fStart = -1;
+                }
+            }
+        }
+        if (fenceStart < 0 && fStart >= 0 && line >= fStart) { fenceStart = fStart; fenceEnd = d.lineCount() - 1; }
+    }
+    if (fenceStart >= 0) {
+        // Hidden fence markers (when not actively editing the block) are not visible text.
+        const bool inBlock = !d.hasSelection() && d.cur.line >= fenceStart && d.cur.line <= fenceEnd;
+        if (!inBlock && (line == fenceStart || line == fenceEnd)) return {};
+        return s.substr(static_cast<size_t>(selA), static_cast<size_t>(selB - selA));
+    }
+    // table: selection is handled by the table widget; fall back to raw slice
+    for (int l = std::max(0, line - 200); l <= line && l + 1 < d.lineCount(); l++) {
+        t3::MdTable t;
+        if (t3::mdParseTableAt(d.lines, l, t) && line >= t.startLine && line <= t.endLine)
+            return s.substr(static_cast<size_t>(selA), static_cast<size_t>(selB - selA));
+    }
+    // image line: visible copy is alt text
+    std::string alt, path;
+    if (t3::mdParseImageLine(s, alt, path)) {
+        // if selection covers the line, return alt
+        return alt;
+    }
+    // normal markdown line: format like renderer (no reveal) and take visible chars in selection
+    size_t from = 0;
+    int curCol = -1; // no reveal when copying
+    if (int hl = t3::mdHeadingLevel(s, &from); hl > 0) {
+        (void)hl;
+    } else {
+        notes_ui::ListLine li;
+        if (notes_ui::mdListLine(s, li)) { from = li.content; }
+        else {
+            const size_t q = s.find_first_not_of(' ');
+            if (q != std::string::npos && q <= 3 && s[q] == '>') {
+                from = q + 1 + (q + 1 < s.size() && s[q + 1] == ' ' ? 1 : 0);
+            } else {
+                from = 0;
+            }
+        }
+    }
+    std::string disp; std::vector<int> dispToRaw; std::vector<t3::InlineSpan> spans;
+    mdFormatCached(s, from, false, curCol, disp, dispToRaw, spans);
+    std::string out;
+    for (size_t i = 0; i < disp.size() && i < dispToRaw.size(); i++) {
+        const int raw = dispToRaw[i];
+        if (raw >= selA && raw < selB) out += disp[i];
+    }
+    return out;
+}
+
+static std::string visibleSelectionText(const t3::Doc& d) {
+    if (!d.hasSelection()) return {};
+    if (!liveMd(const_cast<t3::Doc&>(d))) return d.selectedText();
+    const t3::Pos a = d.selStart(), b = d.selEnd();
+    std::string out;
+    for (int ln = a.line; ln <= b.line && ln < d.lineCount(); ln++) {
+        const std::string& s = d.lines[static_cast<size_t>(ln)];
+        const int ls = (ln == a.line) ? a.col : 0;
+        const int le = (ln == b.line) ? b.col : static_cast<int>(s.size());
+        out += mdVisibleLineSlice(d, ln, ls, le);
+        if (ln < b.line) out += '\n';
+    }
+    return out;
+}
+
+static std::string visibleRangeText(const t3::Doc& d, t3::Pos a, t3::Pos b, bool linewise) {
+    if (b < a) std::swap(a, b);
+    if (!liveMd(const_cast<t3::Doc&>(d))) {
+        if (linewise) { std::string t; int last = (b.col == 0 && b.line > a.line) ? b.line - 1 : b.line; for (int l = a.line; l <= last && l < d.lineCount(); l++) { t += d.lines[static_cast<size_t>(l)]; t += '\n'; } return t; }
+        return d.textRange(a, b);
+    }
+    if (linewise) {
+        int last = (b.col == 0 && b.line > a.line) ? b.line - 1 : b.line;
+        std::string out;
+        for (int l = a.line; l <= last && l < d.lineCount(); l++) { out += mdVisibleLineSlice(d, l, 0, static_cast<int>(d.lines[static_cast<size_t>(l)].size())); out += '\n'; }
+        return out;
+    }
+    std::string out;
+    for (int ln = a.line; ln <= b.line && ln < d.lineCount(); ln++) {
+        const std::string& s = d.lines[static_cast<size_t>(ln)];
+        const int ls = (ln == a.line) ? a.col : 0;
+        const int le = (ln == b.line) ? b.col : static_cast<int>(s.size());
+        out += mdVisibleLineSlice(d, ln, ls, le);
+        if (ln < b.line) out += '\n';
+    }
+    return out;
+}
+
+static std::pair<t3::Pos, t3::Pos> mdAdjustDeleteRange(const t3::Doc& d, t3::Pos a, t3::Pos b, bool linewise) {
+    if (b < a) std::swap(a, b);
+    if (linewise || !liveMd(const_cast<t3::Doc&>(d)) || a.line != b.line) return {a, b};
+    const std::string& s = d.lines[static_cast<size_t>(a.line)];
+    int ra = a.col, rb = b.col;
+    size_t hStart = 0; notes_ui::ListLine li;
+    const size_t q = s.find_first_not_of(' ');
+    std::string alt, path;
+    if (t3::mdParseImageLine(s, alt, path)) { ra = 0; rb = static_cast<int>(s.size()); }
+    else if (int hl = t3::mdHeadingLevel(s, &hStart); hl > 0) { (void)hl; if (a.col <= static_cast<int>(hStart) && b.col >= static_cast<int>(s.size())) { ra = 0; rb = static_cast<int>(s.size()); } else t3::mdExpandDeleteRange(s, hStart, s.size(), a.col, b.col, ra, rb); }
+    else if (notes_ui::mdListLine(s, li)) { if (a.col <= static_cast<int>(li.content) && b.col >= static_cast<int>(s.size())) { ra = static_cast<int>(li.content); rb = static_cast<int>(s.size()); } else t3::mdExpandDeleteRange(s, li.content, s.size(), a.col, b.col, ra, rb); }
+    else if (q != std::string::npos && q <= 3 && s[q] == '>') { const size_t body = q + 1 + (q + 1 < s.size() && s[q + 1] == ' ' ? 1 : 0); if (a.col <= static_cast<int>(body) && b.col >= static_cast<int>(s.size())) { ra = static_cast<int>(body); rb = static_cast<int>(s.size()); } else t3::mdExpandDeleteRange(s, body, s.size(), a.col, b.col, ra, rb); }
+    else { t3::mdExpandDeleteRange(s, 0, s.size(), a.col, b.col, ra, rb); }
+    a.col = std::clamp(ra, 0, static_cast<int>(s.size()));
+    b.col = std::clamp(rb, 0, static_cast<int>(s.size()));
+    return {a, b};
+}
+
+static void mdCutSelection(t3::Doc& d) {
+    if (!d.hasSelection() || d.readOnly) return;
+    copyToClipboard(visibleSelectionText(d));
+    if (!liveMd(const_cast<t3::Doc&>(d))) { d.deleteSelection(); return; }
+    t3::Pos a = d.selStart(), b = d.selEnd();
+    if (a.line == b.line) {
+        const std::string& s = d.lines[static_cast<size_t>(a.line)];
+        int ra = a.col, rb = b.col;
+        size_t hStart = 0; notes_ui::ListLine li;
+        const size_t q = s.find_first_not_of(' ');
+        std::string alt, path;
+        if (t3::mdParseImageLine(s, alt, path)) { ra = 0; rb = static_cast<int>(s.size()); }
+        else if (int hl = t3::mdHeadingLevel(s, &hStart); hl > 0) {
+            (void)hl;
+            if (a.col <= static_cast<int>(hStart) && b.col >= static_cast<int>(s.size())) { ra = 0; rb = static_cast<int>(s.size()); }
+            else t3::mdExpandDeleteRange(s, hStart, s.size(), a.col, b.col, ra, rb);
+        } else if (notes_ui::mdListLine(s, li)) {
+            if (a.col <= static_cast<int>(li.content) && b.col >= static_cast<int>(s.size())) { ra = static_cast<int>(li.content); rb = static_cast<int>(s.size()); }
+            else t3::mdExpandDeleteRange(s, li.content, s.size(), a.col, b.col, ra, rb);
+        } else if (q != std::string::npos && q <= 3 && s[q] == '>') {
+            const size_t body = q + 1 + (q + 1 < s.size() && s[q + 1] == ' ' ? 1 : 0);
+            if (a.col <= static_cast<int>(body) && b.col >= static_cast<int>(s.size())) { ra = static_cast<int>(body); rb = static_cast<int>(s.size()); }
+            else t3::mdExpandDeleteRange(s, body, s.size(), a.col, b.col, ra, rb);
+        } else {
+            t3::mdExpandDeleteRange(s, 0, s.size(), a.col, b.col, ra, rb);
+        }
+        a.col = std::clamp(ra, 0, static_cast<int>(s.size()));
+        b.col = std::clamp(rb, 0, static_cast<int>(s.size()));
+    }
+    d.replaceRange(a, b, "", true, 0);
+}
+
 // ---- the settings kept between runs (vaults/roots shared with Rei Tools Notes via notes-vaults.txt) ----------------------------------
 std::string settingsPath() { return dataDir() + "/text.txt"; }
 std::string vaultsPath() { return reivaults::storePath(dataDir()); }
@@ -74,37 +232,145 @@ void saveSettings() {
 }
 
 // ---- the session -----------------------------------------------------------------------------------------------------------------------
-std::string sessionPath() { return dataDir() + "/text-session.txt"; }
+static bool g_restoringSession = false;
+std::string sessionDir() { return dataDir() + "/session"; }
+std::string sessionManifestPath() { return sessionDir() + "/manifest.tsv"; }
+std::string legacySessionPath() { return dataDir() + "/text-session.txt"; }
+bool docNeedsBackup(const t3::Doc& d) { return d.modified; }
+std::string backupName(size_t i) { return "tab_" + std::to_string(i) + ".buf"; }
+bool writeFileAtomic(const std::string& path, const std::string& data) {
+    std::error_code ec;
+    fs::create_directories(fs::path(path).parent_path(), ec);
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        if (!f) return false;
+        f.write(data.data(), static_cast<std::streamsize>(data.size()));
+        if (!f) return false;
+    }
+    fs::rename(tmp, path, ec);
+    return !ec;
+}
+std::string readFileAll(const std::string& path, bool& ok) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) { ok = false; return {}; }
+    std::ostringstream ss;
+    ss << f.rdbuf();
+    ok = true;
+    return ss.str();
+}
+void cleanSessionBackups(const std::set<std::string>& keep) {
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(sessionDir(), ec)) {
+        if (!e.is_regular_file(ec)) continue;
+        const std::string name = e.path().filename().string();
+        if (name == "manifest.tsv" || name == "manifest.tsv.tmp") continue;
+        if (!keep.count(name)) fs::remove(e.path(), ec);
+    }
+}
 void saveSession() {
     std::error_code ec;
-    fs::create_directories(dataDir(), ec);
-    const std::string tmp = sessionPath() + ".tmp";
-    {
-        std::ofstream f(tmp, std::ios::trunc);
-        int saved = 0, activeSaved = -1;
-        std::ostringstream body;
-        for (size_t i = 0; i < g.docs.size(); i++) {
-            const t3::Doc& d = *g.docs[i];
-            if (d.path.empty()) continue;
-            if (static_cast<int>(i) == g.active) activeSaved = saved;
-            body << d.path << '\t' << d.cur.line << '\t' << d.cur.col << '\t' << static_cast<long>(d.scrollY) << '\n';
-            saved++;
+    fs::create_directories(sessionDir(), ec);
+    std::set<std::string> keep;
+    std::ostringstream body;
+    int saved = 0, activeSaved = -1;
+    for (size_t i = 0; i < g.docs.size(); i++) {
+        const t3::Doc& d = *g.docs[i];
+        const bool untitled = d.path.empty();
+        if (untitled && !d.modified && d.lines.size() == 1 && d.lines[0].empty()) continue;
+        std::string bak;
+        if (docNeedsBackup(d)) {
+            bak = backupName(i);
+            if (writeFileAtomic(sessionDir() + "/" + bak, d.allText("\n"))) keep.insert(bak);
+            else bak.clear();
         }
-        f << "active=" << std::max(0, activeSaved) << '\n' << body.str();
+        if (static_cast<int>(i) == g.active) activeSaved = saved;
+        body << (untitled ? "untitled" : "file") << '\t'
+             << d.path << '\t' << d.cur.line << '\t' << d.cur.col << '\t' << static_cast<long>(d.scrollY)
+             << '\t' << bak << '\t' << (d.crlf ? 1 : 0) << '\n';
+        saved++;
     }
-    fs::rename(tmp, sessionPath(), ec);
+    std::ostringstream man;
+    man << "v=2\nactive=" << std::max(0, activeSaved) << '\n' << body.str();
+    writeFileAtomic(sessionManifestPath(), man.str());
+    cleanSessionBackups(keep);
 }
 
 void openPath(const std::string& given);
 void switchTo(int i);
+void dropBlankDoc();
 void restoreSession() {
-    std::ifstream f(sessionPath());
+    g_restoringSession = true;
+    struct Guard { ~Guard(){ g_restoringSession = false; } } guard;
+    std::ifstream f(sessionManifestPath());
     std::string line;
-    if (!std::getline(f, line) || line.rfind("active=", 0) != 0) return;
-    const int wanted = std::max(0, std::atoi(line.c_str() + 7));
+    if (std::getline(f, line)) {
+        if (line == "v=2") {
+            if (!std::getline(f, line) || line.rfind("active=", 0) != 0) return;
+            const int wanted = std::max(0, std::atoi(line.c_str() + 7));
+            std::vector<size_t> opened;
+            while (std::getline(f, line) && opened.size() < 40) {
+                std::stringstream ss(line);
+                std::string kind, path, a, b, c, bak, cr;
+                std::getline(ss, kind, '\t'); std::getline(ss, path, '\t'); std::getline(ss, a, '\t');
+                std::getline(ss, b, '\t'); std::getline(ss, c, '\t'); std::getline(ss, bak, '\t'); std::getline(ss, cr, '\t');
+                auto finishDoc = [&](t3::Doc& d) {
+                    d.cur = d.anchor = d.clampPos({std::atoi(a.c_str()), std::atoi(b.c_str())});
+                    d.scrollY = d.scrollTarget = static_cast<double>(std::max(0, std::atoi(c.c_str())));
+                    opened.push_back(static_cast<size_t>(g.active));
+                };
+                if (!bak.empty()) {
+                    if (!path.empty()) {
+                        bool dup = false;
+                        for (size_t di = 0; di < g.docs.size(); di++) if (g.docs[di]->path == path) { switchTo(static_cast<int>(di)); dup = true; break; }
+                        if (dup) { finishDoc(doc()); continue; }
+                    }
+                    bool ok = false;
+                    const std::string data = readFileAll(sessionDir() + "/" + bak, ok);
+                    if (!ok) continue;
+                    // shortcut: backup stores LF text; original file's CRLF flag is restored from manifest.
+                    auto d = std::make_shared<t3::Doc>();
+                    d->path = path;
+                    d->crlf = (cr == "1");
+                    d->lines.clear();
+                    size_t from = 0;
+                    for (size_t nl; (nl = data.find('\n', from)) != std::string::npos; from = nl + 1) d->lines.push_back(data.substr(from, nl - from));
+                    d->lines.push_back(data.substr(from));
+                    if (d->lines.empty()) d->lines.push_back("");
+                    d->lenFreq.clear(); d->longestLine = 0;
+                    for (const auto& l : d->lines) d->addLen(l.size());
+                    d->modified = true;
+                    d->detect();
+                    d->detectIndent();
+                    if (!path.empty()) {
+                        struct stat st{};
+                        if (stat(path.c_str(), &st) == 0) d->diskMtime = st.st_mtime;
+                        else d->diskMtime = 0; // original deleted/moved: keep unsaved content recoverable
+                    }
+                    dropBlankDoc();
+                    g.docs.push_back(std::move(d));
+                    switchTo(static_cast<int>(g.docs.size()) - 1);
+                    finishDoc(doc());
+                    continue;
+                }
+                std::error_code ec;
+                if (path.empty() || path[0] != '/' || !fs::is_regular_file(path, ec)) continue;
+                openPath(path);
+                if (g.docs.empty() || g.docs[static_cast<size_t>(g.active)]->path.empty()) continue;
+                finishDoc(doc());
+            }
+            if (!opened.empty()) switchTo(static_cast<int>(opened[std::min(static_cast<size_t>(wanted), opened.size() - 1)]));
+            return;
+        }
+    }
+    // Legacy session format fallback.
+    std::ifstream lf(legacySessionPath());
+    std::string lline;
+    if (!std::getline(lf, lline) || lline.rfind("active=", 0) != 0) return;
+    const int wanted = std::max(0, std::atoi(lline.c_str() + 7));
     std::vector<size_t> opened;
-    while (std::getline(f, line) && opened.size() < 40) {
-        std::stringstream ss(line);
+    while (std::getline(lf, lline) && opened.size() < 40) {
+        std::stringstream ss(lline);
         std::string path, a, b, c;
         std::getline(ss, path, '\t'); std::getline(ss, a, '\t'); std::getline(ss, b, '\t'); std::getline(ss, c, '\t');
         std::error_code ec;
@@ -299,7 +565,20 @@ void followActiveFile() {
     const std::string& p = doc().path;
     if (p.empty()) return;
     const std::string dir = fs::path(p).parent_path().string();
-    if (!dir.empty()) addSideRoot(dir);
+    if (dir.empty()) return;
+    std::error_code ec;
+    std::string canon = fs::weakly_canonical(dir, ec).string();
+    if (ec) canon = dir;
+    if (!fs::is_directory(canon, ec)) return;
+    if (g.sideRoots.size() == 1 && g.sideRoots.front() == canon) {
+        g.sideSelDir = canon;
+        return;
+    }
+    g.sideRoots = {canon};
+    g.sideSelDir = canon;
+    g.sideCollapsedRoots.clear();
+    g.activeVaultPath = canon;
+    readSideDir();
 }
 
 // Single toggleable sidebar input row
@@ -804,7 +1083,7 @@ void switchTo(int i) {
     g.mdLayRev = ~0ull;
     g.presRev = ~0ull;
     followActiveFile();
-    saveSession();
+    if (!g_restoringSession) saveSession();
     g.dirty = true;
 }
 void addEmptyDoc() {
@@ -864,13 +1143,13 @@ void closeDoc(int i) {
     if (g.dialogDoc.lock() == g.docs[static_cast<size_t>(i)]) { g.dialog = Dlg::None; g.dialogDoc.reset(); }
     {
         t3::Doc& d = *g.docs[static_cast<size_t>(i)];
-        if (!d.path.empty() || !d.modified) {
+        {
             ClosedTab ct;
             ct.path = d.path;
             ct.line = d.cur.line;
             ct.col = d.cur.col;
             ct.scrollY = d.scrollY;
-            if (d.path.empty()) ct.doc = g.docs[static_cast<size_t>(i)];
+            if (d.path.empty() || d.modified) ct.doc = g.docs[static_cast<size_t>(i)]; // keep content for in-session reopen
             g.closedTabs.push_back(std::move(ct));
             if (g.closedTabs.size() > 24) g.closedTabs.erase(g.closedTabs.begin());
         }
@@ -979,6 +1258,7 @@ bool saveDoc(int i, After after = After::Nothing) {
     if (d.path.empty()) { saveDocAs(i, after); return false; }
     std::string error;
     if (!d.save("", error)) { say(d.title() + ": " + error); return false; }
+    saveSession();
     g.dirty = true;
     return true;
 }
@@ -1024,15 +1304,12 @@ void finishFileDialog() {
 void requestCloseDoc(int i) {
     if (i < 0 || i >= static_cast<int>(g.docs.size())) return;
     if (g.tableEdit.active && i == g.active) commitTableCell(true);
-    if (!g.docs[static_cast<size_t>(i)]->modified) { closeDoc(i); return; }
-    g.dialog = Dlg::CloseTab;
-    g.dialogDoc = g.docs[static_cast<size_t>(i)];
-    g.dirty = true;
+    closeDoc(i);
+    saveSession();
 }
 void closeWindowChecked() {
     if (g.tableEdit.active) commitTableCell(true);
-    for (size_t i = 0; i < g.docs.size(); i++)
-        if (g.docs[i]->modified) { g.dialog = Dlg::Quit; g.dialogDoc = g.docs[i]; g.dirty = true; return; }
+    saveSession(); // preserve unsaved changes for restart; no confirmation
     g.running = false;
 }
 void dialogAnswer(int id) {
@@ -1242,7 +1519,9 @@ bool fieldKey(uint32_t key, xkb_keysym_t sym, bool ctrl, bool shift) {
                 vd.lines = {f.s};
                 vd.cur = {0, static_cast<int>(f.cur)};
                 vd.anchor = {0, static_cast<int>(g.tableEdit.cellAnc)};
-                if (g.vim.handleKey(vd, sym, ctrl, shift, copyToClipboard, nullptr)) {
+                if (g.vim.handleKey(vd, sym, ctrl, shift, copyToClipboard, nullptr, nullptr, nullptr, nullptr,
+                            [](const t3::Doc& doc, t3::Pos a, t3::Pos b, bool linewise){ return visibleRangeText(doc,a,b,linewise); },
+                            [](const t3::Doc& doc, t3::Pos a, t3::Pos b, bool linewise){ return mdAdjustDeleteRange(doc,a,b,linewise); })) {
                     t3::VimState::foldToLine(vd, f.s, f.cur, g.tableEdit.cellAnc);
                     return true;
                 }
@@ -1504,7 +1783,9 @@ bool handleKey(uint32_t key) {
             d.scrollTarget = d.scrollY;
             ensureCursorVisible();
         };
-        if (g.vim.handleKey(d, sym, ctrl, shift, copyToClipboard, ensureCursorVisible, snapVert, [&] { openFind(false); }, onHalfPage)) return false;
+        if (g.vim.handleKey(d, sym, ctrl, shift, copyToClipboard, ensureCursorVisible, snapVert, [&] { openFind(false); }, onHalfPage,
+                            [](const t3::Doc& doc, t3::Pos a, t3::Pos b, bool linewise){ return visibleRangeText(doc,a,b,linewise); },
+                            [](const t3::Doc& doc, t3::Pos a, t3::Pos b, bool linewise){ return mdAdjustDeleteRange(doc,a,b,linewise); })) return false;
     }
     if (ctrl) {
         switch (sym) {
@@ -1537,14 +1818,14 @@ bool handleKey(uint32_t key) {
     }
     if (g.focus != 0) return fieldKey(key, sym, ctrl, shift);
     if (sym == XKB_KEY_F3) { if (g.findOpen) findNext(!shift); else openFind(false); return false; }
-    if (sym == XKB_KEY_Escape) { if (g.findOpen) closeFind(); else if (d.hasSelection()) { d.anchor = d.cur; g.dirty = true; } return false; }
+    if (sym == XKB_KEY_Escape) { if (g.findOpen) closeFind(); else if (d.hasSelection()) { d.anchor = d.cur; if (g.vim.enabled && (g.vim.mode == t3::VimMode::Visual || g.vim.mode == t3::VimMode::VisualLine)) { g.vim.mode = t3::VimMode::Normal; g.vim.pending = 0; g.vim.count = 0; g.vim.opCount = 0; } g.dirty = true; } return false; }
     if (ctrl) {
         switch (sym) {
             case XKB_KEY_z: case XKB_KEY_Z: if (shift) d.redo(); else d.undo(); ensureCursorVisible(); return false;
             case XKB_KEY_y: case XKB_KEY_Y: d.redo(); ensureCursorVisible(); return false;
             case XKB_KEY_a: case XKB_KEY_A: d.selectAll(); g.dirty = true; return false;
-            case XKB_KEY_c: case XKB_KEY_C: copyToClipboard(d.selectedText()); return false;
-            case XKB_KEY_x: case XKB_KEY_X: if (d.hasSelection() && !d.readOnly) { copyToClipboard(d.selectedText()); d.deleteSelection(); ensureCursorVisible(); } return false;
+            case XKB_KEY_c: case XKB_KEY_C: copyToClipboard(visibleSelectionText(d)); return false;
+            case XKB_KEY_x: case XKB_KEY_X: if (d.hasSelection() && !d.readOnly) { mdCutSelection(d); ensureCursorVisible(); } return false;
             case XKB_KEY_v: case XKB_KEY_V: {
                 std::string p = pasteFromClipboard();
                 p.erase(std::remove(p.begin(), p.end(), '\r'), p.end());
@@ -1728,6 +2009,11 @@ void onMotion() {
             else { d.cur = {p.line, 0}; d.anchor = {a + 1 < d.lineCount() ? a + 1 : a, 0}; }
         } else d.cur = posAt(g.px, g.py);
         d.wantVis = -1;
+        if (g.vim.enabled && !g.blockSelect) {
+            g.vim.pending = 0; g.vim.count = 0; g.vim.opCount = 0;
+            if (g.clickCount >= 3) g.vim.mode = t3::VimMode::VisualLine;
+            else if (d.hasSelection()) g.vim.mode = t3::VimMode::Visual;
+        }
         g.caretReset = Clock::now();
         g.dirty = true;
         return;
@@ -1998,7 +2284,9 @@ void onClick(uint32_t button) {
         case Scrollbar: g.dragScroll = true; g.dragScrollOffset = g.py - g.thumbTop; g.dirty = true; break;
         case Gutter: {
             const t3::Pos p = posAt(g.textRect.x + 10, g.py);
-            d.selectLine(p.line); g.selecting = true; g.clickCount = 3; g.dirty = true; break;
+            d.selectLine(p.line); g.selecting = true; g.clickCount = 3;
+            if (g.vim.enabled) { g.vim.pending = 0; g.vim.count = 0; g.vim.opCount = 0; g.vim.mode = t3::VimMode::VisualLine; }
+            g.dirty = true; break;
         }
         case TextArea: {
             const t3::Pos p = posAt(g.px, g.py);
@@ -2015,7 +2303,14 @@ void onClick(uint32_t button) {
                 else if (g.clickCount == 3) d.selectLine(p.line);
                 else d.setCursor(p, false);
             }
-            g.selecting = true; g.focus = 0; g.vim.lastInsertCh = 0; g.caretReset = Clock::now(); g.dirty = true;
+            g.selecting = true; g.focus = 0; g.vim.lastInsertCh = 0;
+            if (g.vim.enabled) {
+                g.vim.pending = 0; g.vim.count = 0; g.vim.opCount = 0;
+                if (g.clickCount == 3) g.vim.mode = t3::VimMode::VisualLine;
+                else if (d.hasSelection()) g.vim.mode = t3::VimMode::Visual;
+                else g.vim.mode = t3::VimMode::Normal;
+            }
+            g.caretReset = Clock::now(); g.dirty = true;
             break;
         }
         default: break;
@@ -2192,7 +2487,11 @@ void tick() {
         if (!handleKey(g.repeatKey)) g.repeatKey = 0;
         g.repeatAt = now + std::chrono::milliseconds(std::max(1, 1000 / std::max(1, g.kbRate)));
     }
-    if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.mdLayRev = ~0ull; g.dirty = true; }
+    static Clock::time_point lastColorCheck{};  // a stat per tick was a syscall per frame while scrolling/typing
+    if (now - lastColorCheck >= std::chrono::milliseconds(750)) {
+        lastColorCheck = now;
+        if (mtimeOf(colorsPath()) != g_colorsStamp) { loadColors(); g.mdLayRev = ~0ull; g.dirty = true; }
+    }
     if (g.band.step() | g.sideBand.step()) g.dirty = true;
     if (g.selecting && g.dialog == Dlg::None) {
         const double edge = 28, speed = 16;
@@ -2206,11 +2505,19 @@ void tick() {
         g.presTrans = std::min(1.0, std::chrono::duration<double>(now - g.presTransStart).count() / 0.22);
         g.dirty = true;
     }
-    if (!g.toast.empty()) g.dirty = true;
+    if (!g.toast.empty() && std::chrono::duration<double>(now - g.toastAt).count() > 4) { g.toast.clear(); g.dirty = true; }  // repaint only to expire it, not at 10 fps while shown
     {
         const bool blink = !(g.vim.enabled && g.vim.mode == t3::VimMode::Insert);
         const bool on = !blink || (std::chrono::duration_cast<std::chrono::milliseconds>(now - g.caretReset).count() / 530 % 2 == 0);
         if (on != g.caretOn) { g.caretOn = on; g.dirty = true; }
+    }
+    {
+        static Clock::time_point lastBackup{};
+        if (now - lastBackup >= std::chrono::seconds(2)) {
+            bool needs = false;
+            for (const auto& d : g.docs) if (d->modified) { needs = true; break; }
+            if (needs) { saveSession(); lastBackup = now; }
+        }
     }
 }
 
@@ -2281,17 +2588,22 @@ int run(int argc, char** argv) {
     if (pipe2(wake, O_CLOEXEC | O_NONBLOCK) < 0) return 1;
     g_wakeFd = wake[1];
     g.docs.push_back(std::make_shared<t3::Doc>());
-    if (g.restoreSession) restoreSession();
+    if (g.restoreSession) { restoreSession(); saveSession(); }
     for (int i = 1; i < argc; i++) openPath(argv[i]);
-    if (g.sideRoots.empty()) {
-        std::string initDir = !doc().path.empty() ? fs::path(doc().path).parent_path().string() : homeDir();
-        if (initDir.empty()) initDir = homeDir();
-        reivaults::add(g.sideVaults, initDir);
-        g.activeVaultPath = reivaults::canonicalDir(initDir);
-        syncRootsFromVaults();
+    if (!doc().path.empty()) followActiveFile();
+    else {
+        std::string initDir = homeDir();
+        std::error_code ec;
+        if (!initDir.empty() && fs::is_directory(initDir, ec)) {
+            g.sideRoots = {initDir};
+            g.sideSelDir = initDir;
+            g.activeVaultPath = initDir;
+        } else {
+            g.sideRoots.clear();
+            g.sideSelDir.clear();
+        }
+        readSideDir();
     }
-    g.sideSelDir = g.sideRoots.front();
-    readSideDir();
 
     std::signal(SIGTERM, onTermSignal);
     std::signal(SIGINT, onTermSignal);

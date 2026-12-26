@@ -571,7 +571,7 @@ void ccDrawDashboard(App& app, cairo_t* cr, PangoLayout* layout) {
 
     {
         const int total = app.updatesTotal;
-        wide(CcUpdates, "download-square", "Updates", total < 0 ? "Not checked" : total == 0 ? "Up to date" : std::to_string(total) + " pending", total > 0, false);
+        wide(CcUpdates, "download-square", "Updates", app.updatesChecking ? "Checking…" : total < 0 ? "Not checked" : total == 0 ? "Up to date" : std::to_string(total) + " pending", total > 0, false);
         wide(CcWall, "gallery", "Wallpaper", wallpaperTargetAvailable(app, C.wallpaperOutput) ? C.wallpaperOutput : "Pick one", false, false);
     }
 }

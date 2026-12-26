@@ -70,6 +70,7 @@
   "templateGtk": 1,
   "templateKde": 1,
   "templateFoot": 1,
+  "templateTmux": 1,
   "barClock": "outline",
   "fontFamily": "Google Sans Flex",
   "widgetStyles": "activewindow=plain,power=m3,tools=plain,network=plain,weather=outline,settings=pill,updates=plain,notifications=dot,battery=m3,volume=plain,launcher=plain,avatar=plain,visualizer=reflect,quickactions=plain,keyboard=badge,media=plain",

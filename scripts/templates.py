@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Templates: the shell's palette written for other programs (kitty, foot, gtk, kde).
+"""Templates: the shell's palette written for other programs (kitty, foot, tmux, gtk, kde).
 
   templates.py            writes every template that is switched on in Settings -> Appearance -> Templates
-  templates.py kitty      writes that one (kitty, foot, gtk or kde), whatever the switch says
+  templates.py kitty      writes that one (kitty, foot, tmux, gtk or kde), whatever the switch says
   templates.py --all      writes all of them (a dots installer can call this once the palette exists)
   templates.py --manifest prints, as JSON, every template: its config switch, the files it writes and what else it touches
 
 The folders follow XDG_* (and each file can be moved with REI_KITTY_THEME, REI_KITTY_CONF, REI_FOOT_THEMES, REI_FOOT_CONF,
-REI_GTK3_CSS, REI_GTK4_CSS, REI_KDE_SCHEME_DIR), so an installer can point every template where its own layout wants it.
+REI_TMUX_THEME, REI_TMUX_CONF, REI_GTK3_CSS, REI_GTK4_CSS, REI_KDE_SCHEME_DIR), so an installer can point every template where its own layout wants it.
 
 Each template is one function in TEMPLATES, switched on by a `template<Name>` key of config.json. To add one: write the function, add it to
 TEMPLATES, and add its switch to the Templates chip of the Settings (src/settings.cpp). The palette comes from the colors.json the shell
@@ -223,9 +223,11 @@ def shutil_which(name):
 # foot reads its theme from an include= line in foot.ini ([main]), and it ships its own themes — so the template writes no theme
 # file of its own: it points foot.ini's include= line at the shipped theme that matches the shell's theme (the ids of schemes/
 # mapped to foot's file names, with the dark/light file where foot splits them). A theme foot has no file for (Everforest, your
-# own schemes in ~/.local/share/rei/themes) leaves foot.ini alone, as does a wallpaper palette with no named theme. The file
-# you had is kept once as foot.ini.rei-backup. Open foot windows get the new theme's colours at once through OSC sequences read
-# from that theme file, and SIGUSR1/SIGUSR2 switches them to the section of the current mode.
+# own schemes in ~/.local/share/rei/themes) leaves the include= line alone, as does a wallpaper palette with no named theme —
+# but foot still launches tmux (shell=tmux; a plain shell stays `foot -- <command>`), keeps its CSI-u Shift+Return bindings
+# for tmux's extended keys, and gets term=xterm-256color when it has no term= at all. The file you had is kept once as
+# foot.ini.rei-backup. Open foot windows get the new theme's colours at once through OSC sequences read from that theme file,
+# and SIGUSR1/SIGUSR2 switches them to the section of the current mode.
 FOOT_THEMES = os.environ.get("REI_FOOT_THEMES") or "/usr/share/foot/themes"
 FOOT_CONF = os.environ.get("REI_FOOT_CONF") or CONFIG + "/foot/foot.ini"
 
@@ -271,13 +273,49 @@ def foot_theme_colors(path, dark):
     return sections.get(want) or sections.get("colors-light" if dark else "colors-dark") or {}
 
 
-def apply_foot(p, dark, theme=""):
-    path = foot_theme_file(theme, dark)
-    if not path:
-        return  # foot ships no theme for this one: foot.ini keeps whatever theme it has
-    include = "include=" + path
+FOOT_TEXT_BINDINGS = [r"\x1b[13;2u=Shift+Return", r"\x1b[13;4u=Mod1+Shift+Return"]  # CSI-u for Shift/Alt+Shift+Enter, so tmux (extended-keys, csi-u) can pass them to apps like OpenCode
 
-    # foot has to read the file: point foot.ini at it (nothing else in it is touched; the old file is kept once, next to it)
+
+def _foot_set(lines, key, value):
+    """Sets `key=value` at its first uncommented line, else under [main] (made at the top when missing); True when changed."""
+    want = key + "=" + value
+    for i, line in enumerate(lines):
+        if re.match(r"\s*" + key + r"\s*=", line):
+            if line.strip() == want:
+                return False
+            lines[i] = want
+            return True
+    main = next((i for i, line in enumerate(lines) if line.strip() == "[main]"), None)
+    if main is None:
+        lines[0:0] = ["[main]", want]
+    else:
+        lines.insert(main + 1, want)
+    return True
+
+
+def _foot_ensure_bindings(lines):
+    """Adds the CSI-u text bindings that are missing (into [text-bindings], or a new section at the end); True when changed."""
+    changed = False
+    for binding in FOOT_TEXT_BINDINGS:
+        if any(line.strip() == binding for line in lines):
+            continue
+        sec = next((i for i, line in enumerate(lines) if line.strip() == "[text-bindings]"), None)
+        if sec is None:
+            lines += ["", "[text-bindings]", binding]
+        else:
+            end = sec + 1
+            while end < len(lines) and not lines[end].strip().startswith("["):
+                end += 1
+            lines.insert(end, binding)
+        changed = True
+    return changed
+
+
+def apply_foot(p, dark, theme=""):
+    path = foot_theme_file(theme, dark)  # "" when foot ships no theme for this one: the include= line is then left alone
+
+    # foot has to read the file: point foot.ini at it, launch tmux in it and keep the CSI-u
+    # bindings (nothing else in it is touched; the old file is kept once, next to it)
     os.makedirs(os.path.dirname(FOOT_CONF), exist_ok=True)
     text = ""
     try:
@@ -285,31 +323,23 @@ def apply_foot(p, dark, theme=""):
             text = f.read()
     except OSError:
         text = None
-    if text is None:
+    lines = text.splitlines() if text is not None else ["[main]"]
+    changed = text is None
+    if path:
+        changed = _foot_set(lines, "include", path) or changed
+    changed = _foot_set(lines, "shell", "tmux") or changed
+    if not any(re.match(r"\s*term\s*=", line) for line in lines):  # only a missing term is filled in: foot's own default is xterm-256color, tmux's extkeys feature is named for it
+        changed = _foot_set(lines, "term", "xterm-256color") or changed
+    changed = _foot_ensure_bindings(lines) or changed
+    if changed:
+        if text and not os.path.exists(FOOT_CONF + ".rei-backup"):
+            with open(FOOT_CONF + ".rei-backup", "w", encoding="utf-8") as f:
+                f.write(text)
         with open(FOOT_CONF, "w", encoding="utf-8") as f:
-            f.write("[main]\n" + include + "\n")
-    else:
-        new, done, changed = [], False, False
-        for line in text.splitlines():
-            if not done and re.match(r"\s*include\s*=", line):
-                new.append(include)
-                done, changed = True, line.strip() != include
-            else:
-                new.append(line)
-        if not done:  # no include yet: it goes under [main] (or a [main] is made at the top)
-            main = next((i for i, line in enumerate(new) if line.strip() == "[main]"), None)
-            if main is None:
-                new = ["[main]", include] + new
-            else:
-                new.insert(main + 1, include)
-            changed = True
-        if changed:
-            if text and not os.path.exists(FOOT_CONF + ".rei-backup"):
-                with open(FOOT_CONF + ".rei-backup", "w", encoding="utf-8") as f:
-                    f.write(text)
-            with open(FOOT_CONF, "w", encoding="utf-8") as f:
-                f.write("\n".join(new) + ("\n" if text.endswith("\n") or not text else ""))
+            f.write("\n".join(lines) + ("\n" if text is None or not text or text.endswith("\n") else ""))
 
+    if not path:
+        return  # no shipped theme for this one: foot.ini (tmux shell included) is set above, its colours stay the user's
     # running foot windows take the colours at once: the theme as OSC sequences (foot reads OSC 4/10/11/12 like kitty does),
     # and the dark/light switch for the section of the current mode
     sec = foot_theme_colors(path, dark)
@@ -340,6 +370,58 @@ def apply_foot(p, dark, theme=""):
                 os.kill(int(pid), sig)
             except (OSError, ValueError):
                 pass
+
+
+# ---------------------------------------------------------------- tmux
+
+# tmux's colours live in their own generated file, like kitty's theme: ~/.config/tmux/tmux.conf
+# (the baseline the installer ships, installer/tmux/tmux.conf) sources it last, so a palette
+# change rewrites only colours — the user's keybindings and later lines in their own tmux.conf
+# are untouched and win. A pre-existing tmux.conf without the source line gets it appended
+# (absolute path: tmux expands neither ~ nor #{HOME} in a source-file name). A running tmux
+# server re-reads the theme file at once; with no server there is nothing to update.
+TMUX_THEME = os.environ.get("REI_TMUX_THEME") or STATE + "/rei/generated/tmux-theme.conf"
+TMUX_CONF = os.environ.get("REI_TMUX_CONF") or CONFIG + "/tmux/tmux.conf"
+
+
+def apply_tmux(p, dark, theme=""):
+    def g(key, fallback=None):  # the palette role, or its fallback role when the scheme lacks it
+        return p.get(key) or (p.get(fallback) if fallback else "")
+
+    lines = [
+        "# Generated by rei (scripts/templates.py): the shell's palette as tmux colours. Colours only —",
+        "# your tmux.conf keeps the keybindings; anything after the source-file line there wins over this.",
+        'set -g pane-border-style "fg=%s"' % g("outline_variant", "outline"),  # border
+        'set -g pane-active-border-style "fg=%s"' % g("primary"),  # primary: the focused pane
+        'set -g status-style "bg=default,fg=%s"' % g("on_surface_variant", "on_surface"),  # muted text on the terminal background
+        'set -g window-status-format "#[fg=%s,bg=%s]  #{b:pane_current_path} "' % (g("on_surface_variant", "on_surface"), g("background")),
+        'set -g window-status-current-format "#[fg=%s,bg=%s,bold] #{b:pane_current_path} "' % (g("on_tertiary", "background"), g("tertiary")),  # tertiary: the current window
+        'set -g mode-style "bg=%s,fg=%s"' % (g("secondary"), g("on_secondary", "background")),  # secondary: copy-mode / prompt
+        'set -g message-style "bg=%s,fg=%s"' % (g("primary"), g("on_primary", "background")),
+        'set -g message-command-style "bg=%s,fg=%s"' % (g("secondary"), g("on_secondary", "background")),
+    ]
+    os.makedirs(os.path.dirname(TMUX_THEME), exist_ok=True)
+    with open(TMUX_THEME, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    # tmux has to read the file: the source line goes into tmux.conf when it is not there
+    # (nothing else in it is touched; a missing file gets just that line — the installer ships the full baseline)
+    os.makedirs(os.path.dirname(TMUX_CONF), exist_ok=True)
+    try:
+        with open(TMUX_CONF, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        text = ""
+    source = "source-file -q " + TMUX_THEME
+    if "@TMUX_THEME@" in text:  # the shipped baseline, copied without the installer substituting the path
+        text = text.replace("@TMUX_THEME@", TMUX_THEME)
+        with open(TMUX_CONF, "w", encoding="utf-8") as f:
+            f.write(text)
+    elif TMUX_THEME not in text:
+        with open(TMUX_CONF, "w", encoding="utf-8") as f:
+            f.write(text + ("" if not text or text.endswith("\n") else "\n") + source + "\n")
+    # a running tmux server takes the colours at once (a no-op, silently, when none is running)
+    if shutil_which("tmux") and not os.environ.get("REI_NO_APPLY"):
+        subprocess.run(["tmux", "source-file", TMUX_THEME], capture_output=True)
 
 
 # ---------------------------------------------------------------- shared by gtk and kde
@@ -459,11 +541,12 @@ def apply_kde(p, dark, theme=""):
 # What each template is, for Settings and for an installer: id -> (config switch, what it writes, what else it touches).
 MANIFEST = {
     "kitty": {"switch": "templateKitty", "writes": [KITTY_THEME, KITTY_SEQUENCES], "touches": [KITTY_CONF + " (one include line, if missing)", "running kitty windows"]},
-    "foot": {"switch": "templateFoot", "writes": [FOOT_CONF], "touches": ["its include= line pointed at foot's shipped theme for the shell's theme (in " + FOOT_THEMES + "; the old file kept once as .rei-backup)", "running foot windows"]},
+    "foot": {"switch": "templateFoot", "writes": [FOOT_CONF], "touches": ["its include= line pointed at foot's shipped theme for the shell's theme (in " + FOOT_THEMES + "; the old file kept once as .rei-backup)", "shell=tmux and the CSI-u Shift+Return bindings in foot.ini", "running foot windows"]},
+    "tmux": {"switch": "templateTmux", "writes": [TMUX_THEME], "touches": [TMUX_CONF + " (one source-file line, if missing)", "running tmux server"]},
     "gtk": {"switch": "templateGtk", "writes": [GTK3_CSS, GTK4_CSS], "touches": ["the old file, copied once to <file>.rei-backup"]},
     "kde": {"switch": "templateKde", "writes": [KDE_SCHEME_DIR + "/" + KDE_NAME + ".colors", KDE_SCHEME_DIR + "/" + KDE_NAME + "2.colors (they alternate)"], "touches": ["plasma-apply-colorscheme " + KDE_NAME + " / " + KDE_NAME + "2"]},
 }
-TEMPLATES = {"kitty": apply_kitty, "foot": apply_foot, "gtk": apply_gtk, "kde": apply_kde}
+TEMPLATES = {"kitty": apply_kitty, "foot": apply_foot, "tmux": apply_tmux, "gtk": apply_gtk, "kde": apply_kde}
 
 
 

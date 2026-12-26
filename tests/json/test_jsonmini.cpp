@@ -70,6 +70,15 @@ int main() {
     check(!jsonmini::field("{\"a\": ", "a", v), "missing value fails");
     check(!jsonmini::arrayField("{\"a\": [\"x\"", "a", items), "unterminated array fails");
 
+    // Top-level keys are listed in order; nested keys are not.
+    const std::string cfg2 = "{\"known\": 1, \"nested\": {\"inner\": 2}, \"extraStr\": \"hi\", \"extraNum\": 7}";
+    const auto ks = jsonmini::keys(cfg2);
+    check(ks.size() == 4 && ks[0] == "known" && ks[1] == "nested" && ks[2] == "extraStr" && ks[3] == "extraNum", "keys lists top-level keys");
+    size_t pos = 0;
+    check(jsonmini::findKeyValue(cfg2, "extraNum", 0, pos), "findKeyValue finds unknown number");
+    check(jsonmini::field(cfg2, "extraNum", v) && v == "7", "unknown number value");
+    check(jsonmini::field(cfg2, "extraStr", v) && v == "hi", "unknown string value");
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

@@ -12,6 +12,7 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <unordered_map>
 
 #include "syntax.h"
 
@@ -59,6 +60,42 @@ inline bool validUtf8(const std::string& in, std::string* fixed = nullptr) {
     return ok;
 }
 inline bool isWordByte(unsigned char c) { return std::isalnum(c) || c == '_' || c >= 0x80; }
+// Case-insensitive (ASCII, like lowerStr) search without copying the haystack: `needleLow` must already be lowered.
+// Candidates are located with memchr (vectorised), so a scan costs a memory pass, not an allocation per line.
+inline bool ciMatchAt(const std::string& hay, const std::string& needleLow, size_t i) {
+    for (size_t k = 1; k < needleLow.size(); k++)
+        if (static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(hay[i + k]))) != static_cast<unsigned char>(needleLow[k])) return false;
+    return true;
+}
+inline size_t findCI(const std::string& hay, const std::string& needleLow, size_t from) {
+    if (needleLow.empty() || needleLow.size() > hay.size() || from > hay.size() - needleLow.size()) return std::string::npos;
+    const size_t lastStart = hay.size() - needleLow.size();
+    const unsigned char lo = static_cast<unsigned char>(needleLow[0]);
+    if (lo >= 0x80) {  // a non-ASCII first byte may also appear lowered from another byte: stay exact, scan plainly
+        for (size_t i = from; i <= lastStart; i++)
+            if (static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(hay[i]))) == lo && ciMatchAt(hay, needleLow, i)) return i;
+        return std::string::npos;
+    }
+    const unsigned char up = lo >= 'a' && lo <= 'z' ? static_cast<unsigned char>(lo - 'a' + 'A') : lo;
+    const char* data = hay.data();
+    for (size_t i = from; i <= lastStart;) {
+        const char* pLo = static_cast<const char*>(std::memchr(data + i, lo, lastStart - i + 1));
+        const char* pUp = up != lo ? static_cast<const char*>(std::memchr(data + i, up, lastStart - i + 1)) : nullptr;
+        const char* p = pUp && (!pLo || pUp < pLo) ? pUp : pLo;
+        if (!p) return std::string::npos;
+        i = static_cast<size_t>(p - data);
+        if (ciMatchAt(hay, needleLow, i)) return i;
+        i++;
+    }
+    return std::string::npos;
+}
+inline size_t rfindCI(const std::string& hay, const std::string& needleLow, size_t upto) {  // last match starting at or before `upto`
+    if (needleLow.empty() || needleLow.size() > hay.size()) return std::string::npos;
+    const size_t lastStart = std::min(upto, hay.size() - needleLow.size());
+    size_t found = std::string::npos;
+    for (size_t p = findCI(hay, needleLow, 0); p != std::string::npos && p <= lastStart; p = findCI(hay, needleLow, p + 1)) found = p;
+    return found;
+}
 // What a double click selects at `col`: the word around it, or one character when it is not a word.
 inline void wordBoundsAt(const std::string& s, int col, int& a, int& b) {
     a = b = std::clamp(col, 0, static_cast<int>(s.size()));
@@ -117,6 +154,23 @@ struct Doc {
     int lastKind = 0;                    // 1 typing, 2 backspace, 3 delete, 0 anything else: edits of the same kind in a row are one undo step
     std::vector<LineState> states{LineState{}};  // states[i]: the highlighter state at the start of line i (valid up to statesValid)
     size_t statesValid = 1;
+    std::vector<std::vector<uint8_t>> tokCache;  // highlighted tokens per line, valid where tokValid[i] (invalidated from the edited line down)
+    std::vector<char> tokValid;
+    std::unordered_map<size_t, size_t> lenFreq;  // how many lines have each byte length: longestLine without rescanning the document
+    size_t longestLine = 0;
+    int editLo = -1, editHi = -1, editCount = 0;  // lines touched since the window last consumed this (for its layout cache)
+
+    void addLen(size_t n) {
+        if (++lenFreq[n] == 1 && n > longestLine) longestLine = n;
+    }
+    void removeLen(size_t n) {
+        auto it = lenFreq.find(n);
+        if (it == lenFreq.end()) return;
+        if (--it->second == 0) {
+            lenFreq.erase(it);
+            if (n == longestLine) while (longestLine > 0 && lenFreq.find(longestLine) == lenFreq.end()) longestLine--;
+        }
+    }
 
     // ---- text ------------------------------------------------------------------------------------------------------------------------
     int lineCount() const { return static_cast<int>(lines.size()); }
@@ -146,6 +200,14 @@ struct Doc {
     Pos selStart() const { return cur < anchor ? cur : anchor; }
     Pos selEnd() const { return cur < anchor ? anchor : cur; }
     std::string selectedText() const { return hasSelection() ? textRange(selStart(), selEnd()) : std::string(); }
+    size_t selectedBytes() const {  // selectedText().size() without building the string
+        if (!hasSelection()) return 0;
+        const Pos a = clampPos(selStart()), b = clampPos(selEnd());
+        if (a.line == b.line) return static_cast<size_t>(b.col - a.col);
+        size_t n = lines[static_cast<size_t>(a.line)].size() - static_cast<size_t>(a.col) + 1;
+        for (int l = a.line + 1; l < b.line; l++) n += lines[static_cast<size_t>(l)].size() + 1;
+        return n + static_cast<size_t>(b.col);
+    }
 
     // The one way text changes: [a, b) is replaced by `text` (which may hold '\n'). Returns where the new text ends.
     Pos replaceRange(Pos a, Pos b, const std::string& text, bool record = true, int kind = 0) {
@@ -157,22 +219,37 @@ struct Doc {
         e.inserted = text;
         e.curBefore = cur;
         e.anchorBefore = anchor;
-        const std::string tail = lines[static_cast<size_t>(b.line)].substr(static_cast<size_t>(b.col));
-        const std::string head = lines[static_cast<size_t>(a.line)].substr(0, static_cast<size_t>(a.col));
-        std::vector<std::string> parts;
-        size_t from = 0;
-        for (size_t nl; (nl = text.find('\n', from)) != std::string::npos; from = nl + 1) parts.push_back(text.substr(from, nl - from));
-        parts.push_back(text.substr(from));
-        Pos end{a.line + static_cast<int>(parts.size()) - 1, 0};
-        end.col = (parts.size() == 1 ? static_cast<int>(head.size()) : 0) + static_cast<int>(parts.back().size());
-        parts.front() = head + parts.front();
-        parts.back() += tail;
-        lines.erase(lines.begin() + a.line, lines.begin() + b.line + 1);
-        lines.insert(lines.begin() + a.line, parts.begin(), parts.end());
+        Pos end;
+        if (a.line == b.line && text.find('\n') == std::string::npos) {
+            // The common case (typing, deleting): edit the one line in place. Erasing/inserting in the
+            // line vector would shift every following line on each keystroke of a large file.
+            removeLen(lines[static_cast<size_t>(a.line)].size());
+            lines[static_cast<size_t>(a.line)].replace(static_cast<size_t>(a.col), static_cast<size_t>(b.col - a.col), text);
+            addLen(lines[static_cast<size_t>(a.line)].size());
+            end = {a.line, a.col + static_cast<int>(text.size())};
+        } else {
+            const std::string tail = lines[static_cast<size_t>(b.line)].substr(static_cast<size_t>(b.col));
+            const std::string head = lines[static_cast<size_t>(a.line)].substr(0, static_cast<size_t>(a.col));
+            std::vector<std::string> parts;
+            size_t from = 0;
+            for (size_t nl; (nl = text.find('\n', from)) != std::string::npos; from = nl + 1) parts.push_back(text.substr(from, nl - from));
+            parts.push_back(text.substr(from));
+            end = {a.line + static_cast<int>(parts.size()) - 1, 0};
+            end.col = (parts.size() == 1 ? static_cast<int>(head.size()) : 0) + static_cast<int>(parts.back().size());
+            parts.front() = head + parts.front();
+            parts.back() += tail;
+            for (int l = a.line; l <= b.line; l++) removeLen(lines[static_cast<size_t>(l)].size());
+            for (const std::string& p : parts) addLen(p.size());
+            lines.erase(lines.begin() + a.line, lines.begin() + b.line + 1);
+            lines.insert(lines.begin() + a.line, parts.begin(), parts.end());
+        }
         e.end = end;
         invalidateFrom(a.line);
         modified = true;
         revision++;
+        editLo = editLo < 0 ? a.line : std::min(editLo, a.line);
+        editHi = std::max(editHi, end.line);
+        editCount++;
         if (record) {
             const auto now = std::chrono::steady_clock::now();
             const bool join = kind != 0 && kind == lastKind && now - lastEditAt < std::chrono::milliseconds(900) && !undoStack.empty() && redoStack.empty();
@@ -241,8 +318,9 @@ struct Doc {
         else {
             const std::string& s = lines[static_cast<size_t>(cur.line)];
             // in the indentation, one step removes a whole level of spaces
-            const std::string before = s.substr(0, static_cast<size_t>(cur.col));
-            if (cur.col > 0 && before.find_first_not_of(' ') == std::string::npos && cur.col % kTabWidth == 0) a = {cur.line, cur.col - kTabWidth};
+            bool allSpaces = cur.col > 0;
+            for (int i = 0; allSpaces && i < cur.col; i++) allSpaces = s[static_cast<size_t>(i)] == ' ';
+            if (allSpaces && cur.col % kTabWidth == 0) a = {cur.line, cur.col - kTabWidth};
             else a = {cur.line, prevCol(s, cur.col)};
         }
         replaceRange(a, cur, "", true, 2);
@@ -438,16 +516,19 @@ struct Doc {
         for (int k = 0; k <= total; k++) {
             const int l = forward ? (from.line + k) % total : ((from.line - k) % total + total) % total;
             const std::string& raw = lines[static_cast<size_t>(l)];
-            const std::string s = matchCase ? raw : lowerStr(raw);
             if (forward) {
                 size_t start = k == 0 ? static_cast<size_t>(from.col) : 0;
-                size_t p = s.find(n, start);
+                size_t p = matchCase ? raw.find(n, start) : findCI(raw, n, start);
                 if (k == total) { if (p != std::string::npos && static_cast<int>(p) < from.col) { found = {l, static_cast<int>(p)}; return true; } continue; }
                 if (p != std::string::npos) { found = {l, static_cast<int>(p)}; return true; }
             } else {
                 size_t p = std::string::npos;
-                if (k == 0) { if (from.col >= static_cast<int>(n.size())) p = s.rfind(n, static_cast<size_t>(from.col) - n.size()); }
-                else p = s.rfind(n);
+                if (matchCase) {
+                    if (k == 0) { if (from.col >= static_cast<int>(n.size())) p = raw.rfind(n, static_cast<size_t>(from.col) - n.size()); }
+                    else p = raw.rfind(n);
+                } else if (k == 0) {
+                    if (from.col >= static_cast<int>(n.size())) p = rfindCI(raw, n, static_cast<size_t>(from.col) - n.size());
+                } else p = rfindCI(raw, n, raw.size());
                 if (k == total) { if (p != std::string::npos && static_cast<int>(p) >= from.col) { found = {l, static_cast<int>(p)}; return true; } continue; }
                 if (p != std::string::npos) { found = {l, static_cast<int>(p)}; return true; }
             }
@@ -459,8 +540,8 @@ struct Doc {
         const std::string n = matchCase ? needle : lowerStr(needle);
         int count = 0;
         for (const std::string& raw : lines) {
-            const std::string s = matchCase ? raw : lowerStr(raw);
-            for (size_t p = s.find(n); p != std::string::npos; p = s.find(n, p + n.size())) count++;
+            if (matchCase) { for (size_t p = raw.find(n); p != std::string::npos; p = raw.find(n, p + n.size())) count++; }
+            else { for (size_t p = findCI(raw, n, 0); p != std::string::npos; p = findCI(raw, n, p + n.size())) count++; }
         }
         return count;
     }
@@ -474,8 +555,7 @@ struct Doc {
         for (int l = 0; l < lineCount(); l++) {
             int from = 0;
             while (true) {
-                const std::string s = matchCase ? lines[static_cast<size_t>(l)] : lowerStr(lines[static_cast<size_t>(l)]);
-                const size_t p = s.find(n, static_cast<size_t>(from));
+                const size_t p = matchCase ? lines[static_cast<size_t>(l)].find(n, static_cast<size_t>(from)) : findCI(lines[static_cast<size_t>(l)], n, static_cast<size_t>(from));
                 if (p == std::string::npos) break;
                 replaceRange({l, static_cast<int>(p)}, {l, static_cast<int>(p + n.size())}, with, true, 0);
                 undoStack.back().group = g;
@@ -492,6 +572,9 @@ struct Doc {
     void invalidateFrom(int line) {
         states.resize(static_cast<size_t>(lineCount()) + 1);
         statesValid = std::min(statesValid, static_cast<size_t>(line) + 1);
+        tokCache.resize(static_cast<size_t>(lineCount()));
+        tokValid.resize(static_cast<size_t>(lineCount()));
+        std::fill(tokValid.begin() + std::clamp(line, 0, lineCount()), tokValid.end(), char{0});
     }
     void ensureStates(int upToLine) {
         states.resize(static_cast<size_t>(lineCount()) + 1);
@@ -502,8 +585,15 @@ struct Doc {
         }
     }
     void tokens(int line, std::vector<uint8_t>& out) {
-        ensureStates(line);
-        highlightLine(*lang, lines[static_cast<size_t>(line)], states[static_cast<size_t>(line)], out);
+        if (line < 0 || line >= lineCount()) { out.clear(); return; }
+        tokCache.resize(static_cast<size_t>(lineCount()));
+        tokValid.resize(static_cast<size_t>(lineCount()));
+        if (!tokValid[static_cast<size_t>(line)]) {
+            ensureStates(line);
+            highlightLine(*lang, lines[static_cast<size_t>(line)], states[static_cast<size_t>(line)], tokCache[static_cast<size_t>(line)]);
+            tokValid[static_cast<size_t>(line)] = 1;
+        }
+        out = tokCache[static_cast<size_t>(line)];
     }
     void detect() { lang = &detectLanguage(path, lines.empty() ? "" : lines[0]); invalidateFrom(0); }
     void detectIndent() {
@@ -560,6 +650,13 @@ struct Doc {
         cur = anchor = {0, 0};
         statesValid = 1;
         states.assign(1, LineState{});
+        tokCache.clear();
+        tokValid.clear();
+        lenFreq.clear();
+        longestLine = 0;
+        for (const std::string& l : lines) addLen(l.size());
+        editLo = editHi = -1;
+        editCount = 0;
         detect();
         detectIndent();
         return true;

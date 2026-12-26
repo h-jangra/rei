@@ -57,6 +57,7 @@
 #include "../uimetric.h"
 #include "../shellfont.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "drivesmodel.h"
 #include "gitmodel.h"
 #include "xdg-shell-client-protocol.h"
 
@@ -107,7 +108,7 @@ struct AddressHints {
 enum class IconStyle { Classic, Manila, Tonal, Stack, Squircle, Expressive };  // how folders and files are drawn
 
 // One entry of the right-click menu; an entry with `children` opens a second panel beside it.
-enum class Act { AddPlace, RemovePlace, ResetPlaces, TogglePlacesView, OpenPlace, Open, OpenWith, OpenWithSetDefault, OpenWithCustom, OtherApplications, RunExecutable, SetView, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
+enum class Act { AddPlace, RemovePlace, ResetPlaces, TogglePlacesView, OpenPlace, EjectDrive, Open, OpenWith, OpenWithSetDefault, OpenWithCustom, OtherApplications, RunExecutable, SetView, SetDefaultSort, DefaultSortOrder, FoldersFirst, HiddenLast, CopyToPane, MoveToPane, Cut, Copy, CopyPath, CopyFolderPath, EditLocation, Undo, CopyPlacePath, CopyNames, Duplicate, NewWindow, Terminal, Paste, Rename, Trash, Delete, Restore, EmptyTrash, NewFolder, NewFile, Convert, Compress, Extract, ExtractHere, SelectAll, Refresh, Hidden, ToggleFavorite, FavoritesFirst, SetIconStyle, SetFolderColor, MenuBack, SaveFolderView, None };
 struct MenuItem {
     std::string label;
     const char* icon = "";
@@ -163,7 +164,7 @@ struct Pane : FolderView {
     std::shared_ptr<StatusProbe> statusProbe = std::make_shared<StatusProbe>();
     uint64_t statusSerial = 0;
     bool selectionDirty = true, statusPending = false, sizePending = false, sizePartial = false;
-    uint64_t selectionBytes = 0;
+    uint64_t selectionBytes = 0, visibleBytes = 0;  // visibleBytes: the plain files of the view (folders have no cheap size)
     size_t visibleFolders = 0, selectionFolders = 0, selectionFiles = 0;
     std::string selectionName, selectionType;
     fs::space_info space{};
@@ -245,6 +246,7 @@ struct App {
     Clock::time_point caretReset = Clock::now();
     std::vector<std::string> clip;
     bool clipCut = false;
+    std::vector<UndoEntry> undoStack;  // finished file operations, newest last (Ctrl+Z); in memory only, like the clipboard
 
     // The preview that Space opens (src/files/preview.h).
     textsel::Clicks fieldClicks;   // the clicks on a one-line field (double: a word, triple: all)
@@ -308,8 +310,8 @@ struct App {
     std::string toast;
     Clock::time_point toastAt{};
 
-    std::vector<Place> places, drives;   // places: the ones the user can edit (add, remove, reorder with a long press)
-    // A long press on a place picks it up: it follows the pointer and the others make room; letting go drops it there.
+    std::vector<Place> places, drives;   // places: the ones the user can edit (add, remove, reorder by dragging)
+    // Dragging a place (or holding it) picks it up: it follows the pointer and the others make room; letting go drops it there.
     int pressedPlace = -1;               // the row of the sidebar under the button (-1 none, -2 the press was cancelled)
     Clock::time_point pressAt{};
     double pressX = 0, pressY = 0;

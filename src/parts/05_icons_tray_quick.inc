@@ -754,15 +754,11 @@ void trayTogglePin(App& app, const std::string& id) {
     if (setConfig(app, "trayExceptions", v.empty() ? "-" : v).empty()) { applyConfig(app); drawAll(app); }
 }
 
-std::string cmdFirstLine(const std::string& cmd) {
-    std::string out;
-    // shortcut: a hung helper (e.g. wpctl when PipeWire is stuck) must not block the shell forever
-    if (FILE* f = popen(("timeout 1s " + cmd).c_str(), "r")) {
-        char buf[256];
-        if (fgets(buf, sizeof buf, f)) out = buf;
-        pclose(f);
-    }
-    while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
+std::string cmdFirstLine(const std::vector<std::string>& argv) {
+    std::string out = captureArgv(argv, "", 65536, 1000);
+    const size_t nl = out.find('\n');
+    if (nl != std::string::npos) out.resize(nl);
+    while (!out.empty() && (out.back() == '\r' || out.back() == ' ')) out.pop_back();
     return out;
 }
 bool recSafeName(const std::string& n) {
@@ -785,12 +781,12 @@ void recAudioCleanup() {
     if (any || access(recModulesFile().c_str(), F_OK) == 0) std::remove(recModulesFile().c_str());
 }
 std::string recMixedSource() {
-    const std::string sink = cmdFirstLine("pactl get-default-sink 2>/dev/null"), mic = cmdFirstLine("pactl get-default-source 2>/dev/null");
+    const std::string sink = cmdFirstLine({"pactl","get-default-sink"}), mic = cmdFirstLine({"pactl","get-default-source"});
     if (!recSafeName(sink) || !recSafeName(mic)) return "";
-    const std::string m1 = cmdFirstLine("pactl load-module module-null-sink sink_name=rei_rec sink_properties=device.description=rei-recording 2>/dev/null");
+    const std::string m1 = cmdFirstLine({"pactl","load-module","module-null-sink","sink_name=rei_rec","sink_properties=device.description=rei-recording"});
     if (m1.empty()) return "";
-    const std::string m2 = cmdFirstLine("pactl load-module module-loopback source=" + sink + ".monitor sink=rei_rec latency_msec=30 2>/dev/null");
-    const std::string m3 = cmdFirstLine("pactl load-module module-loopback source=" + mic + " sink=rei_rec latency_msec=30 2>/dev/null");
+    const std::string m2 = cmdFirstLine({"pactl","load-module","module-loopback","source=" + sink + ".monitor","sink=rei_rec","latency_msec=30"});
+    const std::string m3 = cmdFirstLine({"pactl","load-module","module-loopback","source=" + mic,"sink=rei_rec","latency_msec=30"});
     std::filesystem::create_directories(std::filesystem::path(recModulesFile()).parent_path());
     std::ofstream f(recModulesFile(), std::ios::trunc);
     for (const std::string& m : {m1, m2, m3}) if (!m.empty()) f << m << "\n";
@@ -871,7 +867,7 @@ void startRecording(App& app, const std::string& geometry = "", const std::strin
         audioDev = recMixedSource();
         if (audioDev.empty()) audioDev = "-";
     } else if (wantDesktop) {
-        const std::string sink = cmdFirstLine("pactl get-default-sink 2>/dev/null");
+        const std::string sink = cmdFirstLine({"pactl","get-default-sink"});
         if (recSafeName(sink)) audioDev = sink + ".monitor";
     } else if (wantMic) audioDev = "-";
     if (wantDesktop && (audioDev.empty() || audioDev == "-"))
@@ -994,11 +990,11 @@ void pickAccent(bool asPatternBackground = false) {
 }
 
 std::string readPerfProfile() {
-    const std::string out = cmdFirstLine("busctl --system get-property net.hadess.PowerProfiles /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2>/dev/null");
+    const std::string out = cmdFirstLine({"busctl","--system","get-property","net.hadess.PowerProfiles","/net/hadess/PowerProfiles","net.hadess.PowerProfiles","ActiveProfile"});
     const size_t a = out.find('"'), b = out.rfind('"');
     return a != std::string::npos && b > a ? out.substr(a + 1, b - a - 1) : "";
 }
-bool readMicMuted() { return cmdFirstLine("wpctl get-volume @DEFAULT_AUDIO_SOURCE@ 2>/dev/null").find("MUTED") != std::string::npos; }
+bool readMicMuted() { return cmdFirstLine({"wpctl","get-volume","@DEFAULT_AUDIO_SOURCE@"}).find("MUTED") != std::string::npos; }
 
 void openQrCard(App& app, const std::string& text);  // (14w_qr_card.inc)
 void closeQrCard(App& app);

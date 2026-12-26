@@ -120,11 +120,16 @@ static char* run_chooser(const Options* o, int save, const char* title) {
     char* folder = NULL;
     if (o->file) {
         folder = strdup(o->file);
-        char* slash = strrchr(folder, '/');
-        if (slash && slash != folder) *slash = 0;
+        if (folder) {
+            char* slash = strrchr(folder, '/');
+            if (slash && slash != folder) *slash = 0;
+        }
     } else if (o->folder) folder = strdup(o->folder);
     const char* name = o->name;
-    if (!name && o->file && strrchr(o->file, '/')) name = strrchr(o->file, '/') + 1;
+    if (!name && o->file) {
+        const char* slash = strrchr(o->file, '/');
+        if (slash) name = slash + 1;
+    }
 
     const char* argv[MAX_ARGS];
     int n = 0;
@@ -263,10 +268,14 @@ static char* uri_to_path(const char* uri) {
     char* p = path;
     for (; *uri; ++uri) {
         unsigned value;
-        if (uri[0] == '%' && uri[1] && uri[2] && sscanf(uri + 1, "%2x", &value) == 1) { *p++ = (char)value; uri += 2; }
-        else *p++ = *uri;
+        if (uri[0] == '%' && uri[1] && uri[2] && sscanf(uri + 1, "%2x", &value) == 1) {
+            if (value == 0) { free(path); return NULL; }
+            *p++ = (char)value;
+            uri += 2;
+        } else *p++ = *uri;
     }
     *p = 0;
+    if (path[0] != '/' || strchr(path, '\0') != p) { free(path); return NULL; }
     return path;
 }
 

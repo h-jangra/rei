@@ -8,6 +8,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
@@ -16,10 +17,17 @@ namespace t3 {
 enum Tok : uint8_t { TPlain, TKeyword, TType, TFunction, TString, TNumber, TComment, TPreproc, TAttr, TTag, THeading, TEmphasis, TAdded, TRemoved, TCount };
 enum class Style { Plain, C, Python, Shell, Lua, Json, Markup, Css, Markdown, Yaml, Ini, Sql, Make, Diff };
 
+// Transparent string hash: keyword lookup by string_view, no temporary string per identifier.
+struct WordHash {
+    using is_transparent = void;
+    size_t operator()(std::string_view v) const noexcept { return std::hash<std::string_view>{}(v); }
+};
+using WordSet = std::unordered_set<std::string, WordHash, std::equal_to<>>;
+
 struct Lang {
     std::string name;
     Style style = Style::Plain;
-    std::unordered_set<std::string> keywords, types;
+    WordSet keywords, types;
     std::string lineComment, blockOpen, blockClose;  // "//", "/*", "*/"
     bool caseInsensitive = false, backtickStrings = false, preproc = false, firstWordIsFunction = false, macroBang = false;
 };
@@ -33,8 +41,8 @@ struct LineState {
     bool operator!=(const LineState& o) const { return !(*this == o); }
 };
 
-inline std::unordered_set<std::string> words(const char* list) {
-    std::unordered_set<std::string> out;
+inline WordSet words(const char* list) {
+    WordSet out;
     std::istringstream in(list);
     std::string w;
     while (in >> w) out.insert(w);
@@ -101,8 +109,11 @@ inline const std::map<std::string, Lang>& languages() {
         add("markdown", "Markdown", Style::Markdown, "", "", "", "", "");
         add("yaml", "YAML", Style::Yaml, "true false null yes no on off True False", "", "#", "", "");
         add("ini", "INI", Style::Ini, "true false yes no on off null", "", "#", "", "");
+        m["ini"].caseInsensitive = true;  // highlightIni looked its words up lowered
         add("toml", "TOML", Style::Ini, "true false", "", "#", "", "");
+        m["toml"].caseInsensitive = true;
         add("conf", "Config", Style::Ini, "true false yes no on off", "", "#", "", "");
+        m["conf"].caseInsensitive = true;
         add("sql", "SQL", Style::Sql, "select from where and or not in is null as join left right inner outer full cross on group by order having limit offset insert into values update set delete create alter drop table index view database schema primary key foreign references default unique check constraint distinct union all case when then else end exists between like ilike asc desc begin commit rollback transaction with returning if",
             "int integer bigint smallint serial text varchar char boolean bool date time timestamp timestamptz numeric decimal float real double json jsonb uuid blob", "--", "/*", "*/");
         m["sql"].caseInsensitive = true;
@@ -154,8 +165,17 @@ inline bool identChar(unsigned char c) { return std::isalnum(c) || c == '_' || c
 inline bool startsWith(const std::string& s, size_t i, const std::string& p) { return !p.empty() && s.compare(i, p.size(), p) == 0; }
 inline void paint(std::vector<uint8_t>& out, size_t from, size_t to, Tok t) { for (size_t i = from; i < to && i < out.size(); i++) out[i] = t; }
 inline size_t skipSpaces(const std::string& s, size_t i) { while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) i++; return i; }
-inline bool isWordKeyword(const Lang& l, const std::string& w) { return l.keywords.count(l.caseInsensitive ? lowerStr(w) : w) > 0; }
-inline bool isWordType(const Lang& l, const std::string& w) { return l.types.count(l.caseInsensitive ? lowerStr(w) : w) > 0; }
+inline bool wordIn(const WordSet& set, bool ci, std::string_view w) {
+    if (!ci) return set.find(w) != set.end();
+    if (w.size() < 48) {
+        char buf[48];
+        for (size_t i = 0; i < w.size(); i++) buf[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(w[i])));
+        return set.find(std::string_view(buf, w.size())) != set.end();
+    }
+    return set.find(lowerStr(std::string(w))) != set.end();
+}
+inline bool isWordKeyword(const Lang& l, std::string_view w) { return wordIn(l.keywords, l.caseInsensitive, w); }
+inline bool isWordType(const Lang& l, std::string_view w) { return wordIn(l.types, l.caseInsensitive, w); }
 // A number starting at i: digits, hex, floats, exponents, suffixes. Returns its end.
 inline size_t numberEnd(const std::string& s, size_t i) {
     size_t j = i;
@@ -248,7 +268,7 @@ inline LineState highlightC(const Lang& l, const std::string& s, LineState st, s
         if (identStart(c)) {
             size_t e = i;
             while (e < s.size() && identChar(static_cast<unsigned char>(s[e]))) e++;
-            const std::string w = s.substr(i, e - i);
+            const std::string_view w(s.data() + i, e - i);
             const size_t next = skipSpaces(s, e);
             Tok t = TPlain;
             if (isWordKeyword(l, w)) t = TKeyword;
@@ -281,7 +301,7 @@ inline LineState highlightPython(const Lang& l, const std::string& s, LineState 
     };
     if (st.mode == MTripleDouble) { if (!tripleEnd('"')) return st; st.mode = MNormal; }
     else if (st.mode == MTripleSingle) { if (!tripleEnd('\'')) return st; st.mode = MNormal; }
-    std::string prev;  // the word before the current one (def NAME, class NAME)
+    std::string_view prev;  // the word before the current one (def NAME, class NAME)
     while (i < s.size()) {
         const unsigned char c = static_cast<unsigned char>(s[i]);
         if (c == '#') { paint(out, i, s.size(), TComment); break; }
@@ -312,7 +332,7 @@ inline LineState highlightPython(const Lang& l, const std::string& s, LineState 
         if (identStart(c)) {
             size_t e = i;
             while (e < s.size() && identChar(static_cast<unsigned char>(s[e]))) e++;
-            const std::string w = s.substr(i, e - i);
+            const std::string_view w(s.data() + i, e - i);
             const size_t next = skipSpaces(s, e);
             Tok t = TPlain;
             if (prev == "def") t = TFunction;
@@ -367,7 +387,7 @@ inline LineState highlightShell(const Lang& l, const std::string& s, LineState s
             size_t e = i;
             if (c == '-') { e++; while (e < s.size() && (identChar(static_cast<unsigned char>(s[e])) || s[e] == '-')) e++; paint(out, i, e, TAttr); i = e; wordStart = false; continue; }
             while (e < s.size() && (identChar(static_cast<unsigned char>(s[e])) || s[e] == '-' || s[e] == '.')) e++;
-            const std::string w = s.substr(i, e - i);
+            const std::string_view w(s.data() + i, e - i);
             Tok t = TPlain;
             if (isWordKeyword(l, w)) t = TKeyword;
             else if (isWordType(l, w) || (command && w.find('/') == std::string::npos)) t = command ? TFunction : TType;
@@ -445,7 +465,7 @@ inline LineState highlightLua(const Lang& l, const std::string& s, LineState st,
         if (identStart(c)) {
             size_t e = i;
             while (e < s.size() && identChar(static_cast<unsigned char>(s[e]))) e++;
-            const std::string w = s.substr(i, e - i);
+            const std::string_view w(s.data() + i, e - i);
             const size_t next = skipSpaces(s, e);
             Tok t = isWordKeyword(l, w) ? TKeyword : isWordType(l, w) ? TType : (next < s.size() && (s[next] == '(' || s[next] == '"' || s[next] == '{')) ? TFunction : TPlain;
             paint(out, i, e, t);
@@ -489,7 +509,7 @@ inline LineState highlightJson(const Lang& l, const std::string& s, LineState st
         if (std::isalpha(c)) {
             size_t e = i;
             while (e < s.size() && std::isalpha(static_cast<unsigned char>(s[e]))) e++;
-            if (isWordKeyword(l, s.substr(i, e - i))) paint(out, i, e, TKeyword);
+            if (isWordKeyword(l, std::string_view(s.data() + i, e - i))) paint(out, i, e, TKeyword);
             i = e;
             continue;
         }
@@ -567,7 +587,8 @@ inline LineState highlightCss(const Lang& l, const std::string& s, LineState st,
         i = e + 2;
         st.mode = MNormal;
     }
-    const bool hasBrace = s.find('{') != std::string::npos;
+    const size_t bracePos = s.find('{');
+    const bool hasBrace = bracePos != std::string::npos;
     while (i < s.size()) {
         const unsigned char c = static_cast<unsigned char>(s[i]);
         if (!l.lineComment.empty() && startsWith(s, i, l.lineComment)) { paint(out, i, s.size(), TComment); break; }
@@ -604,11 +625,11 @@ inline LineState highlightCss(const Lang& l, const std::string& s, LineState st,
             if (e == i) { i++; continue; }
             const size_t next = skipSpaces(s, e);
             Tok t = TPlain;
-            if (next < s.size() && s[next] == ':' && !(next + 1 < s.size() && s[next + 1] == ':') && (!hasBrace || s.find('{') < i) && c != '.' && c != '#') t = TAttr;  // property: value
+            if (next < s.size() && s[next] == ':' && !(next + 1 < s.size() && s[next + 1] == ':') && (!hasBrace || bracePos < i) && c != '.' && c != '#') t = TAttr;  // property: value
             else if (c == '.' || c == '#') t = TType;
             else if (next < s.size() && s[next] == '(') t = TFunction;
-            else if (!hasBrace || s.find('{') > i) t = TTag;
-            if (t == TTag && s.find(':', e) != std::string::npos && s.find('{') == std::string::npos && s.find(';') != std::string::npos) t = TPlain;  // a value
+            else if (!hasBrace || bracePos > i) t = TTag;
+            if (t == TTag && s.find(':', e) != std::string::npos && !hasBrace && s.find(';') != std::string::npos) t = TPlain;  // a value
             paint(out, i, e, t);
             i = e;
             continue;
@@ -667,7 +688,7 @@ inline LineState highlightYaml(const Lang& l, const std::string& s, LineState st
         if (std::isalpha(c)) {
             size_t e = i;
             while (e < s.size() && std::isalpha(static_cast<unsigned char>(s[e]))) e++;
-            if (isWordKeyword(l, s.substr(i, e - i)) && (i == 0 || s[i - 1] == ' ')) paint(out, i, e, TKeyword);
+            if (isWordKeyword(l, std::string_view(s.data() + i, e - i)) && (i == 0 || s[i - 1] == ' ')) paint(out, i, e, TKeyword);
             i = e;
             continue;
         }
@@ -700,7 +721,7 @@ inline LineState highlightIni(const Lang& l, const std::string& s, LineState st,
         if (std::isalpha(c)) {
             size_t e = i;
             while (e < s.size() && std::isalpha(static_cast<unsigned char>(s[e]))) e++;
-            if (isWordKeyword(l, lowerStr(s.substr(i, e - i))) && (i == 0 || !identChar(static_cast<unsigned char>(s[i - 1])))) paint(out, i, e, TKeyword);
+            if (isWordKeyword(l, std::string_view(s.data() + i, e - i)) && (i == 0 || !identChar(static_cast<unsigned char>(s[i - 1])))) paint(out, i, e, TKeyword);
             i = e;
             continue;
         }
@@ -734,7 +755,7 @@ inline LineState highlightSql(const Lang& l, const std::string& s, LineState st,
         if (identStart(c)) {
             size_t e = i;
             while (e < s.size() && identChar(static_cast<unsigned char>(s[e]))) e++;
-            const std::string w = s.substr(i, e - i);
+            const std::string_view w(s.data() + i, e - i);
             const size_t next = skipSpaces(s, e);
             Tok t = isWordKeyword(l, w) ? TKeyword : isWordType(l, w) ? TType : (next < s.size() && s[next] == '(') ? TFunction : TPlain;
             paint(out, i, e, t);
@@ -754,7 +775,7 @@ inline LineState highlightMake(const Lang& l, const std::string& s, LineState st
     if (!cmake && !docker && s[0] != '\t' && s[0] != '#') {  // target: deps
         size_t e = i;
         while (e < s.size() && !std::isspace(static_cast<unsigned char>(s[e])) && s[e] != ':' && s[e] != '=') e++;
-        if (e < s.size() && s[e] == ':' && !(e + 1 < s.size() && s[e + 1] == '=')) { if (!isWordKeyword(l, s.substr(i, e - i))) { paint(out, i, e, TFunction); i = e + 1; } }
+        if (e < s.size() && s[e] == ':' && !(e + 1 < s.size() && s[e + 1] == '=')) { if (!isWordKeyword(l, std::string_view(s.data() + i, e - i))) { paint(out, i, e, TFunction); i = e + 1; } }
         else if (e < s.size() && (s[e] == '=' || (s[e] == ':' && e + 1 < s.size() && s[e + 1] == '='))) { paint(out, i, e, TAttr); }
     }
     while (i < s.size()) {
@@ -773,7 +794,7 @@ inline LineState highlightMake(const Lang& l, const std::string& s, LineState st
             size_t e = i;
             while (e < s.size() && (identChar(static_cast<unsigned char>(s[e])) || s[e] == '.' || (s[e] == '-' && e > i))) e++;
             if (e == i) { i++; continue; }
-            const std::string w = s.substr(i, e - i);
+            const std::string_view w(s.data() + i, e - i);
             const size_t next = skipSpaces(s, e);
             Tok t = isWordKeyword(l, w) ? TKeyword : isWordType(l, w) ? TType : (cmake && next < s.size() && s[next] == '(') ? TFunction : TPlain;
             if (docker && i == skipSpaces(s, 0) && t == TPlain) t = TPlain;

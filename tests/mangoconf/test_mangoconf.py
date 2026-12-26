@@ -31,6 +31,8 @@ for name, text in {
         f.write(text)
 os.environ["REI_FOOT_THEMES"] = THEMES
 os.environ["REI_FOOT_CONF"] = os.path.join(TMP, "foot.ini")
+os.environ["REI_TMUX_THEME"] = os.path.join(TMP, "tmux-theme.conf")
+os.environ["REI_TMUX_CONF"] = os.path.join(TMP, "tmux", "tmux.conf")
 os.environ["XDG_CONFIG_HOME"] = os.path.join(TMP, "config")
 os.environ["XDG_STATE_HOME"] = os.path.join(TMP, "state")
 os.environ.pop("MANGO_INSTANCE_SIGNATURE", None)
@@ -244,15 +246,101 @@ class FootThemeTests(unittest.TestCase):
         self.assertEqual(tpl.foot_theme_file("../../../etc/passwd", True), "")
         self.assertEqual(tpl.foot_theme_file("a/b", True), "")
 
-    def test_light_nord_leaves_foot_ini_alone(self):
+    def test_light_nord_gets_tmux_shell_but_no_include(self):
+        # nord is dark-only, so light mode has no shipped theme to point include= at —
+        # but foot still launches tmux, with CSI-u Shift+Return and a term when missing
         conf = os.path.join(TMP, "foot.ini")
         with open(conf, "w", encoding="utf-8") as f:
             f.write("[main]\nfont=Foo\n")
         tpl.FOOT_CONF = conf
         tpl.apply_foot({}, False, "nord")
         with open(conf, encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("include=", text)
+        self.assertIn("font=Foo\n", text)
+        self.assertIn("shell=tmux\n", text)
+        self.assertIn("term=xterm-256color\n", text)
+        self.assertIn("[text-bindings]\n", text)
+        self.assertIn("\\x1b[13;2u=Shift+Return\n", text)
+        with open(conf + ".rei-backup", encoding="utf-8") as f:
             self.assertEqual(f.read(), "[main]\nfont=Foo\n")
-        self.assertFalse(os.path.exists(conf + ".rei-backup"))
+        # running it again changes nothing (and keeps one backup)
+        tpl.apply_foot({}, False, "nord")
+        with open(conf, encoding="utf-8") as f:
+            self.assertEqual(f.read(), text)
+        with open(conf + ".rei-backup", encoding="utf-8") as f:
+            self.assertEqual(f.read(), "[main]\nfont=Foo\n")
+
+    def test_shipped_foot_ini_changes_only_the_include_line(self):
+        # installer/foot/foot.ini is installed as-is: shell=tmux and the bindings are already in it,
+        # so switching the theme rewrites the include= line and nothing else
+        conf = os.path.join(TMP, "foot-shipped.ini")
+        with open(os.path.join(ROOT, "installer", "foot", "foot.ini"), encoding="utf-8") as f:
+            shipped = f.read()
+        with open(conf, "w", encoding="utf-8") as f:
+            f.write(shipped)
+        tpl.FOOT_CONF = conf
+        tpl.apply_foot({}, True, "catppuccin")
+        with open(conf, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        want = shipped.splitlines()
+        self.assertEqual(len(lines), len(want))
+        changed = [(a, b) for a, b in zip(want, lines) if a != b]
+        self.assertEqual(changed, [("include=/usr/share/foot/themes/tokyonight-night",
+                                     "include=" + os.path.join(THEMES, "catppuccin-mocha"))])
+        self.assertIn("shell=tmux", lines)
+
+    def test_tmux_shell_replaces_an_existing_shell_line(self):
+        conf = os.path.join(TMP, "foot-shell.ini")
+        with open(conf, "w", encoding="utf-8") as f:
+            f.write("[main]\nshell=/bin/bash\nterm=xterm-256color\n\n[text-bindings]\n\\x1b[13;2u=Shift+Return\n")
+        tpl.FOOT_CONF = conf
+        tpl.apply_foot({}, True, "nord")
+        with open(conf, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("shell=tmux\n", text)
+        self.assertNotIn("/bin/bash", text)
+        self.assertIn("include=" + os.path.join(THEMES, "nord") + "\n", text)
+        self.assertNotIn("include=include=", text)
+        self.assertEqual(text.count("\\x1b[13;2u=Shift+Return"), 1)  # the binding already there is not duplicated
+
+
+class TmuxThemeTests(unittest.TestCase):
+    PALETTE = {"primary": "#7aa2f7", "on_primary": "#16161e", "secondary": "#7dcfff", "on_secondary": "#16161e",
+               "tertiary": "#bb9af7", "on_tertiary": "#16161e", "background": "#1a1b26", "on_surface": "#c0caf5",
+               "on_surface_variant": "#a9b1d6", "outline": "#565f89", "outline_variant": "#3b4261"}
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(dir=TMP)
+        tpl.TMUX_THEME = os.path.join(self.dir, "tmux-theme.conf")
+        tpl.TMUX_CONF = os.path.join(self.dir, "tmux.conf")
+        os.environ["REI_NO_APPLY"] = "1"  # no live tmux server is touched by the tests
+
+    def tearDown(self):
+        os.environ.pop("REI_NO_APPLY", None)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_theme_file_maps_the_palette(self):
+        tpl.apply_tmux(dict(self.PALETTE), True, "tokyonight")
+        with open(tpl.TMUX_THEME, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn('pane-active-border-style "fg=#7aa2f7"', text)  # primary
+        self.assertIn('pane-border-style "fg=#3b4261"', text)  # border
+        self.assertIn('window-status-current-format "#[fg=#16161e,bg=#bb9af7,bold]', text)  # tertiary
+        self.assertIn('mode-style "bg=#7dcfff,fg=#16161e"', text)  # secondary
+        self.assertIn('window-status-format "#[fg=#a9b1d6,bg=#1a1b26]', text)  # muted on background
+        self.assertIn('status-style "bg=default,fg=#a9b1d6"', text)
+
+    def test_user_conf_keeps_its_binds_and_gets_one_source_line(self):
+        with open(tpl.TMUX_CONF, "w", encoding="utf-8") as f:
+            f.write('bind x split-window -h\nset -g status-style "fg=#ff0000"\n')
+        tpl.apply_tmux(dict(self.PALETTE), True, "tokyonight")
+        tpl.apply_tmux(dict(self.PALETTE), True, "tokyonight")  # a second palette change adds nothing
+        with open(tpl.TMUX_CONF, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("bind x split-window -h\n", text)
+        self.assertEqual(text.count("source-file -q " + tpl.TMUX_THEME), 1)
+        self.assertTrue(text.endswith("source-file -q " + tpl.TMUX_THEME + "\n"))  # sourced last: its colours win
 
 
 if __name__ == "__main__":

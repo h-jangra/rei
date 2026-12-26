@@ -7,7 +7,7 @@ keeps its own license.
 |---|---|---|
 | [Solar Icon Set](https://github.com/480-Design/Solar-Icon-Set) by 480 Design (the SVG icons) | `assets/icons/` | CC BY 4.0 |
 | [Google Sans Flex](https://fonts.google.com/specimen/Google+Sans+Flex) by Google (the font the installer sets up) | `installer/fonts/` (its license is in the folder) | SIL Open Font License 1.1 |
-| [end-4's dots-hyprland](https://github.com/end-4/dots-hyprland) (illogical-impulse): the Hyprland, kitty, fish, btop, geany, GTK and KDE configs the installer copies are based on it | `installer/dots/`, `hyprland/` | GPL-3.0 |
+| [end-4's dots-hyprland](https://github.com/end-4/dots-hyprland) (illogical-impulse): GTK and KDE configs the installer copies are based on it | `installer/dots/`, `hyprland/` | GPL-3.0 |
 | The Bibata cursor recipe, the same one dots-hyprland uses | `installer/packages/local/` | GPL-3.0 |
 | [matugen](https://github.com/InioX/matugen): makes the palettes from the wallpaper. It is installed as a package, not included | (not bundled) | GPL-2.0 |
 | wlr-layer-shell protocol XML, vendored for distros without the `wlr-protocols` package (the system copy is used when present; copyright notice inside the file) | `protocols/` | MIT |

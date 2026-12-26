@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
 #include <vector>
@@ -157,6 +158,11 @@ inline void greetdThread() {
         if (c.fd >= 0) close(c.fd);
         pushEv({Ev::Lost, true, true, "connect"});
         return;
+    }
+    {
+        timeval tv{5, 0};
+        setsockopt(c.fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+        setsockopt(c.fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
     }
     for (;;) {
         auto a = popAskBlocking();

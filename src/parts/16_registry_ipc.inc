@@ -165,7 +165,7 @@ void recordRegion(App& app) {
 void recordWindow(App& app) {
     if (wmKind() != Wm::Mango) return;
     if (app.recording) { stopRecording(app); return; }
-    const std::string geometry = recordTrim(captureArgv({"sh", "-c", "mmsg get focusing-client | jq -r 'select(.id != null) | \"\\(.x),\\(.y) \\(.width)x\\(.height)\"'" }));
+    const std::string geometry = recordTrim(captureArgv({"sh", "-c", "mmsg get focusing-client | jq -r 'select(.id != null) | \"\\(.x),\\(.y) \\(.width)x\\(.height)\"'"}, "", 64 * 1024, 2000));
     if (geometry.empty()) { runDetached({"notify-send", "-a", "rei", "Recording", "No active window to record."}); return; }
     startRecording(app, geometry);
 }
