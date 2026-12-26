@@ -162,6 +162,9 @@ test('fileutil', executable('fileutil-test', 'tests/fileutil/test_fileutil.cpp',
 # The list parsing of the autostart script (scripts/autostart.sh): `meson test -C build`.
 test('autostart', find_program('sh'), args: files('tests/autostart/test_autostart.sh'), timeout: 30)
 
+# The runtime installer refuses unsafe destinations and copies the expected tree.
+test('install_runtime', find_program('sh'), args: files('tests/install_runtime/test_install_runtime.sh'), timeout: 30)
+
 # Phone Share (src/phone_share.h): the file name rules, the multipart reader and the HTTP server on loopback.
 test('phone', executable('phone-test', 'tests/phone/test_phone.cpp', dependencies: threads, install: false), timeout: 60)
 

@@ -670,6 +670,7 @@ void requestClipThumb(Launcher& L, const std::string& id) {
     if (!L.clipThumbAsked.insert(id).second || g_clipWrite < 0) return;
     const std::string out = clipThumbPath(id);
     if (access(out.c_str(), R_OK) == 0) return;
+    pruneCacheFiles(out.substr(0, out.rfind('/')), 256);
     if (fork() == 0) {
         childSignalReset();
         dup2(g_clipWrite, STDOUT_FILENO);

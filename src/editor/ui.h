@@ -111,6 +111,9 @@ PangoFontDescription* monoFont(double px = -1) {
     return d;
 }
 void measureFont() {
+    static int cachedPx = -1;  // was re-laid-out on every frame
+    if (cachedPx == g.fontPx) return;
+    cachedPx = g.fontPx;
     PangoFontDescription* d = monoFont();
     pango_layout_set_font_description(g_measure, d);
     pango_font_description_free(d);
@@ -425,6 +428,29 @@ void drawLayoutRange(cairo_t* cr, PangoLayout* l, int a, int b, double ox, doubl
     pango_layout_iter_free(it);
 }
 
+// Content-keyed caches: blink/scroll/hover frames redraw the same lines; formatting them again is waste.
+uint64_t fnvHash(const std::string& s, uint64_t h) {
+    for (const unsigned char c : s) { h ^= c; h *= 1099511628211ULL; }
+    return h;
+}
+struct MdFmtEntry { std::string raw, out; size_t from = 0; int curCol = -999; bool reveal = false; std::vector<int> disp; std::vector<t3::InlineSpan> spans; };
+void mdFormatCached(const std::string& raw, size_t from, bool revealAll, int curCol,
+                    std::string& out, std::vector<int>& disp, std::vector<t3::InlineSpan>& spans) {
+    static std::unordered_map<uint64_t, MdFmtEntry> cache;
+    uint64_t h = fnvHash(raw, 1469598103934665603ULL);
+    h ^= from + 0x9e3779b97f4a7c15ULL + (h << 6) + (h >> 2);
+    h ^= static_cast<uint64_t>(curCol + 2) * 0x100000001b3ULL + (revealAll ? 0x2545F4914F6CDD1DULL : 0);
+    const auto it = cache.find(h);
+    if (it != cache.end() && it->second.raw == raw && it->second.from == from && it->second.curCol == curCol && it->second.reveal == revealAll) {
+        out = it->second.out; disp = it->second.disp; spans = it->second.spans;
+        return;
+    }
+    out.clear(); disp.clear(); spans.clear();
+    t3::mdFormatInlineMapped(raw, from, raw.size(), out, disp, spans, revealAll, curCol);
+    if (cache.size() > 512) cache.clear();
+    cache[h] = {raw, out, from, curCol, revealAll, disp, spans};
+}
+
 // Measures height for a single line (used incrementally on edits/cursor moves).
 double computeSingleLineHeight(t3::Doc& d, int l, bool md, int fmEnd, double baseWrapW) {
     const bool hasSel = d.hasSelection();
@@ -437,7 +463,7 @@ double computeSingleLineHeight(t3::Doc& d, int l, bool md, int fmEnd, double bas
     if (l <= fmEnd) return g.lineH;
     if (g.mdFenceStart[static_cast<size_t>(l)] >= 0) {
         const int fs_ = g.mdFenceStart[static_cast<size_t>(l)], fe_ = g.mdFenceEnd[static_cast<size_t>(l)];
-        const bool inBlock = hasSel ? (selB.line >= fs_ && selA.line <= fe_) : (d.cur.line >= fs_ && d.cur.line <= fe_);
+        const bool inBlock = !hasSel && d.cur.line >= fs_ && d.cur.line <= fe_;
         if (!inBlock && (l == fs_ || l == fe_)) return std::max(10.0, g.lineH * 0.65);
         return g.lineH;  // keep code block lines aligned/unwrapped internally
     }
@@ -469,7 +495,7 @@ double computeSingleLineHeight(t3::Doc& d, int l, bool md, int fmEnd, double bas
         const double hpx = g.fontPx * headingScale(hl);
         const double minH = std::ceil(g.lineH * headingScale(hl)) + (hl <= 2 ? 6.0 : 2.0);
         std::string disp; std::vector<int> m; std::vector<t3::InlineSpan> sp;
-        t3::mdFormatInlineMapped(s, showPrefix ? 0 : hStart, s.size(), disp, m, sp, false, curCol);
+        mdFormatCached(s, showPrefix ? 0 : hStart, false, curCol, disp, m, sp);
         double h = measureWrapHeight(disp, hpx, true, false, baseWrapW, minH);
         if (hl <= 2 && h > minH) h += 4.0;
         return h;
@@ -478,19 +504,19 @@ double computeSingleLineHeight(t3::Doc& d, int l, bool md, int fmEnd, double bas
         const bool showPrefix = (curCol >= 0 && curCol <= static_cast<int>(li.content));
         const double indentW = showPrefix ? 0.0 : li.indent * 8.0 + (li.kind == notes_ui::BlockKind::Number ? 26.0 : 24.0);
         std::string disp; std::vector<int> m; std::vector<t3::InlineSpan> sp;
-        t3::mdFormatInlineMapped(s, showPrefix ? 0 : li.content, s.size(), disp, m, sp, false, curCol);
+        mdFormatCached(s, showPrefix ? 0 : li.content, false, curCol, disp, m, sp);
         return measureWrapHeight(disp, g.fontPx, false, false, std::max(60.0, baseWrapW - indentW), g.lineH);
     }
     if (q != std::string::npos && q <= 3 && s[q] == '>') {
         const size_t body = q + 1 + (q + 1 < s.size() && s[q + 1] == ' ' ? 1 : 0);
         const bool showPrefix = (curCol >= 0 && curCol <= static_cast<int>(body));
         std::string disp; std::vector<int> m; std::vector<t3::InlineSpan> sp;
-        t3::mdFormatInlineMapped(s, showPrefix ? 0 : body, s.size(), disp, m, sp, false, curCol);
+        mdFormatCached(s, showPrefix ? 0 : body, false, curCol, disp, m, sp);
         return measureWrapHeight(disp, g.fontPx, false, false, std::max(60.0, baseWrapW - (showPrefix ? 0.0 : 15.0)), g.lineH);
     }
     if (!s.empty()) {
         std::string disp; std::vector<int> m; std::vector<t3::InlineSpan> sp;
-        t3::mdFormatInlineMapped(s, 0, s.size(), disp, m, sp, false, curCol);
+        mdFormatCached(s, 0, false, curCol, disp, m, sp);
         return measureWrapHeight(disp, g.fontPx, false, false, baseWrapW, g.lineH);
     }
     return g.lineH;
@@ -499,7 +525,10 @@ double computeSingleLineHeight(t3::Doc& d, int l, bool md, int fmEnd, double bas
 // ---- Incremental layout cache for Markdown live preview + wrapped lines ----------------------------------------------------------------
 void ensureLineLayout(t3::Doc& d) {
     const bool md = liveMd(d);
-    if (!md && !g.wordWrap) return;
+    if (!md && !g.wordWrap) { d.editLo = d.editHi = -1; d.editCount = 0; return; }
+    const int eLo = d.editLo, eHi = d.editHi, eCnt = d.editCount;  // lines the document changed since the last layout
+    d.editLo = d.editHi = -1;
+    d.editCount = 0;
     const auto& pm = docPresMeta(d);
     const size_t id = reinterpret_cast<size_t>(&d);
     const bool hasSel = d.hasSelection();
@@ -510,7 +539,10 @@ void ensureLineLayout(t3::Doc& d) {
 
     // 1. Structural pass (fences & tables): ONLY runs when document revision or doc/mode changes.
     bool structChanged = false;
+    std::vector<int> structTouched;  // lines whose fence/table class changed: their heights may have changed too
     if (md && (g.mdStructRev != d.revision || g.mdStructDoc != id || g.mdFenceStart.size() != static_cast<size_t>(n))) {
+        const bool sameDoc = g.mdStructDoc == id;
+        std::vector<int> oldFenceS = std::move(g.mdFenceStart), oldFenceE = std::move(g.mdFenceEnd), oldTable = std::move(g.mdTableOfLine);
         g.mdFenceStart.assign(static_cast<size_t>(n), -1);
         g.mdFenceEnd.assign(static_cast<size_t>(n), -1);
         g.mdTableOfLine.assign(static_cast<size_t>(n), -1);
@@ -542,18 +574,49 @@ void ensureLineLayout(t3::Doc& d) {
         g.mdStructRev = d.revision;
         g.mdStructDoc = id;
         structChanged = true;
+        if (sameDoc && oldFenceS.size() == static_cast<size_t>(n) && oldTable.size() == static_cast<size_t>(n))
+            for (int l = 0; l < n; l++)
+                if (oldFenceS[static_cast<size_t>(l)] != g.mdFenceStart[static_cast<size_t>(l)] ||
+                    oldFenceE[static_cast<size_t>(l)] != g.mdFenceEnd[static_cast<size_t>(l)] ||
+                    oldTable[static_cast<size_t>(l)] != g.mdTableOfLine[static_cast<size_t>(l)])
+                    structTouched.push_back(l);
     }
 
     // Fast path: nothing changed since last draw.
-    const bool needFull = g.mdLayDoc != id || g.mdLayLineCount != n || g.mdLayFont != g.fontPx ||
-                          g.mdLayWidth != curW || g.mdLayRaw != g.mdRaw || g.mdLaySel != hasSel ||
-                          g.mdLayWrap != g.wordWrap || g.mdLayFmEnd != fmEnd ||
-                          g.mdLineY.size() != static_cast<size_t>(n) ||
-                          (structChanged && !g.mdTables.empty());
-    if (!needFull && g.mdLayRev == d.revision && g.mdLayCurLine == d.cur.line && g.mdLayCurCol == d.cur.col) {
+    const bool paramsChanged = g.mdLayDoc != id || g.mdLayFont != g.fontPx ||
+                               g.mdLayWidth != curW || g.mdLayRaw != g.mdRaw || g.mdLaySel != hasSel ||
+                               g.mdLayWrap != g.wordWrap || g.mdLayFmEnd != fmEnd;
+    if (!paramsChanged && !structChanged && eCnt == 0 && g.mdLayRev == d.revision &&
+        g.mdLayCurLine == d.cur.line && g.mdLayCurCol == d.cur.col && g.mdLineY.size() == static_cast<size_t>(n)) {
         return;
     }
 
+    // A single edit that only added/removed lines (Enter, dd, paste): splice the height arrays at the
+    // edit instead of re-measuring every line. Anything wider falls back to a full pass below.
+    const int delta = n - g.mdLayLineCount;
+    bool spliced = false;
+    if (!paramsChanged && g.mdLayLineCount > 0 && g.mdLineY.size() == static_cast<size_t>(g.mdLayLineCount)) {
+        if (delta == 0) spliced = true;
+        else if (eCnt == 1 && std::abs(delta) <= 64 && eLo >= 0) {
+            const int at = std::clamp(eLo, 0, g.mdLayLineCount);
+            if (delta > 0) {
+                g.mdLineY.insert(g.mdLineY.begin() + at, static_cast<size_t>(delta), 0.0);
+                g.mdLineH.insert(g.mdLineH.begin() + at, static_cast<size_t>(delta), g.lineH);
+            } else {
+                const int cnt = std::min(-delta, g.mdLayLineCount - at);
+                g.mdLineY.erase(g.mdLineY.begin() + at, g.mdLineY.begin() + at + cnt);
+                g.mdLineH.erase(g.mdLineH.begin() + at, g.mdLineH.begin() + at + cnt);
+            }
+            spliced = g.mdLineY.size() == static_cast<size_t>(n);
+        }
+    }
+
+    // Lines added/removed next to fences/tables can re-pair everything below: measure again (rare: only
+    // on line-count-changing edits, and only in documents structured at all).
+    const bool structShift = structChanged && delta != 0 && md &&
+                             (!g.mdTables.empty() || std::any_of(g.mdFenceStart.begin(), g.mdFenceStart.end(), [](int v) { return v >= 0; }));
+    const bool needFull = paramsChanged || !spliced || structShift || (eLo >= 0 && eHi - eLo > 400) || structTouched.size() > 400 ||
+                          g.mdLineY.size() != static_cast<size_t>(n);
     if (needFull) {
         g.mdLineY.resize(static_cast<size_t>(n));
         g.mdLineH.resize(static_cast<size_t>(n));
@@ -565,24 +628,34 @@ void ensureLineLayout(t3::Doc& d) {
             y += h;
         }
     } else {
-        // Incremental fast path: re-measure ONLY the old cursor line, new cursor line, and their fence endpoints if any!
-        int touched[4] = {g.mdLayCurLine, d.cur.line, -1, -1};
-        if (md && g.mdLayCurLine >= 0 && g.mdLayCurLine < n && g.mdFenceStart[static_cast<size_t>(g.mdLayCurLine)] >= 0) {
-            touched[2] = g.mdFenceStart[static_cast<size_t>(g.mdLayCurLine)];
-            touched[3] = g.mdFenceEnd[static_cast<size_t>(g.mdLayCurLine)];
-        }
-        bool anyDiff = false;
+        // Incremental: re-measure the edited lines, the old/new cursor lines, their fence endpoints and
+        // table starts, and any line whose fence/table class just changed. Nothing else can have moved.
+        std::vector<int> touched;
+        auto addTouched = [&](int l) { if (l >= 0 && l < n) touched.push_back(l); };
+        addTouched(g.mdLayCurLine);
+        addTouched(d.cur.line);
+        if (eLo >= 0) for (int l = std::max(0, eLo); l <= std::min(n - 1, eHi); l++) addTouched(l);
+        auto addFenceEnds = [&](int line) {
+            if (md && line >= 0 && line < n && g.mdFenceStart.size() == static_cast<size_t>(n) && g.mdFenceStart[static_cast<size_t>(line)] >= 0) {
+                addTouched(g.mdFenceStart[static_cast<size_t>(line)]);
+                addTouched(g.mdFenceEnd[static_cast<size_t>(line)]);
+            }
+        };
+        auto addTableStart = [&](int line) {
+            if (md && line >= 0 && line < n && g.mdTableOfLine.size() == static_cast<size_t>(n) && g.mdTableOfLine[static_cast<size_t>(line)] >= 0) {
+                const auto& tbl = g.mdTables[static_cast<size_t>(g.mdTableOfLine[static_cast<size_t>(line)])];
+                addTouched(tbl.startLine);
+            }
+        };
+        addFenceEnds(g.mdLayCurLine); addFenceEnds(d.cur.line);
+        addTableStart(g.mdLayCurLine); addTableStart(d.cur.line);
+        for (int l : structTouched) addTouched(l);
+        std::sort(touched.begin(), touched.end());
+        touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
+        bool anyDiff = delta != 0;
         for (int tl : touched) {
-            if (tl < 0 || tl >= n) continue;
             const double nh = computeSingleLineHeight(d, tl, md, fmEnd, baseWrapW);
             if (nh != g.mdLineH[static_cast<size_t>(tl)]) { g.mdLineH[static_cast<size_t>(tl)] = nh; anyDiff = true; }
-        }
-        if (md && d.cur.line >= 0 && d.cur.line < n && g.mdFenceStart[static_cast<size_t>(d.cur.line)] >= 0) {
-            const int fs_ = g.mdFenceStart[static_cast<size_t>(d.cur.line)], fe_ = g.mdFenceEnd[static_cast<size_t>(d.cur.line)];
-            for (int tl : {fs_, fe_}) {
-                const double nh = computeSingleLineHeight(d, tl, md, fmEnd, baseWrapW);
-                if (nh != g.mdLineH[static_cast<size_t>(tl)]) { g.mdLineH[static_cast<size_t>(tl)] = nh; anyDiff = true; }
-            }
         }
         if (anyDiff) {
             double y = 0;
@@ -634,6 +707,13 @@ int lineAtDocY(const t3::Doc& d, double docY) {
 
 // A line as the text on screen: tabs become spaces up to the next stop; map[i] is where byte i of the line starts in it.
 void expandLine(const std::string& s, std::string& out, std::vector<int>& map) {
+    static std::unordered_map<uint64_t, std::tuple<std::string, std::string, std::vector<int>>> cache;
+    const uint64_t h = fnvHash(s, 1469598103934665603ULL);
+    if (const auto it = cache.find(h); it != cache.end() && std::get<0>(it->second) == s) {
+        out = std::get<1>(it->second);
+        map = std::get<2>(it->second);
+        return;
+    }
     out.clear();
     map.assign(s.size() + 1, 0);
     int vis = 0;
@@ -649,6 +729,8 @@ void expandLine(const std::string& s, std::string& out, std::vector<int>& map) {
         }
     }
     map[s.size()] = static_cast<int>(out.size());
+    if (cache.size() > 512) cache.clear();
+    cache[h] = {s, out, map};
 }
 
 void drawInlineAttrs(PangoAttrList* attrs, const std::vector<t3::InlineSpan>& spans, const Color& accent, const Color& muted, const Color& codeBg,
@@ -703,17 +785,22 @@ void drawInlineAttrs(PangoAttrList* attrs, const std::vector<t3::InlineSpan>& sp
 }
 
 void drawHighlightedLine(cairo_t* cr, const std::string& s, const std::vector<uint8_t>& toks, double x, double y, double lineH,
-                         double wrapW = -1, int caretCol = -1, int selC0 = -1, int selC1 = -1, const std::string& needle = "") {
+                         double wrapW = -1, int caretCol = -1, int selC0 = -1, int selC1 = -1, const std::string& needle = "", PangoLayout* lay = nullptr) {
     static std::string disp;
     static std::vector<int> map;
     expandLine(s, disp, map);
-    PangoLayout* l = pango_cairo_create_layout(cr);
-    PangoFontDescription* fd = monoFont();
-    pango_layout_set_font_description(l, fd);
-    pango_font_description_free(fd);
+    PangoLayout* l = lay ? lay : pango_cairo_create_layout(cr);  // one layout reused for every code line of a frame
+    if (!lay) {
+        PangoFontDescription* fd = monoFont();
+        pango_layout_set_font_description(l, fd);
+        pango_font_description_free(fd);
+    }
     if (wrapW > 40) {
         pango_layout_set_width(l, static_cast<int>(wrapW * PANGO_SCALE));
         pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
+    } else {
+        pango_layout_set_width(l, -1);
+        pango_layout_set_wrap(l, PANGO_WRAP_WORD);
     }
     pango_layout_set_text(l, disp.c_str(), static_cast<int>(disp.size()));
     const int nLines = pango_layout_get_line_count(l);
@@ -722,8 +809,9 @@ void drawHighlightedLine(cairo_t* cr, const std::string& s, const std::vector<ui
     const double ty = (nLines > 1) ? y + 3.0 : y + (lineH - ph) / 2.0;
 
     if (!needle.empty() && !s.empty()) {
-        const std::string hay = g.matchCase ? s : t3::lowerStr(s), nd = g.matchCase ? needle : t3::lowerStr(needle);
-        for (size_t p = hay.find(nd); p != std::string::npos; p = hay.find(nd, p + nd.size())) {
+        const std::string nd = g.matchCase ? needle : t3::lowerStr(needle);
+        for (size_t p = g.matchCase ? s.find(nd) : t3::findCI(s, nd, 0); p != std::string::npos;
+             p = g.matchCase ? s.find(nd, p + nd.size()) : t3::findCI(s, nd, p + nd.size())) {
             const int da = map[std::min(p, s.size())], db = map[std::min(p + nd.size(), s.size())];
             drawLayoutRange(cr, l, da, db, x, ty, color("tertiary"), 0.35, g.fontPx * 1.25);
         }
@@ -734,7 +822,7 @@ void drawHighlightedLine(cairo_t* cr, const std::string& s, const std::vector<ui
         drawLayoutRange(cr, l, da, db, x, ty, color("primary"), 0.28, g.fontPx * 1.25);
     }
 
-    if (!s.empty()) {
+    {
         PangoAttrList* attrs = pango_attr_list_new();
         size_t i = 0;
         while (i < s.size()) {
@@ -761,7 +849,7 @@ void drawHighlightedLine(cairo_t* cr, const std::string& s, const std::vector<ui
             }
             i = j;
         }
-        pango_layout_set_attributes(l, attrs);
+        pango_layout_set_attributes(l, attrs);  // always set: a reused layout must not keep the previous line's colours
         pango_attr_list_unref(attrs);
     }
     src(cr, color("on_surface"));
@@ -788,31 +876,34 @@ void drawHighlightedLine(cairo_t* cr, const std::string& s, const std::vector<ui
             cairo_fill(cr);
         }
     }
-    g_object_unref(l);
+    if (!lay) g_object_unref(l);
 }
 
 void drawCodeLine(cairo_t* cr, t3::Doc& d, int line, double x, double y, double lineH,
-                  double wrapW = -1, int caretCol = -1, int selC0 = -1, int selC1 = -1, const std::string& needle = "") {
+                  double wrapW = -1, int caretCol = -1, int selC0 = -1, int selC1 = -1, const std::string& needle = "", PangoLayout* lay = nullptr) {
     static std::vector<uint8_t> toks;
     d.tokens(line, toks);
-    drawHighlightedLine(cr, d.lines[static_cast<size_t>(line)], toks, x, y, lineH, wrapW, caretCol, selC0, selC1, needle);
+    drawHighlightedLine(cr, d.lines[static_cast<size_t>(line)], toks, x, y, lineH, wrapW, caretCol, selC0, selC1, needle, lay);
 }
 
 // Draws an inline-formatted Markdown fragment using strictly Rei's active theme palette,
 // with exact Pango selection and find highlights mapped from raw Markdown byte offsets.
 void drawMdText(cairo_t* cr, const std::string& raw, size_t from, double x, double y, double h, double px, bool bold, bool italic,
                 const Color& fg, double alpha, bool strikeAll, int curCol, bool revealAll, double wrapW, bool drawCaret,
-                const std::string& needle = "", int selC0 = -1, int selC1 = -1, bool selTrailingNl = false) {
+                const std::string& needle = "", int selC0 = -1, int selC1 = -1, bool selTrailingNl = false, PangoLayout* lay = nullptr) {
     std::string out;
     std::vector<int> dispToRaw;
     std::vector<t3::InlineSpan> spans;
-    t3::mdFormatInlineMapped(raw, from, raw.size(), out, dispToRaw, spans, revealAll, curCol);
+    mdFormatCached(raw, from, revealAll, curCol, out, dispToRaw, spans);
 
-    PangoLayout* l = pango_cairo_create_layout(cr);
+    PangoLayout* l = lay ? lay : pango_cairo_create_layout(cr);  // one layout reused for every Markdown line of a frame
     setFont(l, px, bold);
     if (wrapW > 40) {
         pango_layout_set_width(l, static_cast<int>(wrapW * PANGO_SCALE));
         pango_layout_set_wrap(l, PANGO_WRAP_WORD_CHAR);
+    } else {
+        pango_layout_set_width(l, -1);
+        pango_layout_set_wrap(l, PANGO_WRAP_WORD);
     }
     pango_layout_set_text(l, out.c_str(), static_cast<int>(out.size()));
     int pw = 0, ph = 0;
@@ -851,8 +942,9 @@ void drawMdText(cairo_t* cr, const std::string& raw, size_t from, double x, doub
 
     // Highlights come after the attributes so their x-ranges match the final fonts.
     if (!needle.empty() && !out.empty()) {
-        const std::string hay = g.matchCase ? out : t3::lowerStr(out), nd = g.matchCase ? needle : t3::lowerStr(needle);
-        for (size_t p = hay.find(nd); p != std::string::npos; p = hay.find(nd, p + nd.size())) {
+        const std::string nd = g.matchCase ? needle : t3::lowerStr(needle);
+        for (size_t p = g.matchCase ? out.find(nd) : t3::findCI(out, nd, 0); p != std::string::npos;
+             p = g.matchCase ? out.find(nd, p + nd.size()) : t3::findCI(out, nd, p + nd.size())) {
             drawLayoutRange(cr, l, static_cast<int>(p), static_cast<int>(p + nd.size()), x, ty, color("tertiary"), 0.35, px * 1.25);
         }
     }
@@ -895,7 +987,7 @@ void drawMdText(cairo_t* cr, const std::string& raw, size_t from, double x, doub
             cairo_fill(cr);
         }
     }
-    g_object_unref(l);
+    if (!lay) g_object_unref(l);
 }
 
 // Draws a formatted Markdown table with crisp 1px borders, wrapped rows, horizontal scrolling
@@ -1015,7 +1107,7 @@ void drawMdTable(cairo_t* cr, const t3::MdTable& tbl, int tblIdx, double x, doub
             }
         }
         std::string plain; std::vector<int> map; std::vector<t3::InlineSpan> spans;
-        t3::mdFormatInlineMapped(raw, 0, raw.size(), plain, map, spans, false, -1);
+        mdFormatCached(raw, 0, false, -1, plain, map, spans);
         if (plain.empty()) return;
         PangoLayout* l = pango_cairo_create_layout(cr);
         setFont(l, fontPx, bold);
@@ -1100,23 +1192,50 @@ int mdRawColAtXY(t3::Doc& d, int line, double localX, double localY) {
     const int fmEnd = (md && pm.hasFrontmatter) ? pm.fmEndLine : -1;
     const bool inCode = md && g.mdFenceStart.size() == static_cast<size_t>(d.lineCount()) && g.mdFenceStart[static_cast<size_t>(line)] >= 0;
 
+    // One layout kept for hit tests: a wrapped j/k probes this function many times for the same line,
+    // and reshaping it per probe (plus reformatting) was the whole cost of the motion.
+    static PangoLayout* hitLay = nullptr;
+    static size_t hitDoc = 0;
+    static int hitLine = -1, hitKind = -1, hitCurCol = -999, hitFrom = -1, hitWidth = -1, hitFont = -1;
+    static uint64_t hitRev = ~0ull;
+    static bool hitWrap = false, hitBold = false;
+    static double hitXOff = 0, hitPx = 0;
+    static std::string hitDisp, hitOut;
+    static std::vector<int> hitMap, hitDispToRaw;
+    static std::vector<t3::InlineSpan> hitSpans;
+    const size_t id = reinterpret_cast<size_t>(&d);
+    auto hitLayout = [&]() -> PangoLayout* {
+        if (!hitLay) {
+            cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1, 1);
+            cairo_t* cr = cairo_create(surf);
+            hitLay = pango_cairo_create_layout(cr);
+        }
+        return hitLay;
+    };
+
     if (!md || line <= fmEnd || inCode) {
         const double xOff = (line <= fmEnd) ? 8.0 : (inCode ? 10.0 : 0.0);
         if (!g.wordWrap || s.size() > 4000) {
             return t3::colFromVisual(s, std::max(0, static_cast<int>(std::lround((localX - xOff) / g.charW))));
         }
-        std::string disp; std::vector<int> map;
-        expandLine(s, disp, map);
-        PangoFontDescription* fd = monoFont();
-        pango_layout_set_font_description(g_measure, fd);
-        pango_font_description_free(fd);
-        pango_layout_set_width(g_measure, static_cast<int>((baseWrapW - xOff) * PANGO_SCALE));
-        pango_layout_set_wrap(g_measure, PANGO_WRAP_WORD_CHAR);
-        pango_layout_set_text(g_measure, disp.c_str(), static_cast<int>(disp.size()));
+        const bool sameMono = hitKind == 1 && hitDoc == id && hitLine == line && hitRev == d.revision &&
+                              hitWidth == static_cast<int>(baseWrapW) && hitFont == g.fontPx && hitXOff == xOff;
+        if (!sameMono) {
+            expandLine(s, hitDisp, hitMap);
+            PangoLayout* hl = hitLayout();
+            PangoFontDescription* fd = monoFont();
+            pango_layout_set_font_description(hl, fd);
+            pango_font_description_free(fd);
+            pango_layout_set_width(hl, static_cast<int>((baseWrapW - xOff) * PANGO_SCALE));
+            pango_layout_set_wrap(hl, PANGO_WRAP_WORD_CHAR);
+            pango_layout_set_text(hl, hitDisp.c_str(), static_cast<int>(hitDisp.size()));
+            hitKind = 1; hitDoc = id; hitLine = line; hitRev = d.revision;
+            hitWidth = static_cast<int>(baseWrapW); hitFont = g.fontPx; hitXOff = xOff;
+        }
         int idx = 0, trailing = 0;
-        pango_layout_xy_to_index(g_measure, std::max(0, static_cast<int>((localX - xOff) * PANGO_SCALE)), std::max(0, static_cast<int>((localY - 3.0) * PANGO_SCALE)), &idx, &trailing);
+        pango_layout_xy_to_index(hitLay, std::max(0, static_cast<int>((localX - xOff) * PANGO_SCALE)), std::max(0, static_cast<int>((localY - 3.0) * PANGO_SCALE)), &idx, &trailing);
         for (size_t i = 0; i < s.size(); i++) {
-            if (map[i] >= idx) { return trailing > 0 ? t3::nextCol(s, static_cast<int>(i)) : static_cast<int>(i); }
+            if (hitMap[i] >= idx) { return trailing > 0 ? t3::nextCol(s, static_cast<int>(i)) : static_cast<int>(i); }
         }
         return static_cast<int>(s.size());
     }
@@ -1142,19 +1261,27 @@ int mdRawColAtXY(t3::Doc& d, int line, double localX, double localY) {
             }
         }
     }
-    std::string out; std::vector<int> dispToRaw; std::vector<t3::InlineSpan> spans;
-    t3::mdFormatInlineMapped(s, from, s.size(), out, dispToRaw, spans, false, curCol);
-    if (out.empty()) return static_cast<int>(from);
-    setFont(g_measure, px, bold);
-    pango_layout_set_width(g_measure, g.wordWrap ? static_cast<int>(std::max(60.0, baseWrapW - xOff) * PANGO_SCALE) : -1);
-    pango_layout_set_wrap(g_measure, PANGO_WRAP_WORD_CHAR);
-    pango_layout_set_text(g_measure, out.c_str(), static_cast<int>(out.size()));
+    const bool sameMd = hitKind == 2 && hitDoc == id && hitLine == line && hitRev == d.revision &&
+                        hitWidth == static_cast<int>(baseWrapW) && hitFont == g.fontPx && hitCurCol == curCol &&
+                        hitFrom == static_cast<int>(from) && hitXOff == xOff && hitPx == px && hitBold == bold && hitWrap == g.wordWrap;
+    if (!sameMd) {
+        mdFormatCached(s, from, false, curCol, hitOut, hitDispToRaw, hitSpans);
+        if (hitOut.empty()) return static_cast<int>(from);
+        PangoLayout* hl = hitLayout();
+        setFont(hl, px, bold);
+        pango_layout_set_width(hl, g.wordWrap ? static_cast<int>(std::max(60.0, baseWrapW - xOff) * PANGO_SCALE) : -1);
+        pango_layout_set_wrap(hl, PANGO_WRAP_WORD_CHAR);
+        pango_layout_set_text(hl, hitOut.c_str(), static_cast<int>(hitOut.size()));
+        hitKind = 2; hitDoc = id; hitLine = line; hitRev = d.revision;
+        hitWidth = static_cast<int>(baseWrapW); hitFont = g.fontPx; hitCurCol = curCol;
+        hitFrom = static_cast<int>(from); hitXOff = xOff; hitPx = px; hitBold = bold; hitWrap = g.wordWrap;
+    }
     int idx = 0, trailing = 0;
     const double qy = g.wordWrap ? std::max(0.0, localY - 3.0) : 0.0;
-    pango_layout_xy_to_index(g_measure, std::max(0, static_cast<int>((localX - xOff) * PANGO_SCALE)), static_cast<int>(qy * PANGO_SCALE), &idx, &trailing);
+    pango_layout_xy_to_index(hitLay, std::max(0, static_cast<int>((localX - xOff) * PANGO_SCALE)), static_cast<int>(qy * PANGO_SCALE), &idx, &trailing);
     if (idx < 0) return static_cast<int>(from);
-    if (idx >= static_cast<int>(dispToRaw.size())) return static_cast<int>(s.size());
-    int raw = dispToRaw[static_cast<size_t>(idx)];
+    if (idx >= static_cast<int>(hitDispToRaw.size())) return static_cast<int>(s.size());
+    int raw = hitDispToRaw[static_cast<size_t>(idx)];
     if (trailing > 0) raw = t3::nextCol(s, raw);
     return std::clamp(raw, 0, static_cast<int>(s.size()));
 }
@@ -1191,12 +1318,7 @@ void drawEditor(cairo_t* cr, const Rect& card) {
     g.mdTableCells.clear();
     g.mdTableRects.clear();
 
-    const size_t id = reinterpret_cast<size_t>(&d);
-    if (g.widthRevision != d.revision || g.widthDoc != id) {
-        double longest = 0;
-        for (const std::string& s : d.lines) longest = std::max(longest, static_cast<double>(s.size()));
-        g.longestBytes = longest; g.widthRevision = d.revision; g.widthDoc = id;
-    }
+    g.longestBytes = static_cast<double>(d.longestLine);  // maintained by the document per edit, not rescanned per frame
     g.scrollMaxY = std::max(0.0, totalDocHeight(d) - inner.h + g.lineH * 4);
     g.scrollMaxX = g.wordWrap ? 0.0 : std::max(0.0, g.longestBytes * g.charW - g.textRect.w + 60);
     d.scrollY = std::clamp(d.scrollY, 0.0, g.scrollMaxY);
@@ -1215,6 +1337,13 @@ void drawEditor(cairo_t* cr, const Rect& card) {
     const bool hasSel = d.hasSelection();
     const std::string needle = g.findOpen ? g.find.s : "";
     const double wrapW = g.wordWrap ? std::max(80.0, g.textRect.w - 20.0) : -1.0;
+    // One Pango layout per kind for the whole frame, reset per line by the draw calls (was: create/destroy per line).
+    PangoLayout* codeLay = pango_cairo_create_layout(cr);
+    { PangoFontDescription* fd = monoFont(); pango_layout_set_font_description(codeLay, fd); pango_font_description_free(fd); }
+    PangoLayout* mdLay = pango_cairo_create_layout(cr);
+    struct FenceRun { int fs = -1, next = 0; t3::LineState st{}; const t3::Lang* lang = nullptr; };
+    std::vector<FenceRun> fenceRuns;  // highlighter state advancing through each visible fence block (was: up to 200 lines re-scanned per line)
+    std::vector<uint8_t> fenceScratch;
 
     for (int l = first; l <= last; l++) {
         const double y = inner.y + lineTop(d, l) - offY;
@@ -1255,13 +1384,13 @@ void drawEditor(cairo_t* cr, const Rect& card) {
                 t3::highlightYaml(t3::languages().at("yaml"), s, t3::LineState{}, ytoks);
                 const int c0 = lineSel ? (l == selA.line ? selA.col : 0) : -1;
                 const int c1 = lineSel ? (l == selB.line ? selB.col : static_cast<int>(s.size())) : -1;
-                drawHighlightedLine(cr, s, ytoks, tx + 8, y, lh, -1, curCol, c0, c1);
+                drawHighlightedLine(cr, s, ytoks, tx + 8, y, lh, -1, curCol, c0, c1, "", codeLay);
                 drewCustom = true;
             }
             // 2. Fenced code block
             else if (g.mdFenceStart[static_cast<size_t>(l)] >= 0) {
                 const int fs_ = g.mdFenceStart[static_cast<size_t>(l)], fe_ = g.mdFenceEnd[static_cast<size_t>(l)];
-                const bool inBlock = hasSel ? (selB.line >= fs_ && selA.line <= fe_) : (d.cur.line >= fs_ && d.cur.line <= fe_);
+                const bool inBlock = !hasSel && d.cur.line >= fs_ && d.cur.line <= fe_;
                 const double bx = tx - 2, bw = std::max(80.0, g.textRect.w - 24.0);
                 src(cr, color("surface_container_low"));
                 cairo_rectangle(cr, bx, y, bw, lh);
@@ -1272,21 +1401,29 @@ void drawEditor(cairo_t* cr, const Rect& card) {
                 cairo_move_to(cr, bx + bw - 0.5, y); cairo_line_to(cr, bx + bw - 0.5, y + lh); cairo_stroke(cr);
                 if (l == fs_) { cairo_move_to(cr, bx, y + 0.5); cairo_line_to(cr, bx + bw, y + 0.5); cairo_stroke(cr); }
                 if (l == fe_) { cairo_move_to(cr, bx, y + lh - 0.5); cairo_line_to(cr, bx + bw, y + lh - 0.5); cairo_stroke(cr); }
-                std::string langName;
-                t3::mdIsFenceLine(d.lines[static_cast<size_t>(fs_)], nullptr, &langName);
                 if (!inBlock && (l == fs_ || l == fe_)) {
-                    if (l == fs_ && !langName.empty()) text(cr, langName, bx + bw - 10 - textWidth(langName, 11, true), y + 2, 11, true, color("primary"), 0.78);
+                    if (l == fs_) {
+                        std::string langName;
+                        t3::mdIsFenceLine(d.lines[static_cast<size_t>(fs_)], nullptr, &langName);
+                        if (!langName.empty()) text(cr, langName, bx + bw - 10 - textWidth(langName, 11, true), y + 2, 11, true, color("primary"), 0.78);
+                    }
                     drewCustom = true;
                 } else if (l > fs_ && l < fe_) {
-                    const t3::Lang* fl = fenceLangOf(langName);
-                    t3::LineState st{};
-                    std::vector<uint8_t> ctoks;
-                    // shortcut: cap lookback to 200 lines so huge fenced blocks stay fast; cache per-block states if needed.
-                    for (int k = std::max(fs_ + 1, l - 200); k < l; k++) st = t3::highlightLine(*fl, d.lines[static_cast<size_t>(k)], st, ctoks);
-                    t3::highlightLine(*fl, s, st, ctoks);
+                    FenceRun* run = nullptr;
+                    for (auto& r : fenceRuns) if (r.fs == fs_) { run = &r; break; }
+                    if (!run) {
+                        std::string langName;
+                        t3::mdIsFenceLine(d.lines[static_cast<size_t>(fs_)], nullptr, &langName);
+                        // shortcut: cap lookback to 200 lines so huge fenced blocks stay fast; state advances once per line per frame.
+                        fenceRuns.push_back({fs_, std::max(fs_ + 1, l - 200), t3::LineState{}, fenceLangOf(langName)});
+                        run = &fenceRuns.back();
+                    }
+                    while (run->next < l) { run->st = t3::highlightLine(*run->lang, d.lines[static_cast<size_t>(run->next)], run->st, fenceScratch); run->next++; }
+                    run->st = t3::highlightLine(*run->lang, s, run->st, fenceScratch);
+                    run->next = l + 1;
                     const int c0 = lineSel ? (l == selA.line ? selA.col : 0) : -1;
                     const int c1 = lineSel ? (l == selB.line ? selB.col : static_cast<int>(s.size())) : -1;
-                    drawHighlightedLine(cr, s, ctoks, tx + 10, y, lh, -1.0, curCol, c0, c1, needle);
+                    drawHighlightedLine(cr, s, fenceScratch, tx + 10, y, lh, -1.0, curCol, c0, c1, needle, codeLay);
                     drewCustom = true;
                 }
             }
@@ -1323,7 +1460,7 @@ void drawEditor(cairo_t* cr, const Rect& card) {
                     const bool showPrefix = (curCol >= 0 && curCol <= static_cast<int>(hStart));
                     const double hpx = g.fontPx * headingScale(hl);
                     drawMdText(cr, s, showPrefix ? 0 : hStart, tx, y, lh - (hl <= 2 ? 4.0 : 0.0), hpx, true, false,
-                               hl <= 2 ? color("primary") : color("on_surface"), 1.0, false, curCol, false, wrapW, caretLine, needle, sc0, sc1, sNl);
+                               hl <= 2 ? color("primary") : color("on_surface"), 1.0, false, curCol, false, wrapW, caretLine, needle, sc0, sc1, sNl, mdLay);
                     if (hl <= 2) {
                         src(cr, color("outline_variant"), hl == 1 ? 0.65 : 0.4);
                         cairo_rectangle(cr, tx, y + lh - 2.0, std::max(80.0, g.textRect.w - 36.0), 1.0);
@@ -1338,10 +1475,10 @@ void drawEditor(cairo_t* cr, const Rect& card) {
                             src(cr, color("primary"), 0.9);
                             cairo_arc(cr, mx + 9.0, y + (lh > g.lineH + 2 ? g.fontPx * 0.8 : lh / 2.0), 2.8, 0, 2 * M_PI);
                             cairo_fill(cr);
-                            drawMdText(cr, s, li.content, mx + 24.0, y, lh, g.fontPx, false, false, color("on_surface"), 1.0, false, curCol, false, wrapW > 40 ? wrapW - li.indent * 8.0 - 24.0 : -1.0, caretLine, needle, sc0, sc1, sNl);
+                            drawMdText(cr, s, li.content, mx + 24.0, y, lh, g.fontPx, false, false, color("on_surface"), 1.0, false, curCol, false, wrapW > 40 ? wrapW - li.indent * 8.0 - 24.0 : -1.0, caretLine, needle, sc0, sc1, sNl, mdLay);
                         } else if (li.kind == notes_ui::BlockKind::Number) {
                             text(cr, std::to_string(li.number) + ".", mx, y + (lh > g.lineH + 2 ? 3.0 : (lh - g.fontPx * 1.3) / 2.0), g.fontPx, true, color("primary"), 0.9, 26.0);
-                            drawMdText(cr, s, li.content, mx + 26.0, y, lh, g.fontPx, false, false, color("on_surface"), 1.0, false, curCol, false, wrapW > 40 ? wrapW - li.indent * 8.0 - 26.0 : -1.0, caretLine, needle, sc0, sc1, sNl);
+                            drawMdText(cr, s, li.content, mx + 26.0, y, lh, g.fontPx, false, false, color("on_surface"), 1.0, false, curCol, false, wrapW > 40 ? wrapW - li.indent * 8.0 - 26.0 : -1.0, caretLine, needle, sc0, sc1, sNl, mdLay);
                         } else {
                             const Rect cb{mx + 2.0, y + (lh > g.lineH + 2 ? 4.0 : (lh - 16.0) / 2.0), 16.0, 16.0};
                             rrect(cr, cb.x, cb.y, cb.w, cb.h, 4.0);
@@ -1358,11 +1495,11 @@ void drawEditor(cairo_t* cr, const Rect& card) {
                             const int ti = static_cast<int>(g.mdTasks.size());
                             g.mdTasks.push_back({cb, l, li.checkOff});
                             hotIn(cb, g.textRect, MdTask, ti);
-                            drawMdText(cr, s, li.content, mx + 24.0, y, lh, g.fontPx, false, false, color("on_surface"), li.checked ? 0.55 : 1.0, li.checked, curCol, false, wrapW > 40 ? wrapW - li.indent * 8.0 - 24.0 : -1.0, caretLine, needle, sc0, sc1, sNl);
+                            drawMdText(cr, s, li.content, mx + 24.0, y, lh, g.fontPx, false, false, color("on_surface"), li.checked ? 0.55 : 1.0, li.checked, curCol, false, wrapW > 40 ? wrapW - li.indent * 8.0 - 24.0 : -1.0, caretLine, needle, sc0, sc1, sNl, mdLay);
                         }
                         drewCustom = true;
                     } else {
-                        drawMdText(cr, s, 0, tx, y, lh, g.fontPx, false, false, color("on_surface"), 1.0, false, curCol, false, wrapW, caretLine, needle, sc0, sc1, sNl);
+                        drawMdText(cr, s, 0, tx, y, lh, g.fontPx, false, false, color("on_surface"), 1.0, false, curCol, false, wrapW, caretLine, needle, sc0, sc1, sNl, mdLay);
                         drewCustom = true;
                     }
                 } else if (q != std::string::npos && q <= 3 && s[q] == '>') {
@@ -1371,10 +1508,10 @@ void drawEditor(cairo_t* cr, const Rect& card) {
                     src(cr, color("primary"), 0.65);
                     cairo_rectangle(cr, tx + 2.0, y + 1.0, 3.0, lh - 2.0);
                     cairo_fill(cr);
-                    drawMdText(cr, s, showPrefix ? 0 : body, tx + 15.0, y, lh, g.fontPx, false, true, color("on_surface_variant"), 0.92, false, curCol, false, wrapW > 40 ? wrapW - 15.0 : -1.0, caretLine, needle, sc0, sc1, sNl);
+                    drawMdText(cr, s, showPrefix ? 0 : body, tx + 15.0, y, lh, g.fontPx, false, true, color("on_surface_variant"), 0.92, false, curCol, false, wrapW > 40 ? wrapW - 15.0 : -1.0, caretLine, needle, sc0, sc1, sNl, mdLay);
                     drewCustom = true;
                 } else if (!s.empty()) {
-                    drawMdText(cr, s, 0, tx, y, lh, g.fontPx, false, false, color("on_surface"), 1.0, false, curCol, false, wrapW, caretLine, needle, sc0, sc1, sNl);
+                    drawMdText(cr, s, 0, tx, y, lh, g.fontPx, false, false, color("on_surface"), 1.0, false, curCol, false, wrapW, caretLine, needle, sc0, sc1, sNl, mdLay);
                     drewCustom = true;
                 }
             }
@@ -1383,7 +1520,7 @@ void drawEditor(cairo_t* cr, const Rect& card) {
         if (!drewCustom) {
             const int c0 = lineSel ? (l == selA.line ? selA.col : 0) : -1;
             const int c1 = lineSel ? (l == selB.line ? selB.col : static_cast<int>(s.size())) : -1;
-            drawCodeLine(cr, d, l, tx, y, lh, wrapW, curCol, c0, c1, needle);
+            drawCodeLine(cr, d, l, tx, y, lh, wrapW, curCol, c0, c1, needle, codeLay);
         }
         cairo_restore(cr);
 
@@ -1391,6 +1528,8 @@ void drawEditor(cairo_t* cr, const Rect& card) {
         text(cr, num, inner.x, y + (g.wordWrap ? 4.0 : (lh - g.fontPx * 1.3) / 2), g.fontPx - 1, l == d.cur.line, color("on_surface_variant"), l == d.cur.line ? 0.95 : 0.42, g.gutterW - 12, 2);
     }
     cairo_restore(cr);
+    g_object_unref(codeLay);
+    g_object_unref(mdLay);
 
     // Scrollbar
     g.scrollTrack = {};
@@ -1443,7 +1582,7 @@ void drawEditor(cairo_t* cr, const Rect& card) {
     const int vcol = t3::visualColumn(d.lines[static_cast<size_t>(d.cur.line)], d.cur.col) + 1;
     std::string center = g.docs.size() == 1 ? d.title() + "  ·  " : "";
     center += "Ln " + std::to_string(d.cur.line + 1) + ", Col " + std::to_string(vcol);
-    if (hasSel) center += "  ·  " + std::to_string(d.selectedText().size()) + " sel";
+    if (hasSel) center += "  ·  " + std::to_string(d.selectedBytes()) + " sel";
     text(cr, center, bar.x, bar.y + (bar.h - 15) / 2, 12, false, color("on_surface_variant"), 0.92, bar.w, 1);
 
     // Right: Help, Vim, Wrap, Raw/Live Markdown icons (if md), Play (if valid presentation), Read only (if ro)
@@ -1546,9 +1685,18 @@ void drawTabs(cairo_t* cr, double x0, double x1) {
     const int n = static_cast<int>(g.docs.size());
     std::vector<double> w(static_cast<size_t>(n));
     double total = 0;
+    static std::unordered_map<std::string, double> tabWCache;  // tab titles are measured once, not per frame
     for (int i = 0; i < n; i++) {
-        w[static_cast<size_t>(i)] = std::clamp(textWidth(g.docs[static_cast<size_t>(i)]->title(), 13, false) + 52, 92.0, 210.0);
-        total += w[static_cast<size_t>(i)];
+        const std::string title = g.docs[static_cast<size_t>(i)]->title();
+        const auto it = tabWCache.find(title);
+        double tw;
+        if (it == tabWCache.end()) {
+            tw = std::clamp(textWidth(title, 14, false) + 52, 92.0, 210.0);
+            if (tabWCache.size() > 256) tabWCache.clear();
+            tabWCache[title] = tw;
+        } else tw = it->second;
+        w[static_cast<size_t>(i)] = tw;
+        total += tw;
     }
     if (total > avail) {
         const double each = std::max(84.0, avail / n);
@@ -1583,7 +1731,7 @@ void drawTabs(cairo_t* cr, double x0, double x1) {
         const Color fg = on ? color("on_surface") : color("on_surface_variant");
         if (d.modified && !closeHot && !hov) { src(cr, color("primary")); cairo_arc(cr, closeR.x + 10, closeR.y + 10, 3.8, 0, 2 * M_PI); cairo_fill(cr); }
         else if (hov || closeHot || on) icon(cr, "close-circle", closeR.x + 3, closeR.y + 3, 14, fg, closeHot ? 1.0 : 0.65);
-        text(cr, d.title(), r.x + 12, (kTabH - 16) / 2, 13, on, fg, on ? 1.0 : 0.85, r.w - 42);
+        text(cr, d.title(), r.x + 12, (kTabH - 18) / 2.0, 14, on, fg, on ? 1.0 : 0.85, r.w - 42);
     }
     cairo_restore(cr);
     src(cr, color("outline_variant"), 0.45);
@@ -1726,8 +1874,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
             ix += 20.0;
         } else {
             ix += searching ? 4.0 : 12.0;
-            const std::string ext = fs::path(e.name).extension().string();
-            const char* fic = (ext == ".md" || ext == ".markdown") ? "file-text" : (ext == ".txt" ? "document" : "code-file");
+            const char* fic = (e.name.ends_with(".md") || e.name.ends_with(".markdown")) ? "file-text" : (e.name.ends_with(".txt") ? "document" : "code-file");
             icon(cr, fic, ix, r.y + (rowH - 15) / 2, 15, isOpenDoc ? color("primary") : fg, isOpenDoc ? 0.95 : 0.72);
             ix += 20.0;
         }
@@ -2005,35 +2152,35 @@ void drawHelp(cairo_t* cr, int W, int H) {
     cairo_rectangle(cr, 0, 0, W, H);
     cairo_fill(cr);
     hot({0, 0, static_cast<double>(W), static_cast<double>(H)}, Scrim, 3);
-    const double w = std::min(760.0, W - 40.0), h = std::min(620.0, H - 32.0), x = (W - w) / 2, y = (H - h) / 2;
+    const double w = std::min(860.0, W - 40.0), h = std::min(700.0, H - 32.0), x = (W - w) / 2, y = (H - h) / 2;
     src(cr, color("surface_container_high"));
     rrect(cr, x, y, w, h, uimetric::kControl);
     cairo_fill(cr);
     strokeBorder(cr, {x, y, w, h}, uimetric::kControl, color("outline_variant"), 0.7);
     hot({x, y, w, h}, Scrim, 4);
 
-    text(cr, "Help", x + 22, y + 14, 18, true, color("on_surface"));
-    text(cr, "F1 or Esc closes  ·  Tab switches tabs", x + 22, y + 38, 12, false, color("on_surface_variant"), 0.8);
-    drawField(cr, {x + w - 244, y + 14, 222, 32}, HelpSearch, g.helpSearch, 5, "Filter shortcuts...", 12.5);
+    text(cr, "Help", x + 22, y + 14, 20, true, color("on_surface"));
+    text(cr, "F1 or Esc closes  ·  Tab switches tabs", x + 22, y + 40, 13, false, color("on_surface_variant"), 0.85);
+    drawField(cr, {x + w - 260, y + 14, 238, 34}, HelpSearch, g.helpSearch, 5, "Filter shortcuts...", 13.5);
 
     // Three compact tabs, each with its own list of shortcuts.
     const int tab = std::clamp(g.helpTab, 0, 2);
     static const char* kTabNames[3] = {"Editing", "Vim", "Slides"};
     double tx = x + 22;
     for (int i = 0; i < 3; i++) {
-        const double tw = textWidth(kTabNames[i], 13, true) + 30.0;
-        const Rect r{tx, y + 56, tw, 30};
+        const double tw = textWidth(kTabNames[i], 14, true) + 32.0;
+        const Rect r{tx, y + 60, tw, 32};
         const bool on = tab == i, hov = hot(r, HelpTab, i);
         src(cr, on ? color("secondary_container") : (hov ? color("surface_container_highest") : color("surface_container")));
         rrect(cr, r.x, r.y, r.w, r.h, uimetric::kSmall);
         cairo_fill(cr);
         strokeBorder(cr, r, uimetric::kSmall, color(on ? "primary" : "outline_variant"), on ? 0.9 : 0.5);
-        text(cr, kTabNames[i], r.x, r.y + 7, 13, true, color(on ? "on_secondary_container" : "on_surface_variant"), on ? 1.0 : 0.9, r.w, 1);
+        text(cr, kTabNames[i], r.x, r.y + 7, 14, true, color(on ? "on_secondary_container" : "on_surface_variant"), on ? 1.0 : 0.9, r.w, 1);
         tx += tw + 8;
     }
 
     src(cr, color("outline_variant"), 0.45);
-    cairo_rectangle(cr, x + 1, y + 92, w - 2, 1.0);
+    cairo_rectangle(cr, x + 1, y + 100, w - 2, 1.0);
     cairo_fill(cr);
 
     struct ScItem { const char* group; const char* key; const char* desc; };
@@ -2101,24 +2248,24 @@ void drawHelp(cairo_t* cr, int W, int H) {
                                       static_cast<int>(sizeof(kVim) / sizeof(kVim[0])),
                                       static_cast<int>(sizeof(kSlides) / sizeof(kSlides[0]))};
 
-    double listTop = y + 102;
+    double listTop = y + 110;
     if (tab == 2) {
         // Brief presentation setup above the shortcuts, with a ready template.
-        const Rect pBox{x + 22, listTop, w - 44, 58};
+        const Rect pBox{x + 22, listTop, w - 44, 64};
         src(cr, color("surface_container"));
         rrect(cr, pBox.x, pBox.y, pBox.w, pBox.h, uimetric::kSmall);
         cairo_fill(cr);
         strokeBorder(cr, pBox, uimetric::kSmall, color("outline_variant"), 0.5);
-        text(cr, "Frontmatter: presentation: true (plus title, author, theme, transition).", pBox.x + 12, pBox.y + 8, 11.5, false, color("on_surface"), 0.9, pBox.w - 150);
-        text(cr, "Separate slides with --- (ignored inside code fences). Play with Ctrl+Shift+P.", pBox.x + 12, pBox.y + 28, 11.5, false, color("on_surface_variant"), 0.88, pBox.w - 150);
-        const Rect csBtn{pBox.x + pBox.w - 126, pBox.y + (pBox.h - 32) / 2, 114, 32};
+        text(cr, "Frontmatter: presentation: true (plus title, author, theme, transition).", pBox.x + 12, pBox.y + 10, 12.5, false, color("on_surface"), 0.92, pBox.w - 160);
+        text(cr, "Separate slides with --- (ignored inside code fences). Play with Ctrl+Shift+P.", pBox.x + 12, pBox.y + 32, 12.5, false, color("on_surface_variant"), 0.9, pBox.w - 160);
+        const Rect csBtn{pBox.x + pBox.w - 134, pBox.y + (pBox.h - 34) / 2, 122, 34};
         const bool csHov = hot(csBtn, CreateSlidesBtn);
         src(cr, csHov ? color("primary") : color("primary_container"));
         rrect(cr, csBtn.x, csBtn.y, csBtn.w, csBtn.h, uimetric::kSmall);
         cairo_fill(cr);
         strokeBorder(cr, csBtn, uimetric::kSmall, color("primary"), 0.6);
-        icon(cr, "presentation-graph", csBtn.x + 9, csBtn.y + 8, 15, color(csHov ? "on_primary" : "on_primary_container"));
-        text(cr, "Create Slides", csBtn.x + 28, csBtn.y + 8, 12, true, color(csHov ? "on_primary" : "on_primary_container"), 1.0, csBtn.w - 32);
+        icon(cr, "presentation-graph", csBtn.x + 10, csBtn.y + 9, 15, color(csHov ? "on_primary" : "on_primary_container"));
+        text(cr, "Create Slides", csBtn.x + 30, csBtn.y + 9, 12.5, true, color(csHov ? "on_primary" : "on_primary_container"), 1.0, csBtn.w - 36);
         listTop = pBox.y + pBox.h + 12.0;
     }
 
@@ -2135,12 +2282,12 @@ void drawHelp(cairo_t* cr, int W, int H) {
         groups.back().items.push_back(&it);
     }
     if (groups.empty()) {
-        text(cr, "No shortcuts match \"" + g.helpSearch.s + "\"", x + 22, listTop + 10, 13.5, false, color("on_surface_variant"), 0.85, w - 44, 1);
+        text(cr, "No shortcuts match \"" + g.helpSearch.s + "\"", x + 22, listTop + 10, 14, false, color("on_surface_variant"), 0.85, w - 44, 1);
         return;
     }
     const double colW = (w - 44.0 - 28.0) / 2.0;
-    const bool dense = h < 560.0;
-    const double rowStep = dense ? 18.0 : 22.0, groupStep = dense ? 15.0 : 18.0, chipH = dense ? 16.0 : 18.0;
+    const bool dense = h < 620.0;
+    const double rowStep = dense ? 20.0 : 24.0, groupStep = dense ? 17.0 : 20.0, chipH = dense ? 18.0 : 20.0;
     double colY[2] = {listTop, listTop};
     const double maxY = y + h - 16.0;
     for (const auto& grp : groups) {
@@ -2148,21 +2295,21 @@ void drawHelp(cairo_t* cr, int W, int H) {
         double ry = colY[col];
         if (ry + groupStep + 4.0 > maxY) continue;
         const double gx = x + 22.0 + col * (colW + 28.0);
-        text(cr, grp.name, gx, ry, 11.5, true, color("primary"), 0.92, colW);
+        text(cr, grp.name, gx, ry, 12.5, true, color("primary"), 0.95, colW);
         ry += groupStep;
         for (const ScItem* it : grp.items) {
             if (ry + rowStep > maxY) break;
-            const double kw = std::min(144.0, std::max(52.0, textWidth(it->key, 11, true) + 12.0));
+            const double kw = std::min(160.0, std::max(58.0, textWidth(it->key, 12, true) + 14.0));
             const Rect kr{gx, ry + (rowStep - chipH) / 2.0, kw, chipH};
             src(cr, color("surface_container_highest"));
             rrect(cr, kr.x, kr.y, kr.w, kr.h, uimetric::kSmall);
             cairo_fill(cr);
             strokeBorder(cr, kr, uimetric::kSmall, color("outline_variant"), 0.65);
-            text(cr, it->key, kr.x + 6, kr.y + (chipH - 13.0) / 2.0, 11, true, color("on_surface"), 0.95, kr.w - 10);
-            text(cr, it->desc, gx + kw + 10.0, ry + (rowStep - 14.0) / 2.0, 11.5, false, color("on_surface_variant"), 0.95, colW - kw - 10.0);
+            text(cr, it->key, kr.x + 7, kr.y + (chipH - 14.0) / 2.0, 12, true, color("on_surface"), 0.96, kr.w - 12);
+            text(cr, it->desc, gx + kw + 10.0, ry + (rowStep - 15.0) / 2.0, 13, false, color("on_surface_variant"), 0.96, colW - kw - 10.0);
             ry += rowStep;
         }
-        colY[col] = ry + 4.0;
+        colY[col] = ry + 6.0;
     }
 }
 

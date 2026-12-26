@@ -54,6 +54,7 @@ void goUp() { if (pane().cwd != "/" && !inTrash()) navigate(fs::path(pane().cwd)
 void rebuildView() {
     pane().view.clear();
     pane().visibleFolders = 0;
+    pane().visibleBytes = 0;
     const std::string needle = lowerCase(pane().search.s);
     for (size_t i = 0; i < pane().entries.size(); i++) {
         const Entry& e = pane().entries[i];
@@ -62,6 +63,7 @@ void rebuildView() {
         if (!needle.empty() && e.lower.find(needle) == std::string::npos) continue;
         pane().view.push_back(static_cast<int>(i));
         if (e.dir) ++pane().visibleFolders;
+        else pane().visibleBytes += e.size;
     }
     pane().cursor = std::min(pane().cursor, static_cast<int>(pane().view.size()) - 1);
     pane().viewDirty = false;
@@ -538,13 +540,14 @@ std::string actionFolder(bool selectedFolder) {
 
 void copySelection(bool cut) {
     g.clip = selectedPaths();
+    std::sort(g.clip.begin(), g.clip.end());  // kept sorted: isCut() binary-searches it for every drawn entry
     g.clipCut = cut;
     if (!g.clip.empty()) say(std::to_string(g.clip.size()) + " · " + (cut ? ("Ready to move") : ("Ready to copy")));
 }
 void pasteHere() {
     if (g.clip.empty() || inTrash()) return;
     g.worker.submit({g.clipCut ? Op::Move : Op::Copy, g.clip, pane().cwd, {}});
-    if (g.clipCut) g.clip.clear();
+    if (g.clipCut) { g.clip.clear(); g.clipCut = false; }  // pasted: the cut items stop waiting (and dimming)
 }
 void trashSelection() {
     const auto paths = selectedPaths();
@@ -559,6 +562,48 @@ void emptyTrash() {
     std::error_code ec;
     for (fs::directory_iterator it(trashFiles(), ec), end; !ec && it != end; it.increment(ec)) all.push_back(it->path().string());
     if (!all.empty()) g.worker.submit({Op::Delete, all, "", {}});
+}
+// Ctrl+Z: the newest finished operation is reversed through the same worker queue, so it runs after anything already going.
+void recordUndo(UndoEntry entry) {
+    if (entry.fromUndo || (entry.moves.empty() && entry.made.empty())) return;
+    if (g.undoStack.size() >= 50) g.undoStack.erase(g.undoStack.begin());
+    g.undoStack.push_back(std::move(entry));
+}
+void undoLast() {
+    if (g.pick.on || g.undoStack.empty()) { if (!g.pick.on) say(("Nothing to undo")); return; }
+    UndoEntry entry = std::move(g.undoStack.back());
+    g.undoStack.pop_back();
+    const std::string& first = !entry.moves.empty() ? entry.moves.front().second : entry.made.front();
+    const std::string name = fs::path(first).filename().string();
+    const size_t count = entry.moves.size() + entry.made.size();
+    const std::string more = count > 1 ? " (+" + std::to_string(count - 1) + ")" : "";
+    const auto pathsOf = [&](bool second) {
+        std::vector<std::string> out;
+        for (const auto& m : entry.moves) out.push_back(second ? m.second : m.first);
+        return out;
+    };
+    switch (entry.op) {
+        case Op::Trash:  // bring back from the Trash
+            g.worker.submit({Op::Restore, pathsOf(true), "", {}, {}, true});
+            say(("Restored ") + name + more);
+            break;
+        case Op::Restore:  // back into the Trash
+            g.worker.submit({Op::Trash, pathsOf(true), "", {}, {}, true});
+            say(("Trashed ") + name + more);
+            break;
+        case Op::Move: {  // every item back to where it came from
+            std::vector<std::pair<std::string, std::string>> back;
+            for (const auto& m : entry.moves) back.emplace_back(m.second, m.first);
+            g.worker.submit({Op::MovePairs, {}, "", {}, std::move(back), true});
+            say(("Moved ") + name + (" back") + more);
+            break;
+        }
+        case Op::Copy: case Op::Duplicate: case Op::Command:  // remove what the operation made (into the Trash, not forever)
+            g.worker.submit({Op::Trash, entry.made.empty() ? pathsOf(true) : entry.made, "", {}, {}, true});
+            say(("Removed ") + name + more);
+            break;
+        default: break;  // MovePairs is only ever an undo itself, and is not recorded
+    }
 }
 void openDialog(Dlg d, const std::string& initial, const std::string& target) {
     g.dialog = d;
@@ -632,6 +677,7 @@ void commitDialog() {
         if (fs::exists(fs::symlink_status(to, ec))) { say(("A file with that name already exists")); return; }
         std::string error;
         if (!moveAny(g.dialogTarget, to, error)) { say(error); return; }
+        recordUndo({Op::Move, false, {{g.dialogTarget, to}}, {}});
         pane().selectAfter = {to};
     } else {
         const std::string to = (fs::path(pane().cwd) / name).string();
@@ -648,6 +694,7 @@ void commitDialog() {
             return;
         }
         pane().selectAfter = {to};
+        if (!g.pick.on) recordUndo({Op::Copy, false, {{"", to}}, {}});  // created: undoing removes it again (into the Trash)
     }
     closeDialog();
     reload(true);
@@ -709,6 +756,38 @@ void movePlace(int from, int to) {
     savePlaces(g.places);
     g.dirty = true;
 }
+// Mounts what is not mounted yet of a drive (the worker reports a failure as a toast).
+void mountDrive(const Place& p) {
+    static const char* kMountOne = "out=$(udisksctl mount -b \"$1\" 2>&1) && exit 0; printf '%s' \"$out\" | grep -q AlreadyMounted && exit 0; printf '%s\n' \"$out\" >&2; exit 1";
+    std::vector<Cmd> cmds;
+    for (const std::string& part : p.partitions) {
+        bool mounted = false;
+        for (const auto& m : p.mounts) if (m.first == part) mounted = true;
+        if (!mounted) cmds.push_back({{"bash", "-c", kMountOne, "bash", part}, p.label, "", "", 0, ""});
+    }
+    if (cmds.empty() && !p.device.empty()) cmds.push_back({{"bash", "-c", kMountOne, "bash", p.device}, p.label, "", "", 0, ""});
+    submitCommands(std::move(cmds));
+    g.drivesAt = {};  // pick up the new mountpoint soon
+}
+// Safe eject: unmount every mounted partition, then power the disk off (udisks refuses the power-off while mounted).
+void ejectDrive(const Place& p) {
+    std::vector<Cmd> cmds;
+    for (const auto& m : p.mounts) cmds.push_back({{"udisksctl", "unmount", "-b", m.first}, p.label, "", "", 0, ""});
+    if (!p.device.empty()) cmds.push_back({{"udisksctl", "power-off", "-b", p.device}, p.label, "", "", 0, ""});
+    submitCommands(std::move(cmds));
+    g.drivesAt = {};
+}
+// A drive that was just plugged in mounts itself; what the sidebar then shows is the mounted drive.
+void autoMountDrive(const Place& p) {
+    bool any = false;
+    for (const std::string& part : p.partitions) {
+        bool mounted = false;
+        for (const auto& m : p.mounts) if (m.first == part) mounted = true;
+        if (!mounted) { launchArgv({"udisksctl", "mount", "-b", part}); any = true; }
+    }
+    if (!any && p.partitions.empty() && !p.device.empty()) launchArgv({"udisksctl", "mount", "-b", p.device});
+}
+void openPlace(const Place& p) { p.path.empty() ? mountDrive(p) : navigate(p.path); }
 void updateDrop() {
     const int n = static_cast<int>(g.places.size());
     if (n == 0) return;
@@ -997,6 +1076,7 @@ void buildMenu(bool onItem) {
             g.menu.push_back(separatorItem());
         } else g.menu.push_back(item(("Copy Folder Path"), "link", Act::CopyFolderPath));
         g.menu.push_back(item(("Empty the Trash"), "trash-bin-trash", Act::EmptyTrash, 0, !pane().entries.empty()));
+        g.menu.push_back(item(("Undo"), "undo-left", Act::Undo, 0, !g.undoStack.empty()));
         g.menu.push_back(item(("Select all"), "list-check", Act::SelectAll));
         return;
     }
@@ -1077,6 +1157,7 @@ void buildMenu(bool onItem) {
     g.menu.push_back(item(("New file"), "document-add", Act::NewFile));
     g.menu.push_back(separatorItem());
     g.menu.push_back(item(("Paste"), "clipboard-add", Act::Paste, 0, !g.clip.empty()));
+    g.menu.push_back(item(("Undo"), "undo-left", Act::Undo, 0, !g.undoStack.empty()));
     g.menu.push_back(item(("Copy Folder Path"), "link", Act::CopyFolderPath));
     MenuItem folder = item(("Folder Actions"), "folder-open", Act::None);
     addFolderActions(folder.children, false);
@@ -1103,8 +1184,11 @@ void buildSideMenu(int side) {
         g.menu.push_back(item(("Reset Places"), "restart", Act::ResetPlaces));
         return;
     }
-    g.menu.push_back(item(("Open"), "folder-open", Act::OpenPlace, side));
-    g.menu.push_back(item(("Copy Full Path"), "link", Act::CopyPlacePath, side));
+    const Place& row = g_sideRows[static_cast<size_t>(side)];
+    g.menu.push_back(item(row.path.empty() ? ("Mount") : ("Open"), "folder-open", Act::OpenPlace, side));
+    g.menu.push_back(item(("Copy Full Path"), "link", Act::CopyPlacePath, side, !row.path.empty()));
+    if (!row.device.empty() && !row.path.empty())
+        g.menu.push_back(item(("Eject"), "export", Act::EjectDrive, side));
     if (side < static_cast<int>(g.places.size())) {
         const Place& place = g.places[static_cast<size_t>(side)];
         g.menu.push_back(folderColorMenu(place.path, directoryIcon(place.path)));
@@ -1136,7 +1220,8 @@ void runAct(const MenuItem& m) {
         case Act::AddPlace: { const auto sel = selectedEntries(); addPlace(m.arg == 1 || sel.empty() ? pane().cwd : sel[0]->path); break; }
         case Act::RemovePlace: removePlace(m.arg); break;
         case Act::ResetPlaces: resetPlaces(); g.places = loadPlaces(); g.dirty = true; break;
-        case Act::OpenPlace: if (m.arg >= 0 && m.arg < static_cast<int>(g_sideRows.size())) navigate(g_sideRows[static_cast<size_t>(m.arg)].path); break;
+        case Act::OpenPlace: if (m.arg >= 0 && m.arg < static_cast<int>(g_sideRows.size())) openPlace(g_sideRows[static_cast<size_t>(m.arg)]); break;
+        case Act::EjectDrive: if (m.arg >= 0 && m.arg < static_cast<int>(g_sideRows.size())) ejectDrive(g_sideRows[static_cast<size_t>(m.arg)]); break;
         case Act::Open: { const auto sel = selectedEntries(); if (sel.size() == 1) for (size_t i = 0; i < pane().view.size(); i++) if (entryAt(static_cast<int>(i)).path == sel[0]->path) { openEntry(static_cast<int>(i)); break; } break; }
         case Act::OpenWith:
             if (m.application && !m.target.empty()) {
@@ -1234,6 +1319,7 @@ void runAct(const MenuItem& m) {
             break;
         }
         case Act::Paste: pasteHere(); break;
+        case Act::Undo: undoLast(); break;
         case Act::Rename: startRename(); break;
         case Act::Trash: trashSelection(); break;
         case Act::Delete: askDeleteForever(); break;
@@ -1466,6 +1552,7 @@ bool handleKey(uint32_t key) {
             case XKB_KEY_c: case XKB_KEY_C: copySelection(false); return false;
             case XKB_KEY_x: case XKB_KEY_X: copySelection(true); return false;
             case XKB_KEY_v: case XKB_KEY_V: pasteHere(); return false;
+            case XKB_KEY_z: case XKB_KEY_Z: if (!shift) undoLast(); return false;  // in a text field Ctrl+Z undoes the text instead (fieldKey above)
             case XKB_KEY_h: case XKB_KEY_H: toggleHidden(); return false;
             case XKB_KEY_f: case XKB_KEY_F: g.searchOpen = true; g.focus = 1; pane().search.cur = pane().search.s.size(); pane().search.anchor = std::string::npos; g.caretReset = Clock::now(); g.dirty = true; return false;
             case XKB_KEY_r: case XKB_KEY_R: reload(true); return false;
@@ -1504,7 +1591,11 @@ bool handleKey(uint32_t key) {
         case XKB_KEY_space: if (!g.pick.on && spacePreview()) return false; if (pane().cursor >= 0 && pane().cursor < static_cast<int>(pane().view.size())) selectOnly(pane().cursor); return false;
         case XKB_KEY_F2: startRename(); return false;
         case XKB_KEY_F5: reload(true); return false;
-        case XKB_KEY_Escape: if (!pane().selected.empty()) { pane().selected.clear(); pane().selectionDirty = true; g.dirty = true; } else if (!pane().search.s.empty()) { pane().search = {}; pane().viewDirty = true; } return false;
+        case XKB_KEY_Escape:
+            if (!pane().selected.empty()) { pane().selected.clear(); pane().selectionDirty = true; if (g.clipCut) { g.clip.clear(); g.clipCut = false; } g.dirty = true; }  // (also cancels a cut: the dimming goes with it; a plain copy stays)
+            else if (!pane().search.s.empty()) { pane().search = {}; pane().viewDirty = true; }
+            else if (g.clipCut) { g.clip.clear(); g.clipCut = false; g.dirty = true; }
+            return false;
         default: break;
     }
     char buf[16];  // typing a letter starts the search (no need to click the field first)
@@ -1622,9 +1713,12 @@ void dragScrollTo() {
 void startDrag();
 void onMotion() {
     if (g.dragPending && !g.dragSource && std::hypot(g.px - g.dragX0, g.py - g.dragY0) > 8) { startDrag(); return; }
-    if (g.pressedPlace >= 0) {  // a button is down on a place: moving before the hold counts cancels it; once picked up, the pointer sets where it lands
+    if (g.pressedPlace >= 0) {  // a button is down on a place: moving picks it up like a drag (a still hold does too, see tick)
         if (g.placeDrag) { updateDrop(); g.dirty = true; }
-        else if (std::abs(g.py - g.pressY) > 8 || std::abs(g.px - g.pressX) > 8) g.pressedPlace = -2;
+        else if (std::abs(g.py - g.pressY) > 8 || std::abs(g.px - g.pressX) > 8) {
+            if (g.pressedPlace < static_cast<int>(g.places.size())) { g.placeDrag = true; g.dropIndex = g.pressedPlace; updateDrop(); g.dirty = true; }
+            else g.pressedPlace = -2;  // the Trash and the drives cannot be reordered: moving cancels the press
+        }
     }
     if (g.fieldDragging) { dragField(); return; }
     if (pane().dragScroll) { dragScrollTo(); return; }
@@ -1642,7 +1736,7 @@ void onRelease() {
         const int to = g.dropIndex;
         cancelPlacePress();
         if (dragging) movePlace(row, to);
-        else if (row >= 0 && stillOnIt && row < static_cast<int>(g_sideRows.size())) navigate(g_sideRows[static_cast<size_t>(row)].path);
+        else if (row >= 0 && stillOnIt && row < static_cast<int>(g_sideRows.size())) openPlace(g_sideRows[static_cast<size_t>(row)]);
         return;
     }
     if (pane().dragScroll) { pane().dragScroll = false; g.dirty = true; } if (pane().lasso) { pane().lasso = false; g.dirty = true; } }
@@ -1926,6 +2020,7 @@ void onKKeymap(void*, wl_keyboard*, uint32_t format, int32_t fd, uint32_t size) 
     close(fd);
 }
 void onKKey(void*, wl_keyboard*, uint32_t, uint32_t, uint32_t key, uint32_t state) {
+    if (std::getenv("REI_DEBUG_KEYS")) std::fprintf(stderr, "key=%u state=%u sym=%u sel=%zu focus=%d\n", key, state, g.xkbState ? xkb_state_key_get_one_sym(g.xkbState, key + 8) : 0, pane().selected.size(), g.focus);
     if (state == WL_KEYBOARD_KEY_STATE_RELEASED) { if (key == g.repeatKey) g.repeatKey = 0; return; }
     if (handleKey(key) && g.kbRate > 0) { g.repeatKey = key; g.repeatAt = Clock::now() + std::chrono::milliseconds(g.kbDelay); }
     else g.repeatKey = 0;
@@ -2055,6 +2150,8 @@ void tick() {
             if (g.worker.textCopied) { say(("Copied to the clipboard")); g.worker.textCopied = false; }
             if (!g.worker.failure.empty()) { say(g.worker.failure); g.worker.failure.clear(); }
         }
+        for (auto& entry : g.worker.completed) recordUndo(std::move(entry));
+        g.worker.completed.clear();
         if (!g.worker.running && (g.status == "running" || !g.worker.outputs.empty())) {
             refresh[g.activePane] = true;
             for (const std::string& output : g.worker.outputs) {
@@ -2110,8 +2207,17 @@ void tick() {
         g.drivesAt = now;
         auto d = driveList();
         bool same = d.size() == g.drives.size();
-        for (size_t i = 0; same && i < d.size(); i++) same = d[i].path == g.drives[i].path;
-        if (!same) { g.drives = std::move(d); g.dirty = true; }
+        for (size_t i = 0; same && i < d.size(); i++) same = d[i].path == g.drives[i].path && d[i].device == g.drives[i].device;
+        if (!same) {
+            for (const Place& p : d) {  // plugged in since the last look: mount it (one that stays unmounted is not retried)
+                if (p.device.empty()) continue;
+                bool known = false;
+                for (const Place& o : g.drives) if (o.device == p.device) known = true;
+                if (!known) autoMountDrive(p);
+            }
+            g.drives = std::move(d);
+            g.dirty = true;
+        }
     }
     if (!g.toast.empty()) g.dirty = true;
     if (g.focus != 0) {
@@ -2217,6 +2323,7 @@ int run(int argc, char** argv) {
     g.worker.start(wake[1]);
     g.places = loadPlaces();
     g.drives = driveList();
+    for (const Place& p : g.drives) if (!p.device.empty()) autoMountDrive(p);  // sticks already plugged in mount too
 
     std::string first = homeDir();
     {

@@ -148,6 +148,27 @@ inline bool field(const std::string& text, const char* key, std::string& out) {
     return !out.empty();
 }
 
+// Top-level object keys, in order seen.
+inline std::vector<std::string> keys(const std::string& text) {
+    std::vector<std::string> out;
+    size_t i = 0;
+    int depth = 0;
+    std::string tok;
+    while (i < text.size()) {
+        const char c = text[i];
+        if (c == '{' || c == '[') { depth++; i++; continue; }
+        if (c == '}' || c == ']') { if (depth > 0) depth--; i++; continue; }
+        if (c != '"') { i++; continue; }
+        size_t end = 0;
+        if (!readString(text, i, tok, end)) break;
+        size_t j = end;
+        while (j < text.size() && (text[j] == ' ' || text[j] == '\t' || text[j] == '\r' || text[j] == '\n')) j++;
+        if (j < text.size() && text[j] == ':' && depth == 1) out.push_back(tok);
+        i = end;
+    }
+    return out;
+}
+
 // The string items of "key": [ ... ] (non-string items are skipped as raw tokens).
 inline bool arrayField(const std::string& text, const char* key, std::vector<std::string>& out, size_t from = 0) {
     size_t open = 0;

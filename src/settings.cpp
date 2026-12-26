@@ -188,46 +188,88 @@ pid_t spawn(const std::vector<std::string>& args, const std::string& out = "");
 std::string scriptPath(const char* name);
 bool isMangoKey(const std::string& k) { return k.compare(0, 6, "mango:") == 0; }
 std::vector<Row> mangoRows() {
+    const std::vector<std::pair<std::string, std::string>> colorOpts = {
+        {"primary","Primary"}, {"secondary","Secondary"}, {"tertiary","Tertiary"},
+        {"primary_container","Primary container"}, {"secondary_container","Secondary container"}, {"tertiary_container","Tertiary container"},
+        {"surface","Surface"}, {"surface_container","Surface container"}, {"surface_container_high","Surface container high"},
+        {"on_surface","On surface"}, {"on_surface_variant","On surface variant"}, {"outline","Outline"}, {"outline_variant","Outline variant"},
+        {"error","Error"}, {"shadow","Shadow"}, {"background","Background"}
+    };
     return {
-        {Slider, "mango:monitorScale", "Screen scale", "How big everything is on the screen this window is on. Saved as a monitor rule in rei.toml; the screen redraws at that scale.", {}, 100, 300, 5, "%"},
-        {Slider, "mango:gapsIn", "Gaps in", "Space between windows.", {}, 0, 40, 1, "px"},
         {Info, "mango:status", "Not saved", ""},
-        {Slider, "mango:gapsOut", "Gaps out", "Space between windows and the screen edge.", {}, 0, 60, 1, "px"},
-        {Toggle, "mango:smartGaps", "No gaps on one window", "No gaps around a single window that fills the screen."},
-        {Slider, "mango:masterFactor", "Master size", "How much of the screen the master window takes.", {}, 5, 95, 5, "%"},
-        {Slider, "mango:masterCount", "Master windows", "How many windows sit in the master area.", {}, 0, 4, 1, ""},
-        {Toggle, "mango:newIsMaster", "New windows become the master", "A new window takes the master place instead of joining the stack."},
-        {Slider, "mango:scrollerProportion", "Scroller width", "How wide a new scroller window is, as a part of the screen.", {}, 10, 100, 5, "%"},
-        {Slider, "mango:radius", "Window rounding", "How round the window corners are.", {}, 0, 40, 1, "px"},
-        {Slider, "mango:borderPx", "Border size", "Thickness of the window borders.", {}, 0, 10, 1, "px"},
-        {Toggle, "borderColor", "Palette border colors", "Color the window borders from the wallpaper palette. They change with it."},
-        {Swatch, "borderActive", "Active border", "Color of the focused window's border.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
-        {Slider, "borderActiveOpacity", "Active border opacity", "How strong the focused border is.", {}, 0, 100, 5, "%"},
-        {Swatch, "borderInactive", "Inactive border", "Color of the other windows' borders.", {{"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"outline_variant", "Outline variant"}}},
-        {Slider, "borderInactiveOpacity", "Inactive border opacity", "How strong the other borders are.", {}, 0, 100, 5, "%"},
-        {Toggle, "mango:shadows", "Window shadows", "A shadow under the windows."},
-        {Slider, "mango:shadowBlur", "Shadow blur", "How far the shadow fades out.", {}, 0, 40, 1, "px"},
-        {Toggle, "mango:blur", "Blur", "Blur what is behind see-through windows."},
-        {Toggle, "mango:follow", "Focus follows the pointer", "The window under the pointer gets the focus."},
-        {Toggle, "mango:warpCursor", "Warp the pointer", "Move the pointer to the focused window when the focus changes."},
-        {Toggle, "mango:focusOnActivate", "Focus on activate", "A window that asks for attention takes the focus."},
-        {Toggle, "mango:noBorderSingle", "No border on one window", "No border around a single window."},
-        {Toggle, "mango:noRadiusSingle", "No rounding on one window", "No rounded corners on a single window."},
-        {Choice, "mango:anim", "Animations", "The speed of the window and workspace animations.", {{"normal", "Normal"}, {"fast", "Fast"}, {"slow", "Slow"}, {"off", "Off"}}},
-        {Slider, "mango:repeatDelay", "Repeat delay", "How long a key is held before it repeats.", {}, 100, 1000, 10, "ms"},
-        {Slider, "mango:repeatRate", "Repeat rate", "How many times per second a held key repeats.", {}, 5, 100, 1, "/s"},
-        {Text, "mango:kbLayout", "Keyboard layout", "Layout codes, like us or us,es."},
-        {Text, "mango:kbVariant", "Keyboard variant", "For example intl. Empty for the default."},
-        {Toggle, "mango:numlock", "Numlock by default", "Turn numlock on when the session starts."},
-        {Toggle, "mango:mouseNatural", "Natural scroll (mouse)", "Content follows your fingers. Needs a new login to apply."},
-        {Toggle, "mango:trackpadNatural", "Natural scroll (touchpad)", "Content follows your fingers. Needs a new login to apply."},
-        {Toggle, "mango:tapToClick", "Tap to click", "A tap on the touchpad is a click."},
-        {Split, "sys:cursor", "Cursor theme", "The mouse pointer, for every app.", {}},
-        {Slider, "sys:cursorSize", "Cursor size", "Applies when you let go of the slider.", {}, 16, 64, 4, "px"},
-        {Text, "rule:add", "Add a rule", "Type an app_id (regex, like foot) and press Enter. The rule decides how matching windows open."},
-        {Split, "rule:pick", "Pick an open app", "Or choose one of the apps that are open now.", {}},
-        {Action, "mangoImport", "Import", "Merge the [global] settings of a Mango config into rei.toml.", {}, 0, 100, 1, "Import"},
-        {Action, "mangoExport", "Export", "Write a standalone config.toml with this Mango config and the rei.toml settings applied.", {}, 0, 100, 1, "Export"},
+        {Slider, "mango:monitorScale", "Screen scale", "", {}, 100, 300, 5, "%"},
+        {Toggle, "mango:smartGaps", "No gaps on one window", ""},
+        {Slider, "mango:radius", "Window rounding", "", {}, 0, 40, 1, "px"},
+        {Slider, "mango:borderPx", "Border size", "", {}, 0, 10, 1, "px"},
+        {Toggle, "mango:noBorderSingle", "No border on one window", ""},
+        {Toggle, "mango:noRadiusSingle", "No rounding on one window", ""},
+        {Toggle, "mango:monocleNoBorder", "No border in monocle", ""},
+        {Toggle, "mango:monocleNoRadius", "No rounding in monocle", ""},
+        {Slider, "mango:focusedOpacity", "Focused opacity", "", {}, 10, 100, 5, "%"},
+        {Slider, "mango:unfocusedOpacity", "Unfocused opacity", "", {}, 10, 100, 5, "%"},
+
+        {Slider, "mango:gapsIn", "Gaps in", "", {}, 0, 40, 1, "px"},
+        {Slider, "mango:gapsOut", "Gaps out", "", {}, 0, 60, 1, "px"},
+        {Slider, "mango:tagNum", "Workspaces", "", {}, 1, 31, 1, ""},
+        {Text, "mango:circleLayout", "Layout cycle", "Comma-separated layout cycle for switch_layout (tile, scroller, monocle, grid, deck, center_tile, vertical_tile, vertical_scroller)."},
+        {Slider, "mango:masterFactor", "Master size", "", {}, 5, 95, 5, "%"},
+        {Slider, "mango:masterCount", "Master windows", "", {}, 0, 4, 1, ""},
+        {Toggle, "mango:newIsMaster", "New windows become the master", ""},
+        {Slider, "mango:scrollerProportion", "Scroller width", "", {}, 10, 100, 5, "%"},
+        {Slider, "mango:scrollerProportionSingle", "Scroller single width", "", {}, 10, 100, 5, "%"},
+        {Text, "mango:scrollerPreset", "Scroller presets", "Comma-separated proportions used by switch_proportion_preset."},
+        {Slider, "mango:scrollerStructs", "Scroller structs", "", {}, 1, 50, 1, ""},
+        {Toggle, "mango:scrollerPreferOverspread", "Scroller overspread", ""},
+        {Toggle, "mango:scrollerFocusCenter", "Scroller focus center", ""},
+        {Toggle, "mango:scrollerPreferCenter", "Scroller prefer center", ""},
+
+        {Toggle, "mango:follow", "Focus follows pointer", ""},
+        {Toggle, "mango:warpCursor", "Warp pointer on focus change", ""},
+        {Toggle, "mango:focusOnActivate", "Focus on activate", ""},
+        {Toggle, "mango:viewCurrentToBack", "Current tag goes back", ""},
+
+        {Choice, "mango:animPreset", "Animation preset", "Presets set timings and curves automatically.", {{"normal","Normal"},{"fast","Fast"},{"slow","Slow"},{"off","Off"}}},
+        {Choice, "mango:animTypeOpen", "Open animation", "", {{"zoom","Zoom"},{"slide","Slide"},{"fade","Fade"}}},
+        {Choice, "mango:animTypeClose", "Close animation", "", {{"zoom","Zoom"},{"slide","Slide"},{"fade","Fade"}}},
+
+        {Toggle, "mango:shadows", "Window shadows", ""},
+        {Toggle, "mango:layerShadows", "Layer shadows", ""},
+        {Toggle, "mango:shadowOnlyFloating", "Only floating shadows", ""},
+        {Slider, "mango:shadowsSize", "Shadow size", "", {}, 0, 100, 1, "px"},
+        {Slider, "mango:shadowBlur", "Shadow blur", "", {}, 0, 100, 1, "px"},
+        {Slider, "mango:shadowsPosX", "Shadow X", "", {}, -100, 100, 1, "px"},
+        {Slider, "mango:shadowsPosY", "Shadow Y", "", {}, -100, 100, 1, "px"},
+
+        {Toggle, "mango:titleBarEnabled", "Enable title bar", "Show the title bar in the window switcher."},
+        {Slider, "mango:barHeight", "Bar height", "", {}, 0, 80, 1, "px"},
+        {Slider, "mango:barRadius", "Bar radius", "", {}, 0, 40, 1, "px"},
+        {Slider, "mango:barBorderWidth", "Bar border width", "", {}, 0, 10, 1, "px"},
+        {Split, "mango:barFontFamily", "Bar font", "", {}},
+        {Slider, "mango:barFontSize", "Bar font size", "", {}, 8, 24, 1, "pt"},
+        {Swatch, "mangoC:barFg", "Bar text", "", colorOpts},
+        {Swatch, "mangoC:barBg", "Bar background", "", colorOpts},
+        {Swatch, "mangoC:barFocusFg", "Bar focused text", "", colorOpts},
+        {Swatch, "mangoC:barFocusBg", "Bar focused background", "", colorOpts},
+        {Swatch, "mangoC:barBorderColor", "Bar border", "", colorOpts},
+
+        {Toggle, "mango:enableHotarea", "Hotarea enabled", ""},
+        {Choice, "mango:hotareaCorner", "Hotarea corner", "Toggle overview when you move the cursor to a screen corner.", {{"0","Top left"},{"1","Top right"},{"2","Bottom left"},{"3","Bottom right"}}},
+
+        {Slider, "mango:repeatDelay", "Repeat delay", "", {}, 100, 1000, 10, "ms"},
+        {Slider, "mango:repeatRate", "Repeat rate", "", {}, 5, 100, 1, "/s"},
+        {Text, "mango:kbLayout", "Keyboard layout", "Keyboard layouts, comma-separated, for example us or us,ru."},
+        {Toggle, "mango:numlock", "Numlock by default", ""},
+        {Toggle, "mango:mouseNatural", "Natural scroll (mouse)", ""},
+        {Toggle, "mango:trackpadNatural", "Natural scroll (touchpad)", ""},
+        {Toggle, "mango:tapToClick", "Tap to click", ""},
+        {Split, "mango:cursorTheme", "Cursor theme", "", {}},
+        {Slider, "mango:cursorSize", "Cursor size", "", {}, 8, 64, 1, "px"},
+
+        {Text, "rule:add", "Add a window rule", "Type an app_id (regex, like foot) and press Enter."},
+        {Split, "rule:pick", "Pick an open app", "", {}},
+
+        {Action, "mangoImport", "Import", "Merge [global] settings from a Mango config into rei.toml.", {}, 0, 100, 1, "Import"},
+        {Action, "mangoExport", "Export", "Write a standalone config.toml with rei.toml settings applied.", {}, 0, 100, 1, "Export"},
     };
 }
 
@@ -239,75 +281,76 @@ std::vector<Page> makePages() {
          {{"scheme-tonal-spot", "Tonal Spot"}, {"scheme-neutral", "Neutral"}, {"scheme-content", "Content"}, {"scheme-expressive", "Expressive"},
           {"scheme-fidelity", "Fidelity"}, {"scheme-fruit-salad", "Fruit Salad"}, {"scheme-monochrome", "Monochrome"},
           {"scheme-rainbow", "Rainbow"}, {"scheme-vibrant", "Vibrant"}, {"scheme-smart", "Smart"}}},
-        {Accent, "accent", "Accent color", "Colors taken from your wallpaper. Pick one and the whole palette is built around it, or pick any color on screen. Neutral then uses Tonal Spot."},
-        {Choice, "uiBackground", "UI background", "Themed follows the wallpaper colors. OLED turns the surfaces black.", {{"themed", "Themed"}, {"oled", "OLED"}}},
-        {Choice, "uiBackground", "UI background", "Themed follows the wallpaper colors. White turns the main surfaces white.", {{"themed", "Themed"}, {"white", "White"}}},
-        {Slider, "barOpacity", "Transparency", "How see-through the bar and the panels are. The blur behind them shows through.", {}, 0, 100, 5, "%"},
-        {Split, "fontFamily", "Font", "The font of the whole shell, like Google Sans Flex. Pick one of the installed fonts, or the system default.", {}},
-        {Slider, "fontWeightText", "Text weight", "How heavy the normal text is, with a variable font like Google Sans Flex. 450 is the default.", {}, 300, 700, 10, ""},
-        {Slider, "fontWeightTitle", "Title weight", "How heavy bold text and titles are. 550 is the default.", {}, 400, 900, 10, ""},
+        {Accent, "accent", "Accent color", "Builds the palette around a wallpaper or on-screen color; Neutral uses Tonal Spot."},
+        {Choice, "uiBackground", "UI background", "Themed uses wallpaper colors; OLED makes surfaces black.", {{"themed", "Themed"}, {"oled", "OLED"}}},
+        {Choice, "uiBackground", "UI background", "Themed uses wallpaper colors; White makes main surfaces white.", {{"themed", "Themed"}, {"white", "White"}}},
+        {Slider, "barOpacity", "Transparency", "How transparent the bar and panels are.", {}, 0, 100, 5, "%"},
+        {Split, "fontFamily", "Font", "Shell font; pick an installed font or the system default.", {}},
+        {Slider, "fontWeightText", "Text weight", "Weight of normal text (variable fonts only); 450 is default.", {}, 300, 700, 10, ""},
+        {Slider, "fontWeightTitle", "Title weight", "Weight of titles and bold text; 550 is default.", {}, 400, 900, 10, ""},
         {Action, "fontWeightReset", "Default weights", "Back to 450 for the text and 550 for the titles.", {}, 0, 100, 1, "Reset"},
-        {Slider, "iconScale", "Icon size", "How big the icons of the shell are, in either icon set. 100% is the original size.", {}, 60, 150, 10, "%"},
+        {Slider, "iconScale", "Icon size", "Shell icon size (100% is original).", {}, 60, 150, 10, "%"},
         {IconStyle, "iconStyle", "Icon style", "The look of the Solar icons.", {{"line-duotone", "Line duotone"}, {"filled-color", "Filled color"}}},
-        {ThemeCards, "theme", "Themes", "Ready-made palettes instead of colors taken from the wallpaper. Add your own with the last card, or drop a .json in ~/.local/share/rei/themes (see schemes/README.md)."},
-        {Swatch, "themePrimary", "Primary color", "The main accent of the theme: buttons, highlights, the focus. Pick another of its colors.", {}},
+        {ThemeCards, "theme", "Themes", "Ready-made palettes instead of wallpaper colors (custom JSON goes in ~/.local/share/rei/themes)."},
+        {Swatch, "themePrimary", "Primary color", "Main theme accent for buttons, highlights and focus.", {}},
         {Swatch, "themeSecondary", "Secondary color", "The second accent: tonal buttons and chips.", {}},
         {Swatch, "themeTertiary", "Tertiary color", "The third accent: small details and contrast.", {}},
-        {Text, "presetSave", "Save the current look", "A name, and after a comma a description. Press Enter to save. The same name overwrites that preset."},
-        {PresetCards, "presets", "Presets", "Click one to apply it. Hover it to overwrite it with the current look or to delete it. It keeps the look and the wallpaper, not your personal settings."},
-        {Toggle, "templateKitty", "Kitty", "The shell's colors for kitty, in the same file the original end4-pC setup uses. The include line is added to kitty.conf if it is missing, and open windows follow at once.", {}},
-        {Toggle, "templateFoot", "Foot", "The shell's colors for foot: foot.ini's include line is pointed at the theme foot itself ships for the shell's theme (in /usr/share/foot/themes), so changing the theme in the shell changes foot's too. Themes foot has no file for (Everforest, your own) leave foot.ini alone. The old foot.ini is kept once as foot.ini.rei-backup, and open windows follow at once.", {}},
-        {Toggle, "templateKde", "KDE", "A color scheme named Rei for Plasma and the KDE apps, made from the shell's colors and applied at once.", {}},
-        {Toggle, "templateGtk", "GTK", "The shell's colors for GTK 3 and 4 apps (gtk.css). The old file is kept next to it as gtk.css.rei-backup. Some open apps need a restart.", {}},
+        {Text, "presetSave", "Save the current look", "Name, comma, description; Enter saves (same name overwrites)."},
+        {PresetCards, "presets", "Presets", "Click to apply; hover to overwrite with current look or delete (look/wallpaper only)."},
+        {Toggle, "templateKitty", "Kitty", "Shell colors for kitty.", {}},
+        {Toggle, "templateFoot", "Foot", "Shell colors for foot; launches tmux.", {}},
+        {Toggle, "templateTmux", "Tmux", "Shell colors for tmux.", {}},
+        {Toggle, "templateKde", "KDE", "Shell colors for Plasma and KDE apps.", {}},
+        {Toggle, "templateGtk", "GTK", "Shell colors for GTK 3/4 apps.", {}},
     }});
     p.push_back({"Bar", "slider-minimalistic-horizontal", {
         {Choice, "barPosition", "Position", "Which screen edge the bar sits on.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
         {Choice, "barStyle", "Style", "Shape of the bar.", {{"panel", "Panel"}, {"float", "Float"}, {"island", "Island"}, {"notch", "Notch"}, {"split", "Split hug"}}},
-        {Slider, "notchWidth", "Notch width", "Notch width as screen share. 0 fits the widgets.", {}, 0, 100, 5, "%"},
-        {Slider, "islandRounding", "Island rounding", "Corner roundness for islands. 50 is fully round.", {}, 0, 50, 1, "%"},
+        {Slider, "notchWidth", "Notch width", "Notch width in percent; 0 fits the widgets.", {}, 0, 100, 5, "%"},
+        {Slider, "islandRounding", "Island rounding", "Island corner roundness; 50 is fully round.", {}, 0, 50, 1, "%"},
         {Choice, "groupStyle", "Group style", "How widgets are grouped on the bar.", {{"free", "Free"}, {"pills", "Pills"}}},
         {Swatch, "groupColor", "Group color", "Color of the group cells.", {{"surface", "Layer 0"}, {"surface_container_low", "Layer 1"}, {"surface_container", "Layer 2"}, {"surface_container_high", "Surface container high"}, {"surface_container_highest", "Surface container highest"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}}},
-        {Text, "groupColor", "Custom group color", "Custom color (#1e1e2e). '-' resets."},
+        {Text, "groupColor", "Custom group color", "Custom hex color; type '-' to reset."},
         {Choice, "barScreens", "Bar on screens", "Which screens show the bar.", {}},
         {Toggle, "barShadow", "Bar shadow", "Soft shadow under the bar.", {}},
-        {Toggle, "barBackground", "Bar background", "Show the bar background. Off leaves only the widgets.", {}},
+        {Toggle, "barBackground", "Bar background", "Show the bar background, or only the widgets when off.", {}},
         {Choice, "fakeRounding", "Rounded screen corners", "Fake rounded screen corners.", {{"0", "No"}, {"1", "Yes"}, {"2", "When not fullscreen"}}},
-        {Slider, "fakeRoundingSize", "Corner size", "Corner radius. 0 matches window radius.", {}, 0, 48, 2, "px"},
+        {Slider, "fakeRoundingSize", "Corner size", "Screen corner radius; 0 matches the window radius.", {}, 0, 48, 2, "px"},
         {Choice, "layoutFor", "Layout of", "Edit the horizontal or vertical bar layout.", {{"h", "Horizontal bar"}, {"v", "Vertical bar"}}},
         {Slider, "barSpacing", "Spacing", "Space between bar widgets.", {}, 0, 24, 1, "px"},
         {Slider, "groupSpacing", "Spacing", "Space between group cells.", {}, 2, 6, 1, "px"},
         {Slider, "sideBarSpacing", "Spacing", "Space between vertical bar widgets.", {}, 0, 24, 1, "px"},
-        {Widgets, "layoutEditor", "Widgets", "Drag to arrange. Right-click or drop on Hidden to hide."},
+        {Widgets, "layoutEditor", "Widgets", "Drag widgets to arrange; right-click or drop on Hidden to hide."},
         {Choice, "workspaceStyle", "Workspaces", "Icons, numbered squares, dots, a pill, ticks or numbered rings.", {{"icons", "Icons"}, {"default", "Squares"}, {"gnome", "Dots"}, {"pill", "Pill"}, {"bar", "Bars"}, {"ring", "Rings"}, {"m3", "M3"}}},
         {Choice, "workspaceStyle", "Workspaces", "Dots or M3: the group styles use these two.", {{"gnome", "Dots"}, {"m3", "M3"}}},
-        {Choice, "workspaceNumbers", "Numbers style", "How the workspaces are numbered: 1 2 3, Roman numerals (I II III) or Chinese characters (一 二 三). Only the looks that show numbers.", {{"normal", "Normal"}, {"roman", "Roman"}, {"han", "Han chars"}}},
+        {Choice, "workspaceNumbers", "Numbers style", "Numbering for workspaces that show numbers: normal, Roman or Han.", {{"normal", "Normal"}, {"roman", "Roman"}, {"han", "Han chars"}}},
         {Choice, "specialWorkspaceIndicator", "Special workspace indicators", "Show badge counts for special workspaces.", {{"compact", "Badge only"}, {"off", "Off"}}},
-        {Choice, "specialWorkspacePlacement", "Badge placement", "Before is left or above. After is right or below.", {{"before", "Before"}, {"after", "After"}}},
-        {Toggle, "workspaceApps", "Show apps in workspaces", "Shows the icon of the biggest window of each workspace instead of its number or icon. Not for the dots and bar styles.", {}},
-        {Toggle, "hideEmptyWorkspaces", "Hide empty workspaces", "Show only workspaces that contain windows. The current workspace stays visible even when empty.", {}},
+        {Choice, "specialWorkspacePlacement", "Badge placement", "Badge side: before is left/above, after is right/below.", {{"before", "Before"}, {"after", "After"}}},
+        {Toggle, "workspaceApps", "Show apps in workspaces", "Show the biggest window's icon instead of its number (not for dots/bars).", {}},
+        {Toggle, "hideEmptyWorkspaces", "Hide empty workspaces", "Show only workspaces with windows; the current one always stays visible.", {}},
         {Slider, "workspaces", "Workspace count", "How many workspaces the bar shows.", {}, 1, 10, 1, ""},
-        {Toggle, "networkAlways", "Always show the icon", "Show the network icon even when it is connected. Off: it only appears while there is no connection.", {}},
+        {Toggle, "networkAlways", "Always show the icon", "Always show the network icon, even when connected.", {}},
         {Toggle, "networkSpeed", "Show the speed", "Upload and download speed next to the icon, two small lines.", {}},
-        {Choice, "mediaHorizontalStyle", "Horizontal player style", "Classic shows track details and controls. Compact uses a single button like the vertical bar.", {{"classic", "Classic"}, {"compact", "Compact"}}},
+        {Choice, "mediaHorizontalStyle", "Horizontal player style", "Classic shows details and controls; Compact is a single button.", {{"classic", "Classic"}, {"compact", "Compact"}}},
         {Toggle, "mediaAlways", "Always show the player", "Keep the Player visible when idle on vertical bars and in Compact mode.", {}},
-        {Toggle, "mediaMuteBadge", "Show mute indicator", "Show a mute icon on the Player when system audio is muted and the bar has no Volume widget.", {}},
-        {Choice, "mediaPopupPosition", "Player shortcut popup position", "Start and End mean left and right on a horizontal bar, or top and bottom on a vertical bar.",
+        {Toggle, "mediaMuteBadge", "Show mute indicator", "Show a muted-audio icon on the Player when there is no Volume widget.", {}},
+        {Choice, "mediaPopupPosition", "Player shortcut popup position", "Popup edge for player shortcuts (Start/End are left/right or top/bottom).",
          {{"widget", "Next to Player"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
         {Choice, "mediaClickPopupPosition", "Player click popup position", "Where the player opens when you click its bar widget.",
          {{"widget", "Next to Player"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
-        {Choice, "notificationPanelPosition", "Notification panel position", "Where the panel opens when you click the Notifications widget. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.",
+        {Choice, "notificationPanelPosition", "Notification panel position", "Where the Notifications panel opens (Start/End are left/right or top/bottom).",
          {{"widget", "Next to Notifications"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
-        {Toggle, "privacyAlways", "Always show the indicators", "Show the privacy icons even when nothing is using them. Off: they only appear while an app uses the microphone, a camera or the screen.", {}},
+        {Toggle, "privacyAlways", "Always show the indicators", "Always show privacy indicators, even when nothing uses mic, camera or screen.", {}},
         {Toggle, "privacyMic", "Microphone", "Show when an app is listening to the microphone.", {}},
         {Toggle, "privacyCam", "Camera", "Show when an app is using a camera.", {}},
         {Toggle, "privacyScreen", "Screen", "Show when the screen is being shared or recorded.", {}},
-        {Toggle, "quick:picker", "Color picker", "Pick any color on the screen and copy it to the clipboard. A right click picks the accent color instead."},
-        {Toggle, "quick:record", "Screen recording", "Choose the area, the sound and the frame rate, then record. Click again to stop."},
+        {Toggle, "quick:picker", "Color picker", "Pick a screen color into the clipboard; right-click picks the accent instead."},
+        {Toggle, "quick:record", "Screen recording", "Record a chosen area with chosen sound and frame rate; click again to stop."},
         {Toggle, "quick:screenshot", "Screenshot", "Select an area, draw on it, then copy or save it."},
         {Toggle, "quick:wallpaper", "Wallpaper selector", "Open the selector for this monitor when per-monitor wallpapers are enabled."},
-        {Toggle, "quick:mic", "Microphone", "Mute or unmute the microphone. The icon turns red while it is muted."},
+        {Toggle, "quick:mic", "Microphone", "Mute or unmute the mic (icon turns red when muted)."},
         {Toggle, "quick:perfprofile", "Power profile", "Cycle power profiles (needs power-profiles-daemon)."},
-        {Toggle, "trayPinDefault", "Pin tray icons", "Keep the tray icons in the bar. Off: they sit behind the arrow. Right-click an icon, or middle-click it, to send it the other way.", {}},
+        {Toggle, "trayPinDefault", "Pin tray icons", "Keep tray icons in the bar; off puts them behind the arrow (right/middle-click moves one).", {}},
         {Toggle, "trayTint", "Tint tray icons", "Draw the tray icons in one color, the shell's, instead of their own.", {}},
         {Toggle, "resCpu", "CPU", "The processor's load.", {}},
         {Toggle, "resRam", "RAM", "How much of the memory is in use.", {}},
@@ -324,18 +367,18 @@ std::vector<Page> makePages() {
         {Choice, "clock24", "Clock format", "24-hour or 12-hour with am/pm, in the bar and on the lock screen.", {{"1", "24-hour"}, {"0", "12-hour"}}},
         {Toggle, "clockDate", "Show the date", "The date next to the time in a horizontal bar."},
         {Toggle, "clockWorld", "Show World tab", "The World tab of the clock popup, with the clocks of other cities."},
-        {Toggle, "clockPomodoro", "Show Pomodoro tab", "The Pomodoro tab of the clock popup. With World also off, the tabs row is hidden and the calendar fills the popup."},
-        {Text, "worldClocks", "World clocks", "Time zones for the World tab of the clock popup, separated by commas: Europe/Madrid, Asia/Tokyo. Type - for none. The names are in /usr/share/zoneinfo."},
-        {Split, "sys:timezone", "Time zone", "The time zone of the computer, for every app. It asks for your password. Type to search the list.", {}},
-        {Toggle, "sys:ntp", "Set the time automatically", "Keeps the clock right from the internet (NTP). It asks for your password.", {}},
+        {Toggle, "clockPomodoro", "Show Pomodoro tab", "Show the Pomodoro tab; with World also off, the calendar fills the popup."},
+        {Text, "worldClocks", "World clocks", "Comma-separated zones for the World tab (from /usr/share/zoneinfo); '-' for none."},
+        {Split, "sys:timezone", "Time zone", "System time zone for all apps (asks for your password).", {}},
+        {Toggle, "sys:ntp", "Set the time automatically", "Keep the clock correct via internet time (NTP; asks for your password).", {}},
     }});
     p.push_back({"Interface", "layers-minimalistic", {
-        {Toggle, "animEnabled", "Animations", "Popups, menus, the launcher and the wallpaper picker grow and settle with a motion. Off: they appear and go at once.", {}},
-        {Choice, "animStyle", "Animation style", "Boing grows out of its widget with a bounce; Fade only fades; Slide comes in from the bar's side; Zoom grows from its own middle.", {{"boing", "Boing"}, {"fade", "Fade"}, {"slide", "Slide"}, {"zoom", "Zoom"}}},
-        {Slider, "animSpeed", "Animation speed", "How fast the animations run. 100 % is the default.", {}, 50, 200, 10, "%"},
-        {Toggle, "hotCorners", "Hot corners", "Act on screen corners. Scroll: brightness top-left, volume top-right. Click opens the action below.", {}},
+        {Toggle, "animEnabled", "Animations", "Animate popups, menus, launcher and wallpaper picker; off shows them instantly.", {}},
+        {Choice, "animStyle", "Animation style", "How popups animate: bounce, fade, slide from the bar edge, or zoom from center.", {{"boing", "Boing"}, {"fade", "Fade"}, {"slide", "Slide"}, {"zoom", "Zoom"}}},
+        {Slider, "animSpeed", "Animation speed", "Animation speed; 100% is the default.", {}, 50, 200, 10, "%"},
+        {Toggle, "hotCorners", "Hot corners", "Screen-corner actions: scroll for brightness/volume, click opens the set action.", {}},
         {Choice, "hotCornerScreen", "Edit corner actions for", "Set default actions or override them for a monitor.", {}},
-        {Toggle, "hotCornerHover", "Open on hover", "Open what a corner holds as soon as the pointer enters it, with no click. Off by default.", {}},
+        {Toggle, "hotCornerHover", "Open on hover", "Open a corner's action on hover, without clicking.", {}},
         {Toggle, "hotCornerVisible", "Show the corners", "Paints the regions of the corners, to see where they are.", {}},
         {Slider, "hotCornerWidth", "Corner width", "How wide each corner region is.", {}, 4, 240, 2, "px"},
         {Slider, "hotCornerHeight", "Corner height", "How tall each corner region is.", {}, 4, 240, 2, "px"},
@@ -343,36 +386,36 @@ std::vector<Page> makePages() {
         {Split, "cornerTR", "Top right", "What a click in this corner opens.", {{"none", "Nothing"}, {"controlcenter", "Control center"}, {"media", "Player"}, {"wallpapers", "Wallpapers"}, {"launcher", "Launcher"}, {"overview", "Overview"}, {"notifications", "Notifications"}, {"power", "Power menu"}, {"lock", "Lock screen"}, {"settings", "Settings"}, {"tasks", "Task manager"}}},
         {Split, "cornerBL", "Bottom left", "What a click in this corner opens.", {{"none", "Nothing"}, {"controlcenter", "Control center"}, {"media", "Player"}, {"wallpapers", "Wallpapers"}, {"launcher", "Launcher"}, {"overview", "Overview"}, {"notifications", "Notifications"}, {"power", "Power menu"}, {"lock", "Lock screen"}, {"settings", "Settings"}, {"tasks", "Task manager"}}},
         {Split, "cornerBR", "Bottom right", "What a click in this corner opens.", {{"none", "Nothing"}, {"controlcenter", "Control center"}, {"media", "Player"}, {"wallpapers", "Wallpapers"}, {"launcher", "Launcher"}, {"overview", "Overview"}, {"notifications", "Notifications"}, {"power", "Power menu"}, {"lock", "Lock screen"}, {"settings", "Settings"}, {"tasks", "Task manager"}}},
-        {Choice, "controlCenterShortcutPosition", "Shortcut panel position", "Where Control Center opens from a keyboard shortcut or hot corner. Start and End mean left and right on horizontal bars, or top and bottom on vertical bars.", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
-        {Toggle, "lockOnStart", "Lock on startup", "Show the lock screen when the shell starts with the session, so the desktop is not left open after an automatic login. The startup lock uses your password so it can unlock the keyring. Restarting the shell does not lock again.", {}},
-        {Choice, "lockAnimation", "Lock animation", "How the lock screen comes in and goes out. Split: two halves slide in from the top and bottom (or from the sides) and meet in the middle. Shape: a shape grows from the center until it fills the screen, and shrinks back when you unlock. Zoom: the lock screen settles from a bigger picture with a small rebound, fading in over the desktop.", {{"none", "None"}, {"split_h", "Split top and bottom"}, {"split_v", "Split sides"}, {"shape", "Shape"}, {"zoom", "Zoom"}}},
+        {Choice, "controlCenterShortcutPosition", "Shortcut panel position", "Where Control Center opens from shortcuts/hot corners (Start/End are left/right or top/bottom).", {{"widget", "Next to widget"}, {"start", "Start"}, {"center", "Center"}, {"end", "End"}}},
+        {Toggle, "lockOnStart", "Lock on startup", "Lock at session start after auto-login, unlocking the keyring (shell restarts don't re-lock).", {}},
+        {Choice, "lockAnimation", "Lock animation", "How the lock screen animates in and out.", {{"none", "None"}, {"split_h", "Split top and bottom"}, {"split_v", "Split sides"}, {"shape", "Shape"}, {"zoom", "Zoom"}}},
         {Choice, "lockAnimationPace", "Lock animation pace", "Choose how quickly the lock screen moves.",
          {{"classic", "Classic"}, {"snappy", "Snappy"}}},
-        {Toggle, "unlockKeyring", "Unlock the keyring", "When you unlock the lock screen, also unlock the password keyring (gnome-keyring) with the same password, so apps do not ask for it again.", {}},
-        {Choice, "lockScreens", "Lock screen monitors", "Pick the screens that show the full lock screen. Other screens show the dimmed wallpaper.", {}},
-        {Toggle, "sys:greeter", "Login screen", "The rei screen you see when the computer starts, instead of the text login. It asks for your password, installs greetd if it is missing, and takes over from the next boot. Turn it off to go back to the login you had.", {}},
+        {Toggle, "unlockKeyring", "Unlock the keyring", "Also unlock gnome-keyring with the same password when unlocking, so apps don't ask again.", {}},
+        {Choice, "lockScreens", "Lock screen monitors", "Screens showing the full lock screen; others show the dimmed wallpaper.", {}},
+        {Toggle, "sys:greeter", "Login screen", "Use rei's login screen instead of text login (installs greetd; needs password, from next boot).", {}},
         {Choice, "osdPosition", "OSD position", "Where the volume and brightness bar appears.", {{"right", "Right"}, {"left", "Left"}, {"top", "Top"}, {"bottom", "Bottom"}}},
         {Slider, "osdTimeout", "OSD time", "How long the volume and brightness bar stays on screen.", {}, 500, 6000, 250, "ms"},
-        {Toggle, "overviewLive", "Live windows", "The overview shows the windows moving, as they are. Off: a box with the app icon instead, which is lighter.", {}},
+        {Toggle, "overviewLive", "Live windows", "Show live moving windows in the overview; off shows icon boxes instead.", {}},
         {Toggle, "overviewBackground", "Strip background", "Show a shaded background behind the workspace previews and controls.", {}},
-        {Toggle, "overviewLauncher", "Include the launcher", "Opening the overview also opens the launcher, a little lower so it does not cover the strip when this is at the top. Closing one closes the other.", {}},
-        {Choice, "overviewPlacement", "Window placement", "Make room resizes tiled windows around the Overview. Over windows keeps them in place and shows the Overview in front.", {{"retile", "Make room"}, {"overlay", "Over windows"}}},
+        {Toggle, "overviewLauncher", "Include the launcher", "Open the launcher with the overview; closing one closes the other.", {}},
+        {Choice, "overviewPlacement", "Window placement", "Make room resizes tiled windows for the overview; Over windows keeps them in place.", {{"retile", "Make room"}, {"overlay", "Over windows"}}},
         {Choice, "overviewPosition", "Strip position", "The edge of the screen where the overview shows every workspace, live.", {{"top", "Top"}, {"bottom", "Bottom"}, {"left", "Left"}, {"right", "Right"}}},
         {Choice, "overviewIcon", "App icon position", "Where the app icon sits on every window of the overview.", {{"left", "Left"}, {"center", "Center"}, {"right", "Right"}}},
     }});
     p.push_back({"Services", "cloud-sun", {
         {Choice, "weatherUnit", "Temperature unit", "Used by the weather on the lock screen.", {{"celsius", "Celsius"}, {"fahrenheit", "Fahrenheit"}}},
-        {Slider, "weatherInterval", "Update every", "How often the weather is fetched again while the screen is locked. A fresh answer is not fetched twice within this time.", {}, 5, 120, 5, "min"},
-        {Toggle, "weatherTheme", "Use the theme colors", "Paints the weather card of the desktop with the colors of your theme instead of the colors of the sky.", {}},
+        {Slider, "weatherInterval", "Update every", "How often weather refreshes while locked (no duplicate fetch within this time).", {}, 5, 120, 5, "min"},
+        {Toggle, "weatherTheme", "Use the theme colors", "Use theme colors instead of sky colors for the desktop weather card.", {}},
         {Text, "weatherCity", "Weather city", "Leave it empty to find your place by IP address."},
-        {Toggle, "updatesEnable", "Check for updates", "Now and then, count pending Void Linux (XBPS) updates."},
+        {Toggle, "updatesEnable", "Check for updates", "Periodically count pending XBPS updates."},
         {Slider, "updatesInterval", "Check every", "How long to wait between two checks.", {}, 15, 1440, 15, "min"},
-        {Slider, "updatesMinShow", "Show in the bar from", "The bar shows the updates widget only when at least this many updates are pending. 0 keeps it always visible.", {}, 0, 200, 5, ""},
+        {Slider, "updatesMinShow", "Show in the bar from", "Show the updates widget only at or above this many pending updates; 0 always shows it.", {}, 0, 200, 5, ""},
         {Info, "updSummary", "XBPS updates", "Pending updates from the last check."},
         {Action, "updCheck", "Check now", "Look for updates right away.", {}, 0, 100, 1, "Check"},
-        {Text, "webappAdd", "Add a webapp", "Type a site address and press Enter. It becomes an app in the launcher (needs Chromium)."},
-        {Text, "searchEngine", "Web search address", "Where the launcher sends a web search. The text you type goes at the end."},
-        {Toggle, "launcherFiles", "Search files", "The launcher also looks for files: the ones you used lately and, from three letters on, those whose name matches under your home folder. Type /recent for the latest ones.", {}},
+        {Text, "webappAdd", "Add a webapp", "Type a site address and press Enter to add it as a launcher app (needs Chromium)."},
+        {Text, "searchEngine", "Web search address", "Web search address for the launcher; your text goes at the end."},
+        {Toggle, "launcherFiles", "Search files", "Search recent files, and home files by name from three letters ('/recent' lists recent).", {}},
         {Text, "prefixAction", "Actions", "Type this first to run shell actions like lock or settings."},
         {Text, "prefixApp", "Apps", "Type this first to search only applications."},
         {Text, "prefixClipboard", "Clipboard", "Type this first to search the clipboard history."},
@@ -398,78 +441,78 @@ std::vector<Page> makePages() {
         {Split, "sys:app:pdf", "PDF viewer", "Opens PDF documents.", {}},
         {Split, "sys:app:text", "Text editor", "Opens plain text files.", {}},
         {Split, "sys:app:terminal", "Terminal", "Used to open commands that need a terminal.", {}},
-        {Text, "screenshotDir", "Screenshots folder", "Where screenshots are saved. Empty: Pictures/Screenshots."},
+        {Text, "screenshotDir", "Screenshots folder", "Screenshot folder; empty means Pictures/Screenshots."},
         {Toggle, "screenshotCopy", "Copy screenshots", "Also put each screenshot in the clipboard, ready to paste."},
-        {Toggle, "screenshotWindows", "Select windows in snip", "Highlight windows under the pointer and browse regular and special workspaces with W."},
-        {Choice, "recordFps", "Recording frame rate", "Frames per second. Automatic lets the recorder decide. It can also be changed before recording starts.", {{"0", "Auto"}, {"24", "24"}, {"30", "30"}, {"60", "60"}}},
-        {Text, "recordDir", "Recordings folder", "Where screen recordings are saved. Empty: Videos."},
-        {Toggle, "recordDesktop", "Record the computer's sound", "Include what the speakers play (music, a video, a call) in screen recordings. It can also be switched before recording starts."},
-        {Toggle, "recordAudio", "Record the microphone", "Include your voice in screen recordings. With both on, the two are mixed."},
+        {Toggle, "screenshotWindows", "Select windows in snip", "Highlight windows under the pointer; W browses regular and special workspaces."},
+        {Choice, "recordFps", "Recording frame rate", "Recording frame rate, or Auto to let the recorder decide.", {{"0", "Auto"}, {"24", "24"}, {"30", "30"}, {"60", "60"}}},
+        {Text, "recordDir", "Recordings folder", "Recording folder; empty means Videos."},
+        {Toggle, "recordDesktop", "Record the computer's sound", "Record speaker/desktop sound in recordings (also switchable before recording)."},
+        {Toggle, "recordAudio", "Record the microphone", "Record the microphone in recordings; mixed with desktop sound if both on."},
         {Toggle, "doNotDisturb", "Do not disturb", "Keep notifications in the panel without showing popups."},
         {Slider, "notificationTimeout", "Popup time", "How long a popup stays on screen.", {}, 1000, 10000, 500, "ms"},
         {Choice, "notificationPosition", "Popup position", "Where the notification popups appear.",
          {{"top_left", "Top left"}, {"top_center", "Top center"}, {"top_right", "Top right"}, {"bottom_left", "Bottom left"}, {"bottom_center", "Bottom center"}, {"bottom_right", "Bottom right"}, {"widget", "Follow Notifications widget"}}},
-        {Toggle, "notificationAppIcons", "App icons", "A notification without a picture shows the icon of the app that sent it, instead of a symbol."},
-        {Toggle, "conflictCheck", "Look for conflicting programs", "At the first start of a session, look for other bars, notification daemons or wallpaper programs that fight with rei, and offer to close them. You can also run it by hand with: rei conflicts", {}},
+        {Toggle, "notificationAppIcons", "App icons", "Show the sending app's icon instead of a symbol when a notification has no picture."},
+        {Toggle, "conflictCheck", "Look for conflicting programs", "Offer to close programs fighting rei at session start (manual: rei conflicts).", {}},
         {Info, "periphSummary", "Device batteries", "Mouse, keyboard and headset batteries, from upower."},
-        {Toggle, "peripheralNotify", "Low battery alerts", "Notify when the battery of a mouse, keyboard or headset runs low, and again when it is critical."},
-        {Slider, "peripheralLow", "Low at", "A device is low at this charge. It also shows in the bar.", {}, 5, 50, 5, "%"},
+        {Toggle, "peripheralNotify", "Low battery alerts", "Notify at low and critical battery for mouse, keyboard or headset."},
+        {Slider, "peripheralLow", "Low at", "Charge treated as low for a device; also shown in the bar.", {}, 5, 50, 5, "%"},
         {Slider, "peripheralCritical", "Critical at", "The second, urgent notification.", {}, 1, 20, 1, "%"},
     }});
     p.push_back({"General", "settings", {
-        {Slider, "volumeMax", "Volume limit", "The loudest the volume can be set by shell controls and volume shortcuts. Above 100% the sound can distort and hurt your ears.", {}, 30, 150, 5, "%"},
+        {Slider, "volumeMax", "Volume limit", "Maximum volume from shell controls and shortcuts; above 100% can distort and damage hearing.", {}, 30, 150, 5, "%"},
         {Slider, "volumeStep", "Volume step", "How much the volume changes per key press or wheel notch.", {}, 1, 10, 1, "%"},
-        {Slider, "safeEarphoneVolume", "Safe earphone volume", "Caps wired earphones and Bluetooth audio devices at this volume when they connect, so the volume you set afterwards stays. 0 turns it off.", {}, 0, 50, 1, "%"},
-        {Choice, "volumeOsdPosition", "Volume OSD position", "Choose a screen edge for the volume indicator, or follow the shared OSD and Dynamic Island behavior.", {{"default", "Follow OSD settings"}, {"left", "Left"}, {"right", "Right"}, {"top", "Top"}, {"bottom", "Bottom"}}},
+        {Slider, "safeEarphoneVolume", "Safe earphone volume", "Cap wired/Bluetooth earphones at this volume on connect; 0 turns it off.", {}, 0, 50, 1, "%"},
+        {Choice, "volumeOsdPosition", "Volume OSD position", "Volume indicator edge, or follow the shared OSD setting.", {{"default", "Follow OSD settings"}, {"left", "Left"}, {"right", "Right"}, {"top", "Top"}, {"bottom", "Bottom"}}},
         {Split, "sys:sink", "Output device", "Where the sound comes out.", {}},
         {Split, "sys:source", "Input device", "The microphone that apps use by default.", {}},
         {Toggle, "sys:micMute", "Mute the microphone", "Silences the default input for every app."},
-        {Slider, "batteryLow", "Low battery", "The battery counts as low at this charge: the red icon, and the bar shows it in the side bar.", {}, 5, 50, 5, "%"},
+        {Slider, "batteryLow", "Low battery", "Charge counted as low battery (red icon; shown in the side bar).", {}, 5, 50, 5, "%"},
         {Slider, "batteryCritical", "Critical battery", "The second, urgent warning.", {}, 1, 20, 1, "%"},
-        {Toggle, "batteryNotify", "Battery notifications", "Notify when the battery is low and when it is critical. Only on a laptop."},
+        {Toggle, "batteryNotify", "Battery notifications", "Notify at low and critical battery (laptops only)."},
         {Split, "sys:power", "Power profile", "Performance uses more energy, power saver stretches the battery.", {}},
     }});
     p.push_back({"Desktop", "monitor", {
-        {WCards, "wcards", "Widgets", "The widgets of the desktop. Click one to show or hide it; right click the wallpaper for the same.", {{"todo", "To-Do"}, {"weather", "Weather"}, {"player", "Player"}, {"resources", "Resources"}, {"calendar", "Calendar"}, {"clock", "Clock"}, {"usercard", "User card"}, {"image", "Image"}, {"visualizer", "Visualizer"}, {"text", "Text"}}},
+        {WCards, "wcards", "Widgets", "Desktop widgets; click to show/hide (right-click the wallpaper does the same).", {{"todo", "To-Do"}, {"weather", "Weather"}, {"player", "Player"}, {"resources", "Resources"}, {"calendar", "Calendar"}, {"clock", "Clock"}, {"usercard", "User card"}, {"image", "Image"}, {"visualizer", "Visualizer"}, {"text", "Text"}}},
         {Choice, "widgetScreen", "Widgets on screen", "The screen where the desktop widgets (clock, calendar, weather...) live.", {}},
-        {Toggle, "widgetsLocked", "Lock widgets", "Keeps the desktop widgets where they are: they cannot be resized or moved while this is on."},
+        {Toggle, "widgetsLocked", "Lock widgets", "Prevent moving or resizing desktop widgets while on."},
         {Toggle, "widgetShadow", "Widget shadow", "A soft shadow under the desktop widgets."},
-        {Text, "customImagePath", "Custom image", "The picture of the image widget (a file path). Clicking the empty widget opens a file chooser."},
+        {Text, "customImagePath", "Custom image", "Image widget picture path; clicking the empty widget opens a file chooser."},
         {Choice, "clockStyle", "Clock style", "The face of the clock widget.", {{"cookie", "Cookie"}, {"digital", "Digital"}, {"daily", "Daily"}, {"pixel", "Pixel"}}},
         {Choice, "clockDaily", "Daily layout", "How the daily clock is laid out.", {{"badge", "Badge"}, {"morning", "Morning"}, {"script", "Script"}, {"bold", "Bold"}}},
         {Choice, "clockPixel", "Pixel layout", "The four big digits in a row, or two by two.", {{"horizontal", "Horizontal"}, {"vertical", "Vertical"}}},
         {Choice, "calendarMonday", "Calendar week starts on", "The first day of the week in the calendar widget.", {{"1", "Monday"}, {"0", "Sunday"}}},
-        {Slider, "widgetGap", "Widget spacing", "The space kept between desktop widgets, and between a widget and the screen edge. Widgets snap to it when you move them.", {}, 0, 48, 2, "px"},
-        {Slider, "widgetGrid", "Widget grid", "Size of the invisible squares widgets snap to while you move or resize them. Dots show the grid while you drag. 0 turns it off.", {}, 0, 96, 8, "px"},
+        {Slider, "widgetGap", "Widget spacing", "Space between desktop widgets and screen edges; widgets snap to it.", {}, 0, 48, 2, "px"},
+        {Slider, "widgetGrid", "Widget grid", "Snap grid size while moving/resizing widgets (dots show it while dragging); 0 is off.", {}, 0, 96, 8, "px"},
         {Slider, "cookieSides", "Cookie sides", "How many bumps the cookie has.", {}, 6, 20, 1, ""},
         {Choice, "cookieDial", "Dial", "The marks round the face.", {{"full", "Lines"}, {"dots", "Dots"}, {"numbers", "Numbers"}, {"none", "None"}}},
         {Choice, "cookieHour", "Hour hand", "Solid, only an outline, or a thin classic one.", {{"fill", "Fill"}, {"hollow", "Hollow"}, {"classic", "Classic"}, {"hide", "Hidden"}}},
         {Choice, "cookieMinute", "Minute hand", "How thick the minute hand is.", {{"thin", "Thin"}, {"medium", "Medium"}, {"bold", "Bold"}, {"classic", "Classic"}, {"hide", "Hidden"}}},
-        {Choice, "cookieSecond", "Second hand", "A dot, a line or both going round once a minute. Hidden by default.", {{"hide", "Hidden"}, {"dot", "Dot"}, {"line", "Line"}, {"classic", "Classic"}}},
+        {Choice, "cookieSecond", "Second hand", "Second hand shown as dot, line or both; hidden by default.", {{"hide", "Hidden"}, {"dot", "Dot"}, {"line", "Line"}, {"classic", "Classic"}}},
         {Choice, "cookieDate", "Date", "The day in a pentagon and the month in a pill, or just the day in a small box.", {{"bubble", "Bubble"}, {"rect", "Box"}, {"hide", "Hidden"}}},
         {Toggle, "cookieTime", "Time in the middle", "The hour and the minutes in big numbers behind the hands."},
-        {Choice, "visualizerFps", "Frame rate", "Sets how often audio levels update for the desktop visualizer, bar and media popup. Choose 30 FPS to reduce CPU use.", {{"60", "60 FPS"}, {"30", "30 FPS"}}},
+        {Choice, "visualizerFps", "Frame rate", "Audio-level refresh rate for visualizer, bar and media popup; 30 FPS uses less CPU.", {{"60", "60 FPS"}, {"30", "30 FPS"}}},
         {Choice, "deskVizStyle", "Design", "How the music is drawn on the desktop, behind the widgets.", {{"bars", "Bars"}, {"reflect", "Reflection"}, {"wave", "Wave"}, {"dots", "Dots"}, {"winamp", "Winamp"}, {"ring", "Ring"}}},
         {Choice, "deskVizPos", "Position", "Where it sits on the screen.", {{"bottom", "Bottom"}, {"top", "Top"}, {"center", "Center"}, {"left", "Left"}, {"right", "Right"}}},
         {Choice, "deskVizColor", "Color", "The gradient of your theme, or a single color.", {{"gradient", "Gradient"}, {"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"on_surface", "Text"}}},
-        {Slider, "deskVizSize", "Size", "How tall it is (how wide, on the sides; the diameter of the ring).", {}, 80, 600, 10, "px"},
+        {Slider, "deskVizSize", "Size", "Visualizer height (width on sides; ring diameter).", {}, 80, 600, 10, "px"},
         {Slider, "deskVizBars", "Bars", "How many bars the music is split into.", {}, 12, 96, 2, ""},
-        {Choice, "customTextFont", "Font", "The letters of the text on the desktop. Click the text to write; right click it to resize it.", {{"Display", "Display"}, {"Sans", "Sans"}, {"Serif", "Serif"}, {"Mono", "Mono"}, {"Caveat", "Caveat"}, {"Dancing Script", "Dancing Script"}, {"Pacifico", "Pacifico"}, {"Permanent Marker", "Permanent Marker"}, {"Indie Flower", "Indie Flower"}, {"Great Vibes", "Great Vibes"}, {"League Gothic", "League Gothic"}}},
-        {Text, "customTextFontName", "Custom font", "The name of any font installed on your system. When it is filled, it is used instead of the one above."},
+        {Choice, "customTextFont", "Font", "Desktop text font; click text to write, right-click to resize.", {{"Display", "Display"}, {"Sans", "Sans"}, {"Serif", "Serif"}, {"Mono", "Mono"}, {"Caveat", "Caveat"}, {"Dancing Script", "Dancing Script"}, {"Pacifico", "Pacifico"}, {"Permanent Marker", "Permanent Marker"}, {"Indie Flower", "Indie Flower"}, {"Great Vibes", "Great Vibes"}, {"League Gothic", "League Gothic"}}},
+        {Text, "customTextFontName", "Custom font", "Installed font name overriding the font above when filled."},
         {Swatch, "customTextColor", "Text color", "A color of your theme, or plain white or black.", {{"on_surface", "Text"}, {"primary", "Primary"}, {"secondary", "Secondary"}, {"tertiary", "Tertiary"}, {"primary_container", "Primary container"}, {"secondary_container", "Secondary container"}, {"tertiary_container", "Tertiary container"}, {"outline", "Outline"}, {"white", "White"}, {"black", "Black"}}},
         {Choice, "customTextAlign", "Alignment", "How the lines sit in the box.", {{"left", "Left"}, {"center", "Center"}, {"right", "Right"}}},
         {Toggle, "customTextBold", "Bold", "Heavier letters."},
         {Toggle, "customTextItalic", "Italic", "Slanted letters."},
         {Toggle, "customTextShadow", "Shadow", "A soft shadow under the letters, so they read over any wallpaper."},
-        {Toggle, "customTextFit", "Fit to the box", "The letters grow or shrink with the box. Turn it off to pick a size."},
+        {Toggle, "customTextFit", "Fit to the box", "Scale letters with the box; off lets you pick a fixed size."},
         {Slider, "customTextSize", "Letter size", "The size of the letters when they do not fit the box.", {}, 12, 400, 2, "px"},
     }});
     if (compositorName() == "MangoWC") p.push_back({"Mango", "widget", mangoRows()});
     p.push_back({"About", "info-circle", {}, true});
     p.push_back({"Profile", "user-circle", {
-        {Text, "displayName", "Display name", "How you are called on the bar, the control center, the desktop card and the lock screen. Empty: your user name."},
-        {Text, "sys:hostname", "Hostname", "The name of this computer on the network: letters, numbers, hyphens and dots. It asks for your password."},
-        {Text, "avatarPath", "Avatar folder", "A folder with your pictures. Pick one below."},
+        {Text, "displayName", "Display name", "Name shown on bar, control center, desktop card and lock screen; empty uses username."},
+        {Text, "sys:hostname", "Hostname", "Network hostname (letters, numbers, hyphens, dots; asks for your password)."},
+        {Text, "avatarPath", "Avatar folder", "Folder of pictures to pick an avatar from."},
         {Gallery, "avatarPicture", "Avatar", "The picture shown in the bar, the control center and here."},
         {Action, "avatarReset", "Default avatar", "Go back to the picture of your Quickshell config, or ~/.face.", {}, 0, 100, 1, "Reset"},
     }, false, true});
@@ -477,7 +520,7 @@ std::vector<Page> makePages() {
         if (pg.name == "General") sections(pg, {{"volumeMax", "Audio"}, {"batteryLow", "Battery"}});
         else if (pg.name == "Appearance") sections(pg, {{"colorMode", "Colors"}, {"fontFamily", "Font & Icons"}, {"theme", "Themes"}, {"presetSave", "Presets"}, {"templateKitty", "Templates"}});
         else if (pg.name == "Bar") sections(pg, {{"barPosition", "Position & Style"}, {"layoutFor", "Widgets"}, {"workspaceStyle", "Workspaces"}, {"networkAlways", "Network"}, {"mediaHorizontalStyle", "Player"}, {"notificationPanelPosition", "Notifications"}, {"privacyAlways", "Privacy"}, {"quick:picker", "Quick actions"}, {"trayPinDefault", "Tray"}, {"resCpu", "Resources"}, {"clock24", "Time"}});
-        else if (pg.name == "Mango") sections(pg, {{"mango:monitorScale", "Display"}, {"mango:gapsIn", "Layout"}, {"mango:radius", "Windows"}, {"mango:follow", "Behavior"}, {"mango:anim", "Animations"}, {"mango:repeatDelay", "Input"}, {"sys:cursor", "Cursors"}, {"rule:add", "Rules"}, {"mangoImport", "Config"}});
+        else if (pg.name == "Mango") sections(pg, {{"mango:monitorScale", "Windows"}, {"mango:gapsIn", "Layout"}, {"mango:follow", "Behavior"}, {"mango:shadows", "Shadows"}, {"mango:titleBarEnabled", "Bars"}, {"mango:enableHotarea", "Hotareas"}, {"mango:repeatDelay", "Input"}, {"rule:add", "Window Rules"}, {"mangoImport", "Config"}});
         else if (pg.name == "Desktop") sections(pg, {{"wcards", "Widgets"}, {"cookieSides", "Cookie clock"}, {"visualizerFps", "Visualizer"}, {"customTextFont", "Text"}});
         else if (pg.name == "System") sections(pg, {{"sys:icons", "Appearance"}, {"sys:font", "Appearance"}, {"sys:app:browser", "Default Apps"}, {"screenshotDir", "Capture"}, {"doNotDisturb", "Notifications"}, {"periphSummary", "Devices"}});
         else if (pg.name == "Interface") sections(pg, {{"animEnabled", "Animations"}, {"hotCorners", "Hot Corners"}, {"controlCenterShortcutPosition", "Control center"}, {"lockOnStart", "Lock screen"}, {"sys:greeter", "Login screen"}, {"osdPosition", "OSD"}, {"overviewLive", "Overview"}, {"magnifier", "Accessibility"}});
@@ -665,7 +708,7 @@ void loadConfig() {
     const std::string t = readFile(configPath());
     g.val["hotCornerActions"].clear();
     jsonValue(t, "hotCornerActions", g.val["hotCornerActions"]);
-    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"templateFoot", "0"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"clockWorld", "1"}, {"clockPomodoro", "1"}, {"workspaceApps", "0"}, {"hideEmptyWorkspaces", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
+    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"dividerStyle", "line"}, {"overviewLive", "1"}, {"overviewBackground", "1"}, {"overviewLauncher", "0"}, {"overviewIcon", "right"}, {"overviewPosition", "top"}, {"overviewPlacement", "retile"}, {"privacyMic", "1"}, {"privacyCam", "1"}, {"privacyScreen", "1"}, {"weatherTheme", "0"}, {"iconScale", "100"}, {"fontWeightText", "450"}, {"fontWeightTitle", "550"}, {"launcherFiles", "0"}, {"batteryPercent", "1"}, {"templateKitty", "0"}, {"templateGtk", "0"}, {"templateKde", "0"}, {"templateFoot", "0"}, {"templateTmux", "0"}, {"weatherInterval", "10"}, {"resCpu", "1"}, {"resRam", "1"}, {"resTemp", "0"}, {"resDisk", "0"}, {"resSwap", "0"}, {"resValue", "0"}, {"resInterval", "3000"}, {"resWarnCpu", "90"}, {"resWarnMem", "95"}, {"resWarnSwap", "85"}, {"resStyle", "filled"}, {"trayPinDefault", "0"}, {"trayTint", "0"}, {"notificationPosition", "top_right"}, {"notificationAppIcons", "0"}, {"conflictCheck", "1"}, {"clock24", "1"}, {"clockDate", "1"}, {"clockWorld", "1"}, {"clockPomodoro", "1"}, {"workspaceApps", "0"}, {"hideEmptyWorkspaces", "0"}, {"volumeMax", "100"}, {"volumeStep", "2"}, {"batteryLow", "20"}, {"batteryCritical", "5"}, {"batteryNotify", "1"}, {"widgetsLocked", "0"}, {"widgetShadow", "1"}, {"widgetGap", "12"}, {"widgetGrid", "0"}, {"calendarMonday", "1"}})
         g.val.insert(d);
     if (const std::string zoom = ipc("magnifier get"); !zoom.empty() && std::isdigit(static_cast<unsigned char>(zoom[0]))) g.val["magnifier"] = zoom.substr(0, 3);
     g.val.insert({"mediaAlways", "0"});
@@ -1028,12 +1071,114 @@ std::string mangoStatusFile() {
     const char* home = std::getenv("HOME");
     return (st && *st ? std::string(st) : std::string(home ? home : "") + "/.local/state") + "/rei/mango-status.txt";
 }
+void loadWindowRules();
+void rebuildRuleRows();
 void mangoShowStatus() {
     std::string t = readFile(mangoStatusFile());
     while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
     g.val["mango:status"] = t;
     if (Row* r = rowByKey("mango:status")) r->desc = t.compare(0, 7, "error: ") == 0 ? t.substr(7) : t;
     g_mangoStatusStamp = mtimeOf(mangoStatusFile());
+}
+
+void mangoSend(const std::string& key, const std::string& ui);
+static std::string mangoHexFromColor(const Color& c, uint8_t a = 0xFF) {
+    auto b = [&](double v) { return std::clamp(static_cast<int>(std::lround(v * 255.0)), 0, 255); };
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "#%02x%02x%02x%02x", b(c.r), b(c.g), b(c.b), static_cast<int>(a));
+    return buf;
+}
+static std::string mangoRoleColor(std::initializer_list<const char*> roles, uint8_t a = 0xFF, const std::string& fallback = "") {
+    for (const char* role : roles) {
+        auto it = g.colors.find(role);
+        if (it != g.colors.end()) return mangoHexFromColor(it->second, a);
+    }
+    return fallback;
+}
+static void persistMangoColorRole(const std::string& key, const std::string& value) {
+    // The picked palette role must survive reopening the settings: Rei's config.json keeps unknown keys
+    // across shell rewrites, and loadConfig() restores row keys from it. The hex it derives goes to rei.toml.
+    const std::string path = configPath();
+    std::string t = readFile(path);
+    const std::string quoted = "\"" + key + "\"";
+    const std::string entry = quoted + ": \"" + value + "\"";
+    const size_t k = t.find(quoted);
+    if (k != std::string::npos) {
+        const size_t colon = t.find(':', k + quoted.size());
+        if (colon != std::string::npos) {
+            size_t i = colon + 1;
+            while (i < t.size() && std::isspace(static_cast<unsigned char>(t[i]))) i++;
+            if (i < t.size() && t[i] == '"') {
+                std::string tmp; size_t e = i;
+                if (jsonmini::readString(t, i, tmp, e)) t = t.substr(0, i) + "\"" + value + "\"" + t.substr(e);
+            }
+        }
+    } else if (!t.empty() && t.rfind('}') != std::string::npos) {
+        const size_t end = t.rfind('}');
+        size_t b = end;
+        while (b > 0 && std::isspace(static_cast<unsigned char>(t[b - 1]))) b--;
+        const char last = b > 0 ? t[b - 1] : '{';
+        t = t.substr(0, b) + (last == '{' || last == ',' ? "\n  " : ",\n  ") + entry + "\n" + t.substr(end);
+    }
+    if (t.empty()) t = "{\n  " + entry + "\n}\n";
+    std::ofstream f(path, std::ios::trunc);
+    f << t;
+    g.configStamp = mtimeOf(path);
+}
+static void mangoCollectColorRoles(std::vector<std::string>& args, bool& any) {
+    if (g.colors.empty()) loadColors();
+    auto send=[&](const std::string& mangoKey, const std::string& role, uint8_t a=0xFF){
+        std::string hex = mangoRoleColor({role.c_str()}, a, "");
+        if (hex.empty()) return;
+        g.val[mangoKey]=hex;
+        args.push_back(mangoKey.substr(6)); args.push_back(hex); any=true;
+    };
+    auto gv=[&](const char* k){ auto it=g.val.find(k); return it==g.val.end()?std::string():it->second; };
+    std::string v;
+    v=gv("mangoC:barFg"); if(!v.empty()){ send("mango:groupBarFg",v); send("mango:tabBarFg",v); }
+    v=gv("mangoC:barBg"); if(!v.empty()){ send("mango:groupBarBg",v); send("mango:tabBarBg",v); }
+    v=gv("mangoC:barFocusFg"); if(!v.empty()){ send("mango:groupBarFocusFg",v); send("mango:tabBarFocusFg",v); send("mango:titleBarFg",v); send("mango:titleBarFocusFg",v); }
+    v=gv("mangoC:barFocusBg"); if(!v.empty()){ send("mango:groupBarFocusBg",v); send("mango:tabBarFocusBg",v); send("mango:titleBarBg",v); send("mango:titleBarFocusBg",v); }
+    v=gv("mangoC:barBorderColor"); if(!v.empty()){ send("mango:groupBarBorderColor",v); send("mango:tabBarBorderColor",v); send("mango:titleBarBorderColor",v); }
+    v=gv("mangoC:shadowsColor"); if(!v.empty()){ send("mango:shadowsColor",v,0x55); }
+}
+static void mangoApplyColorRoles() {
+    std::vector<std::string> args = {"python3", scriptPath("mangoconf.py"), "--set"};
+    bool any = false;
+    mangoCollectColorRoles(args, any);
+    if (any) spawn(args);
+}
+void mangoSyncThemeColors(bool force = false) {
+    (void)force;
+    if (g.colors.empty()) loadColors();
+    if (g.colors.empty()) return;
+    struct M { const char* key; std::initializer_list<const char*> roles; uint8_t a; };
+    const M map[] = {
+        {"mango:rootColor", {"background", "surface"}, 0xFF},
+        {"mango:borderActive", {"primary"}, 0xFF},
+        {"mango:borderInactive", {"outline_variant", "secondary"}, 0x66},
+        {"mango:maximizedScreenColor", {"secondary"}, 0xFF},
+        {"mango:urgentColor", {"error"}, 0xFF},
+        {"mango:scratchpadColor", {"tertiary"}, 0xFF},
+        {"mango:globalColor", {"tertiary"}, 0xFF},
+        {"mango:overlayColor", {"secondary"}, 0xFF},
+        {"mango:shadowsColor", {"shadow"}, 0x55},
+        // bar colors are user picks (Bars tab): theme sync must not overwrite them
+    };
+    std::vector<std::string> args = {"python3", scriptPath("mangoconf.py"), "--set"};
+    bool any = false;
+    for (const auto& m : map) {
+        std::string v = mangoRoleColor(m.roles, m.a, "");
+        if (v.empty()) continue;
+        if (!force && g.val[m.key] == v) continue;
+        g.val[m.key] = v;
+        args.push_back(std::string(m.key).substr(6)); // drop "mango:"
+        args.push_back(v);
+        any = true;
+    }
+    mangoCollectColorRoles(args, any);
+    if (any) spawn(args);
+    g.dirty = true;
 }
 void loadMango() {
     if (g_mangoLoaded) return;
@@ -1042,11 +1187,67 @@ void loadMango() {
     for (const auto& pg : g.pages)
         for (const auto& r : pg.rows)
             if (isMangoKey(r.key) && r.key != "mango:status") cmd += " " + r.key.substr(6);
+    // extra keys used by composed UI controls
+    cmd += " anim groupBarHeight groupBarRadius groupBarBorderWidth groupBarFont tabBarHeight tabBarRadius tabBarBorderWidth tabBarFont groupBarFg groupBarBg groupBarFocusFg groupBarFocusBg groupBarBorderColor titleBarHeight titleBarFont";
     for (const std::string& l : linesOf(captureCmd(mangoCmd(cmd)))) {
         const size_t eq = l.find('=');
         if (eq != std::string::npos) g.val["mango:" + l.substr(0, eq)] = l.substr(eq + 1);
     }
+    // compat: old anim key -> preset
+    if (g.val.find("mango:animPreset") == g.val.end() && g.val.count("mango:anim")) g.val["mango:animPreset"] = g.val["mango:anim"];
     mangoShowStatus();
+    loadWindowRules();
+    rebuildRuleRows();
+    // populate font/cursor dropdowns
+    for (auto& pg : g.pages) if (pg.name == "Mango") {
+        for (auto& r : pg.rows) {
+            if (r.key == "mango:barFontFamily" && r.opts.empty()) {
+                for (const std::string& l : linesOf(captureCmd("python3 -I '" + scriptPath("system_appearance.py") + "' --list fonts 2>/dev/null"))) {
+                    if (!l.empty()) r.opts.push_back({l,l});
+                }
+            }
+            if (r.key == "mango:cursorTheme" && r.opts.empty()) {
+                for (const std::string& l : linesOf(captureCmd("python3 -I '" + scriptPath("system_appearance.py") + "' --list cursors 2>/dev/null"))) {
+                    if (!l.empty()) r.opts.push_back({l,l});
+                }
+            }
+        }
+    }
+    // derive composed UI values from loaded mango keys
+    {
+        auto gv = [&](const char* k){ auto it=g.val.find(k); return it==g.val.end()?std::string():it->second; };
+        if (g.val.find("mango:animPreset")==g.val.end()) g.val["mango:animPreset"] = gv("mango:anim"); // compat
+        g.val["mango:titleBarEnabled"] = (!gv("mango:titleBarHeight").empty() && gv("mango:titleBarHeight") != "0") ? "1" : "0";
+        {
+            static const std::pair<const char*, const char*> rev[] = {{"mangoC:barFg", "mango:groupBarFg"}, {"mangoC:barBg", "mango:groupBarBg"}, {"mangoC:barFocusFg", "mango:groupBarFocusFg"}, {"mangoC:barFocusBg", "mango:groupBarFocusBg"}, {"mangoC:barBorderColor", "mango:groupBarBorderColor"}, {"mangoC:shadowsColor", "mango:shadowsColor"}};
+            for (const auto& pr : rev) {
+                if (!gv(pr.first).empty()) continue;
+                const std::string hex = gv(pr.second);
+                if (hex.empty()) continue;
+                const uint8_t alpha = std::string(pr.first) == "mangoC:shadowsColor" ? 0x55 : 0xFF;
+                for (auto& pg2 : g.pages) if (pg2.name == "Mango") for (const auto& r : pg2.rows) if (r.key == pr.first)
+                    for (const auto& o : r.opts) if (mangoRoleColor({o.first.c_str()}, alpha, "") == hex) g.val[pr.first] = o.first;
+            }
+        }
+        if (g.val.find("mango:barHeight")==g.val.end()) g.val["mango:barHeight"] = gv("mango:groupBarHeight");
+        if (g.val.find("mango:barRadius")==g.val.end()) g.val["mango:barRadius"] = gv("mango:groupBarRadius");
+        if (g.val.find("mango:barBorderWidth")==g.val.end()) g.val["mango:barBorderWidth"] = gv("mango:groupBarBorderWidth");
+        if (g.val.find("mango:barFontFamily")==g.val.end() || g.val.find("mango:barFontSize")==g.val.end()) {
+            std::string desc = gv("mango:groupBarFont");
+            if (desc.empty()) desc = gv("mango:tabBarFont");
+            std::string fam = desc, size = "11";
+            auto pos = desc.find_last_of(' ');
+            if (pos != std::string::npos) {
+                std::string tail = desc.substr(pos+1);
+                bool num = !tail.empty();
+                for (char c: tail) if (!isdigit((unsigned char)c)) { num=false; break; }
+                if (num) { size = tail; fam = desc.substr(0,pos); auto p2=fam.rfind(" Medium"); if(p2!=std::string::npos && p2+7==fam.size()) fam=fam.substr(0,p2); }
+            }
+            if (g.val.find("mango:barFontFamily")==g.val.end()) g.val["mango:barFontFamily"] = fam.empty()?"sans-serif":fam;
+            if (g.val.find("mango:barFontSize")==g.val.end()) g.val["mango:barFontSize"] = size;
+        }
+    }
+    mangoSyncThemeColors(false);
 }
 void mangoSend(const std::string& key, const std::string& ui) {
     g.val[key] = ui;
@@ -1115,7 +1316,7 @@ void rebuildFileDefaultRows(const std::string& bundle) {
         rows.push_back(std::move(r));
     }
     if (!g_fileDefaults.empty()) {
-        Row r{Action, "fdReset", "Reset file defaults", "Forget these associations only. The browser, mail and the other defaults above stay.", {}, 0, 100, 1, "Reset"};
+        Row r{Action, "fdReset", "Reset file defaults", "Forget only these file associations; other defaults stay.", {}, 0, 100, 1, "Reset"};
         r.section = "File Defaults";
         rows.push_back(std::move(r));
     }
@@ -1390,6 +1591,55 @@ void sendSet(const std::string& key, const std::string& value) {
     if (key.compare(0, 4, "sys:") == 0) { sysSend(key, value); g.dirty = true; return; }
     if (key.compare(0, 4, "mon:") == 0) { monitorSend(key, value); g.dirty = true; return; }
     if (key.compare(0, 5, "rule:") == 0) { ruleSend(key, value); g.dirty = true; return; }
+    if (key == "mango:animPreset") {
+        g.val[key] = value;
+        // preset drives timings/curves through mangoconf's anim key
+        spawn({"python3", scriptPath("mangoconf.py"), "--set", "anim", value});
+        g.dirty = true; return;
+    }
+    if (key == "mango:titleBarEnabled") {
+        g.val[key] = value;
+        const std::string cur = g.val.count("mango:titleBarHeight") ? g.val["mango:titleBarHeight"] : "";
+        if (value == "1" && !cur.empty() && cur != "0") g.val["mango:titleBarHeightSaved"] = cur;
+        std::string h = "0";
+        if (value == "1") {
+            if (g.val.count("mango:titleBarHeightSaved") && g.val["mango:titleBarHeightSaved"] != "0") h = g.val["mango:titleBarHeightSaved"];
+            else if (!cur.empty() && cur != "0") h = cur;
+            else if (g.val.count("mango:barHeight") && g.val["mango:barHeight"] != "0") h = g.val["mango:barHeight"];
+            else h = "36";
+        } else if (!cur.empty() && cur != "0") g.val["mango:titleBarHeightSaved"] = cur;
+        g.val["mango:titleBarHeight"] = h;
+        spawn({"python3", scriptPath("mangoconf.py"), "--set", "titleBarHeight", h});
+        g.dirty = true; return;
+    }
+    if (key == "mango:barHeight" || key == "mango:barRadius" || key == "mango:barBorderWidth") {
+        g.val[key] = value;
+        const std::string v = value;
+        std::vector<std::string> args = {"python3", scriptPath("mangoconf.py"), "--set"};
+        auto add = [&](const std::string& a, const std::string& b){ args.push_back(a); args.push_back(b); };
+        if (key == "mango:barHeight") {
+            add("groupBarHeight", v); add("tabBarHeight", v);
+            if (g.val["mango:titleBarEnabled"] == "1") { add("titleBarHeight", v); g.val["mango:titleBarHeight"] = v; g.val["mango:titleBarHeightSaved"] = v; }
+        }
+        else if (key == "mango:barRadius") { add("groupBarRadius", v); add("tabBarRadius", v); add("titleBarRadius", v); }
+        else { add("groupBarBorderWidth", v); add("tabBarBorderWidth", v); add("titleBarBorderWidth", v); }
+        spawn(args);
+        g.dirty = true; return;
+    }
+    if (key == "mango:barFontFamily" || key == "mango:barFontSize") {
+        g.val[key] = value;
+        const std::string fam = g.val.count("mango:barFontFamily") ? g.val["mango:barFontFamily"] : "sans-serif";
+        const std::string sz = g.val.count("mango:barFontSize") ? g.val["mango:barFontSize"] : "11";
+        const std::string desc = (fam.empty() ? "sans-serif" : fam) + " Medium " + (sz.empty() ? "11" : sz);
+        spawn({"python3", scriptPath("mangoconf.py"), "--set", "groupBarFont", desc, "tabBarFont", desc, "titleBarFont", desc});
+        g.dirty = true; return;
+    }
+    if (key.compare(0, 7, "mangoC:") == 0) {
+        g.val[key] = value; // store role name
+        persistMangoColorRole(key, value);
+        mangoApplyColorRoles();
+        g.dirty = true; return;
+    }
     if (key == "layoutFor") { g.val[key] = value; loadConfig(); g.dirty = true; return; }
 
     if (isMangoKey(key)) { mangoSend(key, value); g.dirty = true; return; }
@@ -2102,8 +2352,6 @@ void createWebapp(const std::string& raw) {
 }
 
 // ---- MangoWC > Rules: window rules (window_rule / window_rule_once) ----
-// Stored in ~/.config/mango/config.toml as [[rule.window_rule]] / [[rule.window_rule_once]] tables.
-// Only Mango-supported matchers/properties are exposed.
 struct RuleItem {
     std::string id, appid, title;   // matchers (regex, as Mango takes them)
     bool once = false;
@@ -2125,6 +2373,10 @@ static std::string mangoMainConfigPath() {
     if (access(conf.c_str(), R_OK) == 0) return conf;
     return dir + "/config.toml";
 }
+static std::string mangoReiConfigPath() {
+    const char* x = std::getenv("XDG_CONFIG_HOME");
+    return std::string(x && *x ? x : std::string(getenv("HOME") ? getenv("HOME") : "") + "/.config") + "/mango/rei.toml";
+}
 static std::string ruleTrim(const std::string& s) {
     size_t a=0,b=s.size(); while(a<b && (s[a]==' '||s[a]=='\t'||s[a]=='\r')) a++; while(b>a && (s[b-1]==' '||s[b-1]=='\t'||s[b-1]=='\r')) b--; return s.substr(a,b-a);
 }
@@ -2138,6 +2390,44 @@ static std::string ruleUnquote(const std::string& s) {
 }
 static std::string ruleQuote(const std::string& s) {
     std::string o="\""; for(char c: s){ if(c=='\\'||c=='"') o+='\\'; if(c=='\n'){o+="n"; continue;} o+=c; } o+='"'; return o;
+}
+static std::vector<RuleItem> parseWindowRules(const std::string& text, int& counter) {
+    std::vector<RuleItem> out;
+    std::istringstream in(text);
+    std::string line;
+    RuleItem* cur = nullptr;
+    while (std::getline(in, line)) {
+        std::string tr = ruleTrim(line);
+        if (tr.size() > 2 && tr[0] == '[' && tr[1] == '[' && tr.back() == ']') {
+            std::string sec = tr.substr(2, tr.size() - 4);
+            if (sec == "rule.window_rule" || sec == "rule.window_rule_once") {
+                out.push_back(RuleItem{});
+                cur = &out.back();
+                cur->id = std::to_string((long long)std::time(nullptr)) + std::to_string(counter++);
+                cur->once = sec == "rule.window_rule_once";
+                continue;
+            }
+            cur = nullptr;
+            continue;
+        }
+        if (!cur || tr.empty() || tr[0] == '#') continue;
+        const size_t eq = tr.find('=');
+        if (eq == std::string::npos) { cur->extra.push_back(tr); continue; }
+        const std::string k = ruleTrim(tr.substr(0, eq));
+        const std::string v = ruleTrim(tr.substr(eq + 1));
+        if (k == "app_id") cur->appid = ruleUnquote(v);
+        else if (k == "title") cur->title = ruleUnquote(v);
+        else if (k == "is_floating") cur->floating = ruleUnquote(v) == "1" ? 1 : 0;
+        else if (k == "is_fullscreen") cur->fullscreen = ruleUnquote(v) == "1" ? 1 : 0;
+        else if (k == "width") cur->width = std::atoi(ruleUnquote(v).c_str());
+        else if (k == "height") cur->height = std::atoi(ruleUnquote(v).c_str());
+        else cur->extra.push_back(tr);
+    }
+    return out;
+}
+void loadWindowRules() {
+    auto rei = parseWindowRules(readFile(mangoReiConfigPath()), g_ruleCounter);
+    g_rules = !rei.empty() ? std::move(rei) : parseWindowRules(readFile(mangoMainConfigPath()), g_ruleCounter);
 }
 static std::string ruleLower(std::string s) { for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; }
 static bool ruleRegexMatch(const std::string& pat, const std::string& text) {
@@ -2193,14 +2483,10 @@ static std::string serializeMangoRules(const std::string& original, const std::v
 }
 
 void saveRules() {
-    const std::string path = mangoMainConfigPath();
-    const std::string orig = readFile(path);
-    if (orig.empty()) return;
-    const char* xdg = std::getenv("XDG_STATE_HOME");
-    const std::string state = std::string(xdg && *xdg ? xdg : std::string(getenv("HOME")?getenv("HOME"):"") + "/.local/state") + "/rei";
-    mkdir(state.c_str(), 0755);
-    const std::string baseline = state + "/mango-baseline";
-    if (access(baseline.c_str(), R_OK) != 0) { std::ofstream f(baseline, std::ios::trunc); f << orig; }
+    const std::string path = mangoReiConfigPath();
+    captureCmd(("python3 '" + scriptPath("mangoconf.py") + "' --ensure-source 2>/dev/null").c_str());
+    std::string orig = readFile(path);
+    if (orig.empty()) orig = "[global]\n";
     const std::string text = serializeMangoRules(orig, g_rules);
     const std::string cand = path + ".rei-rules-check";
     { std::ofstream f(cand, std::ios::trunc); f << text; if (!f.good()) { std::remove(cand.c_str()); return; } }
@@ -3127,9 +3413,11 @@ Layout layoutPage(int pi) {
             measure(descOf(r), 12.5, false, cw - 2 * kPadX, w, dh);
             rl.textH = th + 3 + dh;
             rl.y = y;
-            const int cols = std::max(1, static_cast<int>((cw - 2 * kPadX + kSwGap) / (kSw + kSwGap)));
+            const bool smallSw = r.key.rfind("mangoC:", 0) == 0;
+            const double swS = smallSw ? 34 : kSw, swG = smallSw ? 6 : kSwGap;
+            const int cols = std::max(1, static_cast<int>((cw - 2 * kPadX + swG) / (swS + swG)));
             const int rows = (static_cast<int>(r.opts.size()) + cols - 1) / cols;
-            rl.h = 22 + rl.textH + 16 + rows * (kSw + kSwGap) - kSwGap + 22;
+            rl.h = 22 + rl.textH + 16 + rows * (swS + swG) - swG + 22;
             y += rl.h;
             L.rows.push_back(rl);
             continue;
@@ -3630,30 +3918,32 @@ void drawPageBody(cairo_t* cr, int pi, double scroll, bool live) {
             const double th0 = text(cr, r.title, kPadX, rl.y + oy + 22, 16, false, onSurface, tw0);
             text(cr, descOf(r), kPadX, rl.y + oy + 22 + th0 + 3, 12.5, false, variant, tw0);
             const double gy = rl.y + 22 + rl.textH + 16;
-            const int cols = std::max(1, static_cast<int>((tw0 + kSwGap) / (kSw + kSwGap)));
+            const bool smallSw = r.key.rfind("mangoC:", 0) == 0;
+            const double swS = smallSw ? 34 : kSw, swG = smallSw ? 6 : kSwGap;
+            const int cols = std::max(1, static_cast<int>((tw0 + swG) / (swS + swG)));
             std::string cur = valStr(r);
             const int slot = r.key == "themePrimary" ? 0 : r.key == "themeSecondary" ? 1 : r.key == "themeTertiary" ? 2 : -1;
             if (slot >= 0 && cur.empty()) cur = g_themeDef[slot];
             std::string shown;
             for (int k = 0; k < static_cast<int>(r.opts.size()); k++) {
-                const double x = kPadX + (k % cols) * (kSw + kSwGap), y = gy + (k / cols) * (kSw + kSwGap);
+                const double x = kPadX + (k % cols) * (swS + swG), y = gy + (k / cols) * (swS + swG);
                 const bool sel = r.opts[k].first == cur;
                 bool hot = false;
                 if (live) {
-                    g.hits.push_back({{x, y, kSw, kSw}, static_cast<int>(i), k, Swatch});
+                    g.hits.push_back({{x, y, swS, swS}, static_cast<int>(i), k, Swatch});
                     hot = g.hoverHit == static_cast<int>(g.hits.size()) - 1;
                 }
                 if (sel && shown.empty()) shown = r.opts[k].second;
                 const Color col = slot >= 0 && g_themeAcc.count(r.opts[k].first) ? hexColor(g_themeAcc[r.opts[k].first]) : r.opts[k].first == "white" ? Color{1, 1, 1} : r.opts[k].first == "black" ? Color{0, 0, 0} : g.color(r.opts[k].first.c_str());
-                const double cxm = x + kSw / 2, cym = y + oy + kSw / 2;
+                const double cxm = x + swS / 2, cym = y + oy + swS / 2;
                 cairo_new_sub_path(cr);
-                cairo_arc(cr, cxm, cym, kSw / 2 - (hot && !sel ? 0 : 2), 0, 2 * M_PI);
+                cairo_arc(cr, cxm, cym, swS / 2 - (hot && !sel ? 0 : 2), 0, 2 * M_PI);
                 src(cr, col);
                 cairo_fill(cr);
-                if (sel) icon(cr, "check-circle", cxm - 11, cym - 11, 22, col.r * 0.3 + col.g * 0.6 + col.b * 0.1 > 0.55 ? Color{0.08, 0.08, 0.08} : Color{1, 1, 1});
+                if (sel) { const double isz = std::min(22.0, swS * 0.55); icon(cr, "check-circle", cxm - isz / 2, cym - isz / 2, isz, col.r * 0.3 + col.g * 0.6 + col.b * 0.1 > 0.55 ? Color{0.08, 0.08, 0.08} : Color{1, 1, 1}); }
                 if (sel || hot) {
                     cairo_new_sub_path(cr);
-                    cairo_arc(cr, cxm, cym, kSw / 2 - 0.5, 0, 2 * M_PI);
+                    cairo_arc(cr, cxm, cym, swS / 2 - 0.5, 0, 2 * M_PI);
                     src(cr, sel ? primary : onSurface, sel ? 1 : 0.35);
                     cairo_set_line_width(cr, 2.5);
                     cairo_stroke(cr);
@@ -4933,8 +5223,7 @@ void switchPage(int to) {
     savePage();
     g.scroll = 0;
     g_scrollEl.over = 0;
-    g.animT = 0;
-    g.animStart = Clock::now();
+    g.animT = 1;
     g.hoverHit = -1;
     g.dirty = true;
 }
@@ -5366,6 +5655,7 @@ void click() {
         if (r.key == "fontWeightReset") { sendSet("fontWeightText", "450"); sendSet("fontWeightTitle", "550"); }
         else if (r.key == "mangoImport") mangoImport();
         else if (r.key == "mangoExport") mangoExport();
+
         else if (r.key == "fdReset") {
             spawn({"python3", scriptPath("file_defaults.py"), "reset"});
             g_fileDefaultsStamp = -1;
@@ -5708,7 +5998,9 @@ void savePage() {  // the page, then the chip each page was on
         std::fclose(f);
     }
 }
-}
+
+
+} // namespace
 
 int main() {
     {
@@ -5849,7 +6141,7 @@ int main() {
         static Clock::time_point lastPoll = Clock::time_point{};
         if (lastPoll == Clock::time_point{} || now - lastPoll >= std::chrono::milliseconds(animating ? 500 : 250)) {
             lastPoll = now;
-            if (mtimeOf(colorsPath()) != g.colorsStamp) { loadColors(); g.dirty = true; }
+            if (mtimeOf(colorsPath()) != g.colorsStamp) { loadColors(); mangoSyncThemeColors(false); g.dirty = true; }
             if (g.pages[g.page].name == "Appearance") {
                 if (mtimeOf(themesDir()) != g_themesStamp || g.val["colorMode"] != g_themesMode) loadThemes();
                 else if (g.val["theme"] != g_accFor) loadThemeAccents();

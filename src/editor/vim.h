@@ -142,6 +142,8 @@ struct VimState {
         const std::function<Pos(Pos, int)>& vertical;
         const std::function<void()>& find;
         const std::function<void(int)>& halfPage;
+        const std::function<std::string(const Doc&, Pos, Pos, bool)>& visibleText;
+        const std::function<std::pair<Pos,Pos>(const Doc&, Pos, Pos, bool)>& adjustDeleteRange;
     };
 
     // ---- UTF-8 aware navigation -----------------------------------------------------------------------------------------------------
@@ -305,41 +307,38 @@ struct VimState {
     // ---- character find ------------------------------------------------------------------------------------------------------------
     // Moves to the nth `target` on the line (f/t forward, F/T backward) and sets dest.
     static bool findTarget(const Doc& d, Pos from, const std::string& target, uint32_t cmd, int n, Pos& dest) {
-        if (target.empty()) return false;
+        if (target.empty() || n < 1) return false;
         const std::string& s = d.lines[static_cast<size_t>(from.line)];
-        std::vector<int> cols;
-        for (int c = 0;;) {
-            cols.push_back(c);
-            if (c >= static_cast<int>(s.size())) break;
-            c = nextCol(s, c);
-        }
-        int idx = 0;
-        for (size_t i = 0; i < cols.size(); i++)
-            if (cols[i] <= from.col) idx = static_cast<int>(i);
+        const int len = static_cast<int>(s.size());
+        auto matchesAt = [&](int c) { return c + static_cast<int>(target.size()) <= len && s.compare(static_cast<size_t>(c), target.size(), target) == 0; };
+        // A target's first byte (ASCII or a UTF-8 lead byte) never occurs inside another character, so memchr
+        // lands only on character starts: no per-character walk of the line.
         const bool fwd = cmd == 'f' || cmd == 't';
-        int at = idx;
-        for (int k = 0; k < n; k++) {
-            int found = -1;
-            if (fwd) {
-                for (int i = at + 1; i < static_cast<int>(cols.size()); i++) {
-                    const int c = cols[static_cast<size_t>(i)];
-                    if (c < static_cast<int>(s.size()) && s.compare(static_cast<size_t>(c), target.size(), target) == 0) { found = i; break; }
-                }
-            } else {
-                for (int i = at - 1; i >= 0; i--) {
-                    const int c = cols[static_cast<size_t>(i)];
-                    if (c < static_cast<int>(s.size()) && s.compare(static_cast<size_t>(c), target.size(), target) == 0) { found = i; break; }
-                }
+        if (fwd) {
+            int found = -1, seen = 0;
+            for (size_t pos = static_cast<size_t>(std::min(len, from.col + 1)); pos < static_cast<size_t>(len);) {
+                const char* p = static_cast<const char*>(std::memchr(s.data() + pos, target[0], static_cast<size_t>(len) - pos));
+                if (!p) break;
+                const int c = static_cast<int>(p - s.data());
+                if (matchesAt(c) && ++seen == n) { found = c; break; }
+                pos = static_cast<size_t>(c) + 1;
             }
             if (found < 0) return false;
-            at = found;
+            // t/T next to the target do not move, but an operator still acts on the cursor char.
+            dest = {from.line, cmd == 't' ? prevCol(s, found) : found};
+            return true;
         }
-        int to = at;
-        if (cmd == 't') to = at - 1;
-        else if (cmd == 'T') to = at + 1;
-        if (to < 0 || to >= static_cast<int>(cols.size())) return false;
-        // t/T next to the target do not move, but an operator still acts on the cursor char.
-        dest = {from.line, cols[static_cast<size_t>(to)]};
+        std::vector<int> hits;  // matches before the cursor, in order (usually a handful)
+        for (size_t pos = 0; pos < static_cast<size_t>(std::min(len, from.col));) {
+            const char* p = static_cast<const char*>(std::memchr(s.data() + pos, target[0], static_cast<size_t>(std::min(len, from.col)) - pos));
+            if (!p) break;
+            const int c = static_cast<int>(p - s.data());
+            if (matchesAt(c)) hits.push_back(c);
+            pos = static_cast<size_t>(c) + 1;
+        }
+        if (static_cast<int>(hits.size()) < n) return false;
+        const int found = hits[hits.size() - static_cast<size_t>(n)];
+        dest = {from.line, cmd == 'T' ? nextCol(s, found) : found};
         return true;
     }
 
@@ -1056,10 +1055,11 @@ struct VimState {
         if (line) {
             for (int l = x.line; l <= last; l++) { text += d.lines[static_cast<size_t>(l)]; text += '\n'; }
         } else text = d.textRange(x, y);
+        const std::string clipText = c.visibleText ? c.visibleText(d, x, y, line) : text;
 
         if (o == 'y') {
-            setYank(text, line);
-            if (c.copy && !text.empty()) c.copy(text);
+            setYank(clipText, line);
+            if (c.copy && !clipText.empty()) c.copy(clipText);
             mode = VimMode::Normal;
             d.cur = d.anchor = x;
             if (c.visible) c.visible();
@@ -1075,8 +1075,10 @@ struct VimState {
             return;
         }
         if (o == 'd' || o == 'x' || o == 'c') {
-            setYank(text, line);
-            if (c.copy && !text.empty() && o != 'c') c.copy(text);
+            setYank(clipText, line);
+            if (c.copy && !clipText.empty() && o != 'c') c.copy(clipText);
+            Pos dx = x, dy = y;
+            if (!line && c.adjustDeleteRange) { auto p = c.adjustDeleteRange(d, x, y, line); dx = p.first; dy = p.second; }
             beginChange(d);
             if (line) {
                 const bool more = last + 1 < d.lineCount();
@@ -1094,15 +1096,15 @@ struct VimState {
                     mode = VimMode::Normal;
                     endChange(d);
                 }
-            } else if (x == y) {
-                if (o == 'c') { enterInsert(d, x); }
+            } else if (dx == dy) {
+                if (o == 'c') { enterInsert(d, dx); }
                 else { mode = VimMode::Normal; endChange(d); }
             } else {
-                d.replaceRange(x, y, "");
-                d.cur = d.anchor = x;
+                d.replaceRange(dx, dy, "");
+                d.cur = d.anchor = dx;
                 if (o == 'c') {
                     d.fixCursorAfter();
-                    enterInsert(d, x);
+                    enterInsert(d, dx);
                 } else {
                     clampNormal(d);
                     d.fixCursorAfter();
@@ -1602,9 +1604,11 @@ struct VimState {
                    const std::function<void()>& onEnsureVisible,
                    const std::function<Pos(Pos, int)>& onVertical = nullptr,
                    const std::function<void()>& onFind = nullptr,
-                   const std::function<void(int)>& onHalfPage = nullptr) {
+                   const std::function<void(int)>& onHalfPage = nullptr,
+                   const std::function<std::string(const Doc&, Pos, Pos, bool)>& onVisibleText = nullptr,
+                   const std::function<std::pair<Pos,Pos>(const Doc&, Pos, Pos, bool)>& onAdjustDeleteRange = nullptr) {
         if (!enabled) return false;
-        Ctx c{d, onCopy, onEnsureVisible, onVertical, onFind, onHalfPage};
+        Ctx c{d, onCopy, onEnsureVisible, onVertical, onFind, onHalfPage, onVisibleText, onAdjustDeleteRange};
         return process(c, sym, ctrl, shift);
     }
 };

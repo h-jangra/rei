@@ -9,13 +9,20 @@ set -eu
 root=${1:-$(cd "$(dirname "$0")/.." && pwd)}
 dest=${2:-${XDG_DATA_HOME:-$HOME/.local/share}/rei/runtime}
 
+case "$dest" in
+    ""|/|"$HOME"|"$HOME/"|*/..|../*|..)
+        echo "install-runtime: refusing unsafe destination: $dest" >&2
+        exit 1
+        ;;
+esac
+
 install_file() { # mode, path relative to the source tree
     mkdir -p "$dest/$(dirname "$2")"
     install -m"$1" "$root/$2" "$dest/$2"
 }
 
-rm -rf "$dest/assets" "$dest/scripts" "$dest/matugen" "$dest/schemes"
-mkdir -p "$dest"
+rm -rf -- "$dest/assets" "$dest/scripts" "$dest/matugen" "$dest/schemes"
+mkdir -p -- "$dest"
 cp -a "$root/assets" "$dest/assets"
 cp -a "$root/schemes" "$dest/schemes"  # the built-in themes (named_scheme.py reads them next to matugen/)
 

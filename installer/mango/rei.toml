@@ -1,0 +1,3 @@
+[global]
+# User overrides for MangoWC, sourced last by config.toml. Settings changes are written here;
+# defaults live in config.toml, which this file never overwrites.

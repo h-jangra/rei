@@ -472,6 +472,7 @@ void onPointerButton(void* d, wl_pointer*, uint32_t, uint32_t, uint32_t button, 
                 drawControlCenter(*app);
                 return;
             }
+            else if (id == CcUpdates) { startUpdatesNow(*app); drawControlCenter(*app); return; }  // (as the bar widget: right-click checks, left-click updates)
         }
         const Hit rh = app->hoverBar ? hitTest(*app->hoverBar, app->pointerX, app->pointerY) : HitNone;
         if (rh >= kHitTray && rh < kHitTray + 100) trayClick(*app, rh - kHitTray, true);

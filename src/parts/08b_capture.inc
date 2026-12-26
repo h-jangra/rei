@@ -216,14 +216,9 @@ void capPaintAnnot(cairo_t* cr, const CapAnnot& a, bool editing) {
         pango_layout_set_font_description(lay, fd);
         pango_font_description_free(fd);
         pango_layout_set_text(lay, a.text.empty() ? " " : a.text.c_str(), -1);
-        cairo_move_to(cr, a.x0, a.y0);
-        pango_cairo_layout_path(cr, lay);
-        const bool dark = capLuma(a.col) < 0.5;
-        setSource(cr, dark ? Color{1, 1, 1} : Color{0, 0, 0}, 0.55);
-        cairo_set_line_width(cr, std::max(2.0, a.w / 9));
-        cairo_stroke_preserve(cr);
         setSource(cr, a.col);
-        cairo_fill(cr);
+        cairo_move_to(cr, a.x0, a.y0);
+        pango_cairo_show_layout(cr, lay);
         if (editing) {
             PangoRectangle strong;
             pango_layout_get_cursor_pos(lay, static_cast<int>(a.text.size()), &strong, nullptr);
@@ -960,7 +955,7 @@ void openCaptureClipboard(App& app) {
     std::string mon;
     int monX = 0, monY = 0;
     if (!capFocusedOutput(mon, monX, monY)) return;
-    const std::string png = captureArgv({"wl-paste", "--type", "image/png"});
+    const std::string png = captureArgv({"wl-paste", "--type", "image/png"}, "", 32 * 1024 * 1024);
     if (png.empty()) {
         runDetached({"notify-send", "-a", "rei", "Screenshot", "There is no image in the clipboard."});
         return;

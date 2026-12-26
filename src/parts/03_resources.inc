@@ -73,20 +73,27 @@ bool updateResources(App& app) {
         if (!card.present && std::filesystem::exists("/proc/driver/nvidia/version")) {
             // nvidia-smi can take a while (or hang): it runs on its own thread, and the answer is picked up on a later call. `timeout -s KILL`: the
             // thread's signal mask is the one of the shell (SIGTERM blocked), which the program would inherit.
-            static std::future<gpuinfo::Sample> job;
-            if (job.valid() && job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) R.gpuNvidia = job.get();
+            static std::mutex gpuMx;
+            static std::optional<gpuinfo::Sample> gpuDone;
+            static bool gpuRunning = false;
+            {
+                std::lock_guard<std::mutex> lk(gpuMx);
+                if (gpuDone) { R.gpuNvidia = *gpuDone; gpuDone.reset(); gpuRunning = false; }
+            }
             const auto now = std::chrono::steady_clock::now();
-            if (!job.valid() && now - R.gpuAsked >= std::chrono::seconds(2)) {
+            if (!gpuRunning && now - R.gpuAsked >= std::chrono::seconds(2)) {
                 R.gpuAsked = now;
-                job = std::async(std::launch::async, [] {
+                gpuRunning = true;
+                std::thread([] {
                     gpuinfo::Sample s;
                     if (FILE* p = popen("timeout -s KILL 2 nvidia-smi --query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu --format=csv,noheader,nounits 2>/dev/null", "r")) {
                         char line[160] = {};
                         if (std::fgets(line, sizeof line, p)) gpuinfo::parseNvidia(line, s);
                         pclose(p);
                     }
-                    return s;
-                });
+                    std::lock_guard<std::mutex> lk(gpuMx);
+                    gpuDone = s;
+                }).detach();
             }
             card = R.gpuNvidia;
         }

@@ -343,7 +343,8 @@ void placeRow(cairo_t* cr, const Rect& r, const Place& p, int index, bool curren
     if (current || hov) { src(cr, current ? bg : mix(color("on_surface"), bg, 0.08)); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kControl); cairo_fill(cr); }
     if (g.dndActive && g.dndOk && g.dndPlace == index) dndRing(cr, r, uimetric::kControl);
     drawPlaceIcon(cr, p, r, size, fg);
-    text(cr, p.label, r.x + lead, r.y + (r.h - textHeight(p.label, font, current)) / 2, font, current, fg, 1, r.w - lead - 12);
+    const double alpha = !p.device.empty() && p.path.empty() ? 0.6 : 1;  // an unmounted drive: dimmer, its row mounts it
+    text(cr, p.label, r.x + lead, r.y + (r.h - textHeight(p.label, font, current)) / 2, font, current, fg, alpha, r.w - lead - 12);
 }
 
 std::vector<Place> g_sideRows;  // what the rows of the sidebar stand for (the index of a PlaceRow hit)
@@ -364,7 +365,7 @@ void drawSidebar(cairo_t* cr, const Rect& card) {
         y += rowH + 2;
     };
 
-    // Places: the ones the user keeps (add with the menu of a folder, remove with the menu of a row, reorder with a long press), then the Trash.
+    // Places: the ones the user keeps (add with the menu of a folder, remove with the menu of a row, reorder by dragging), then the Trash.
     sectionTitle(("Places"));
     const int n = static_cast<int>(g.places.size());
     for (const Place& p : g.places) { Place q = p; g_sideRows.push_back(q); }  // (in order: the index of a row is the position of the place)
@@ -790,9 +791,12 @@ void drawIllustration(cairo_t* cr, const Entry& e, double x, double y, double si
 
 // The picture of a file in a square: its image or video thumbnail, or a coloured tile with the icon of its kind.
 constexpr double kHiddenInk = 0.48;
+// Cut items wait to be moved: dimmed (like hidden files, but paler) until they are pasted or the cut is cancelled.
+bool isCut(const Entry& e) { return g.clipCut && std::binary_search(g.clip.begin(), g.clip.end(), e.path); }
+double inkAlpha(const Entry& e, double alpha) { return isCut(e) ? std::min(alpha, 0.45) : e.hidden ? std::min(alpha, kHiddenInk) : alpha; }
 void drawTile(cairo_t* cr, const Entry& e, double x, double y, double size, double radius, bool selectedNow) {
     (void)selectedNow;  // (the drawings stand out from the highlight of a selected cell by themselves)
-    const double opacity = e.hidden ? kHiddenInk : 1.0;
+    const double opacity = inkAlpha(e, 1.0);
     const bool thumbnail = canThumbnail(e);
     const bool isPicture = thumbnail && e.kind == Kind::Image;
     const auto thumbnailSurface = thumbnail ? g.thumbs.get(e.path) : nullptr;
@@ -852,10 +856,10 @@ void drawTile(cairo_t* cr, const Entry& e, double x, double y, double size, doub
         const int glyph = emblem - 4;
         const double bx = x + size - emblem, by = y + size - emblem;
         const Color fg = color("on_secondary_container");
-        src(cr, color("secondary_container"));
+        src(cr, color("secondary_container"), opacity);
         cairo_arc(cr, bx + emblem / 2.0, by + emblem / 2.0, emblem / 2.0, 0, 2 * M_PI);
         cairo_fill(cr);
-        icon(cr, "arrow-right-up", bx + 2, by + 2, glyph, fg);
+        icon(cr, "arrow-right-up", bx + 2, by + 2, glyph, fg, opacity);
     }
 }
 
@@ -892,7 +896,8 @@ void drawList(cairo_t* cr, const Rect& area) {
         text(cr, label, c.x, hy + (headH - 18) / 2, 13, true, color(on ? "primary" : "on_surface_variant"), hov ? 1.0 : 0.9, c.w - (on ? 18 : 0), c.align);
         if (on) {
             const double tw = std::min(c.w - 18, textWidth(label, 13, true));
-            const double ix = c.align == 2 ? c.x + c.w - tw - 18 : c.x + tw + 2;
+            // Right-aligned labels end at c.x + c.w - 18 (the width above leaves room for the arrow): the arrow goes there, beside the text.
+            const double ix = c.align == 2 ? c.x + c.w - 18 : c.x + tw + 2;
             icon(cr, pane().descending ? "alt-arrow-down" : "alt-arrow-up", ix, hy + (headH - 16) / 2, 16, color("primary"));
         }
     }
@@ -917,13 +922,17 @@ void drawList(cairo_t* cr, const Rect& area) {
         if (cur && !sel) { src(cr, color("outline_variant")); cairo_set_line_width(cr, 1.5); rrect(cr, row.x + 0.75, row.y + 0.75, row.w - 1.5, row.h - 1.5, uimetric::kControl - 1); cairo_stroke(cr); }
         dropRing(cr, row, uimetric::kControl, i);
         drawTile(cr, e, row.x + 14, row.y + 6, 36, uimetric::kControl, sel);
-        text(cr, e.name, row.x + 62, row.y + (rowH - textHeight(e.name, 15, false)) / 2, 15, false, fg, e.hidden ? kHiddenInk : 1, (wide ? sizeX - 12 : row.x + row.w - 20) - (row.x + 62), 0);
+        text(cr, e.name, row.x + 62, row.y + (rowH - textHeight(e.name, 15, false)) / 2, 15, false, fg, inkAlpha(e, 1), (wide ? sizeX - 12 : row.x + row.w - 20) - (row.x + 62), 0);
         if (wide) {
-            if (!e.dir) text(cr, formatSize(e.size), sizeX, row.y + (rowH - 18) / 2, 13, false, fg, e.hidden ? kHiddenInk : 0.75, sizeW, 2);
+            // A folder's size is a walk over everything in it: only the selected folder is measured (in the background,
+            // for the status bar), so only it gets a number here; the others keep the dash until selected.
+            const bool measuredFolder = e.dir && !e.link && pane().selected.size() == 1 && pane().selected.count(e.path) && !pane().sizePending;
+            const std::string size = !e.dir ? formatSize(e.size) : measuredFolder ? (pane().sizePartial ? "≥ " : "") + formatSize(pane().selectionBytes) : "—";
+            text(cr, size, sizeX, row.y + (rowH - 18) / 2, 13, false, fg, inkAlpha(e, 0.75), sizeW, 2);
             const std::string date = dateSort == Sort::Created
                 ? (e.created ? formatDate(e.created->tv_sec) : "—")
                 : formatDate(dateSort == Sort::Accessed ? e.atime : e.mtime);
-            text(cr, date, dateX, row.y + (rowH - 18) / 2, 13, false, fg, e.hidden ? kHiddenInk : 0.75, dateW, 2);
+            text(cr, date, dateX, row.y + (rowH - 18) / 2, 13, false, fg, inkAlpha(e, 0.75), dateW, 2);
         }
     }
     cairo_restore(cr);
@@ -959,7 +968,7 @@ void drawGrid(cairo_t* cr, const Rect& area) {
             if (cur && !sel) { src(cr, color("outline_variant")); cairo_set_line_width(cr, 1.5); rrect(cr, cell.x + 0.75, cell.y + 0.75, cell.w - 1.5, cell.h - 1.5, uimetric::kControl - 1); cairo_stroke(cr); }
             drawTile(cr, e, cell.x + (cell.w - tile) / 2, cell.y + 10, tile, uimetric::kControl, sel);
             const Color fg = color(sel ? "on_secondary_container" : "on_surface");
-            text(cr, e.name, cell.x + 6, cell.y + 10 + tile + 8, 13, false, fg, e.hidden ? kHiddenInk : 1, cell.w - 12, 1, true, 2);
+            text(cr, e.name, cell.x + 6, cell.y + 10 + tile + 8, 13, false, fg, inkAlpha(e, 1), cell.w - 12, 1, true, 2);
         }
     cairo_restore(cr);
 }
@@ -1005,7 +1014,7 @@ void drawCompact(cairo_t* cr, const Rect& area) {
             }
             drawTile(cr, e, cell.x + 5, cell.y + 5, 22, uimetric::kControl, selected);
             text(cr, e.name, cell.x + 34, cell.y + (cell.h - textHeight(e.name, 13, false)) / 2, 13, false,
-                 color(selected ? "on_secondary_container" : "on_surface"), e.hidden ? kHiddenInk : 1, cell.w - 40);
+                 color(selected ? "on_secondary_container" : "on_surface"), inkAlpha(e, 1), cell.w - 40);
         }
     }
     cairo_restore(cr);
@@ -1024,7 +1033,7 @@ std::string statusCounts(size_t folders, size_t files) {
     std::string label;
     if (folders) label = std::to_string(folders) + " " + (folders == 1 ? "folder" : "folders");
     if (files || label.empty()) {
-        if (!label.empty()) label += ", ";
+        if (!label.empty()) label += " · ";
         label += std::to_string(files) + " " + (files == 1 ? "file" : "files");
     }
     return label;
@@ -1085,7 +1094,11 @@ void drawStatus(cairo_t* cr, const Rect& bar) {
         const Entry& entry = entryAt(g.hoverArg);
         if (entry.regular) summary = formatSize(entry.size) + " · ";
         summary += hoveredType(entry) + " · " + entry.name;
-    } else summary = statusCounts(p.visibleFolders, p.view.size() - p.visibleFolders);
+    } else {
+        summary = statusCounts(p.visibleFolders, p.view.size() - p.visibleFolders);
+        // The total of the plain files is already known from the listing (no walk); with folders around it is a lower bound.
+        if (p.view.size() > p.visibleFolders) summary += " · " + std::string(p.visibleFolders ? "≥ " : "") + formatSize(p.visibleBytes);
+    }
 
     constexpr double inset = 8, labelGap = 6, sectionGap = 12, meterHeight = 6;
     const double left = bar.x + inset, right = bar.x + bar.w - inset;

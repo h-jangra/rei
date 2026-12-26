@@ -1,4 +1,4 @@
-// Tools page: Keybinds. MangoWC binds from the user's config (~/.config/mango/config.toml), one line per bind
+// Tools page: Keybinds. Default binds come from ~/.config/mango/config.toml; edits persist in rei.toml (keybinds_store.inc).
 // (see keybinds_store.inc). Here they are listed by category with a search, switched on and off, edited, deleted and added; a new
 // shortcut is captured from the keyboard itself. Each change rewrites the bind tables and reloads MangoWC.
 // Included by src/tools.cpp (inside its anonymous namespace), after keybinds_store.inc.
@@ -56,13 +56,33 @@ struct KeybindsPage final : ToolPage {
         const KbKind* k = kbKind(b.kind);
         return k ? kbT(k->label) : b.kind;
     }
-    std::string subtitle(const Kb& b) const {
+    std::string detailText(const Kb& b) const {
         const KbKind* k = kbKind(b.kind);
-        if (b.kind == "exec") return b.arg.size() > 2 && b.arg[0] == '{' && b.arg.back() == '}' ? kindLabel(b) + "  \xC2\xB7  " + b.arg.substr(1, b.arg.size() - 2) : b.arg;
-        if (b.kind == "shell") return kbT("Shell action") + "  \xC2\xB7  " + b.arg;
+        if (b.kind == "exec") return b.arg.size() > 2 && b.arg[0] == '{' && b.arg.back() == '}' ? b.arg.substr(1, b.arg.size() - 2) : b.arg;
+        if (b.kind == "shell") return b.arg;
         if (k && k->picks.size() > 0 && !b.arg.empty())
-            for (const auto& p : k->picks) if (b.arg == p.first) return kindLabel(b) + "  \xC2\xB7  " + kbT(p.second);
-        return b.arg.empty() || b.arg == "#" ? kindLabel(b) : kindLabel(b) + "  \xC2\xB7  " + b.arg;
+            for (const auto& p : k->picks) if (b.arg == p.first) return kbT(p.second);
+        if (b.arg.empty() || b.arg == "#") return {};
+        return b.arg;
+    }
+    void rowText(const Kb& b, std::string& title, std::string& detail) const {
+        const std::string kind = kindLabel(b);
+        title = b.desc.empty() ? kind : kbT(b.desc.c_str());
+        detail = detailText(b);
+        // strip redundant "Kind - ..." / "Kind: ..." prefix from desc
+        auto stripPrefix = [&](const std::string& sep) {
+            if (title.size() > kind.size() + sep.size() && title.rfind(kind, 0) == 0 && title.compare(kind.size(), sep.size(), sep) == 0) {
+                std::string rest = kbTrim(title.substr(kind.size() + sep.size()));
+                if (!rest.empty()) { title = kind; if (detail.empty() || kbLower(detail) == kbLower(rest)) detail = rest; }
+            }
+        };
+        stripPrefix(" - ");
+        stripPrefix(" \xE2\x80\x94 ");
+        stripPrefix(": ");
+        if (kbLower(title) == kbLower(kind) && !detail.empty()) { /* title is kind, detail is the value */ }
+        else if (kbLower(title) == kbLower(detail)) detail.clear();
+        // identical title/detail => show once
+        if (!detail.empty() && kbLower(title) == kbLower(detail)) detail.clear();
     }
     std::string keysText(const Kb& b) const {
         std::string s;
@@ -263,11 +283,19 @@ struct KeybindsPage final : ToolPage {
         cairo_clip(cr);
         drawCaps(cr, caps, keyLeft, r.y + (r.h - capH) / 2 - 1, capH, px, capBg, g.color("on_surface"), false);
         const double tx = r.x + 66, tw = std::max(60.0, keyLeft - tx - 14);
-        trLine(cr, b.desc.empty() ? kindLabel(b) : kbT(b.desc.c_str()), tx, r.y + 11, tw, 15, true, g.color("on_surface"), a);
+        std::string title, detail;
+        rowText(b, title, detail);
         if (clash) {
             const Kb& o = rows[static_cast<size_t>(clashOf(i))];
-            trLine(cr, kbT("Same keys as") + ": " + (o.desc.empty() ? kindLabel(o) : kbT(o.desc.c_str())), tx, r.y + 34, tw, 12.5, false, g.color("error"), 0.95);
-        } else trLine(cr, subtitle(b), tx, r.y + 34, tw, 12.5, false, g.color("on_surface_variant"), 0.75 * a);
+            std::string ot, od; rowText(o, ot, od);
+            trLine(cr, title, tx, r.y + 12, tw, 14, true, g.color("on_surface"), a);
+            trLine(cr, kbT("Same keys as") + ": " + ot, tx, r.y + 34, tw, 13, false, g.color("error"), 0.95);
+        } else if (detail.empty()) {
+            trLine(cr, title, tx, r.y + (r.h - 20) / 2, tw, 14, true, g.color("on_surface"), a);
+        } else {
+            trLine(cr, title, tx, r.y + 12, tw, 14, true, g.color("on_surface"), a);
+            trLine(cr, detail, tx, r.y + 33, tw, 13, false, g.color("on_surface_variant"), 0.9 * a);
+        }
         cairo_restore(cr);
     }
 
@@ -654,16 +682,9 @@ struct KeybindsPage final : ToolPage {
     void restoreDefaults() {
         if (Clock::now() >= restoreArmed) { restoreArmed = Clock::now() + std::chrono::milliseconds(4000); return; }
         restoreArmed = {};
-        const char* xdg = std::getenv("XDG_STATE_HOME");
-        const std::string baseline = std::string(xdg && *xdg ? xdg : homeDir() + "/.local/state") + "/rei/mango-baseline";
-        if (access(baseline.c_str(), R_OK) == 0) {
-            const std::string b = readFile(baseline);
-            if (!b.empty()) {
-                const char* xc = std::getenv("XDG_CONFIG_HOME");
-                const std::string path = std::string(xc && *xc ? xc : homeDir() + "/.config") + "/mango/config.toml";
-                std::ofstream f(path, std::ios::trunc); f << b;
-            }
-        }
+        // Defaults live in config.toml and are never written: restoring just drops the rei.toml overrides.
+        const std::string rei = readFile(kbReiPath());
+        if (!rei.empty()) kbWriteAtomicFile(kbReiPath(), kbSerializeConfig(rei, {}));
         rows = kbLoad();
         kbApply();
         canUndo = false;

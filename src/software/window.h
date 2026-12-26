@@ -393,6 +393,7 @@ void startTransaction(std::string title, std::vector<std::vector<std::string>> c
             g.txn.finish(ok);
             if (!ok) g.transactionLogMode = 1;
             g.dirty = true;
+            if (ok && sourceOn(Source::Xbps)) spawn({assetsDir() + "/../scripts/updates.sh"});  // (the bar/control-center count follows the file: recount after a change)
             if (!g.popup && !g.closeWhenIdle) loadAll();  // (closing or a popup: no new background reads)
         });
     }).detach();

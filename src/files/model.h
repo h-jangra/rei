@@ -147,7 +147,17 @@ bool rememberHidden(bool show) {
 std::string trashFiles() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/Trash/files"; }
 std::string trashInfo() { return envDir("XDG_DATA_HOME", homeDir() + "/.local/share") + "/Trash/info"; }
 
-struct Place { std::string label, path, icon; int user = -1; std::string folderIcon = {}; };  // user: the position among the places the user can edit (-1: a fixed row)
+struct Place {
+    std::string label, path, icon;
+    int user = -1;  // the position among the places the user can edit (-1: a fixed row)
+    std::string folderIcon = {};
+    // Removable drives only: the disk, its partitions and what is mounted where (path is empty while unmounted).
+    std::string device = {};
+    std::vector<std::string> partitions = {};
+    std::vector<std::pair<std::string, std::string>> mounts = {};
+};
+bool haveTool(const std::string& name);
+std::string runPreviewTool(const std::vector<std::string>& argv, int timeoutMs, size_t maxBytes);
 
 // A place from a folder: the usual ones (Home, Documents...) keep their name and icon, any other is called after the folder.
 std::string directoryIcon(const std::string& folder);
@@ -199,9 +209,26 @@ void savePlaces(const std::vector<Place>& places) {
     fs::rename(tmp, placesFile(), ec);
 }
 void resetPlaces() { std::error_code ec; fs::remove(placesFile(), ec); }
-// Mounted drives: what the desktop mounts under /run/media/<user> or /mnt.
+// Removable drives, mounted or not: lsblk says what is plugged in (the same tools the shell's drives module uses),
+// so an unmounted stick can be mounted from here and a mounted one ejected. Without lsblk, fall back to what the
+// desktop mounts under /run/media/<user> or /mnt (mounted only, and no eject: the block device is not known there).
 std::vector<Place> driveList() {
     std::vector<Place> out;
+    std::string listing;
+    if (haveTool("lsblk"))
+        listing = runPreviewTool({"lsblk", "-P", "-p", "-b", "-o", "PATH,PKNAME,LABEL,FSTYPE,SIZE,MOUNTPOINT,RM,HOTPLUG,TYPE,PARTTYPE,MODEL"}, 2000, 256 * 1024);
+    for (auto& d : drivesm::parse(listing)) {
+        Place p;
+        p.path = d.mountpoint();
+        p.label = !p.path.empty() ? fs::path(p.path).filename().string() : d.label;
+        if (p.label.empty()) p.label = d.label;
+        p.icon = "usb";
+        p.device = d.device;
+        p.partitions = d.partitions;
+        p.mounts = d.mounts;
+        out.push_back(std::move(p));
+    }
+    if (!out.empty()) return out;
     const char* user = std::getenv("USER");
     for (const std::string& base : {std::string("/run/media/") + (user ? user : ""), std::string("/mnt")}) {
         std::error_code ec;
@@ -882,11 +909,11 @@ bool moveAny(const fs::path& from, const fs::path& to, std::string& error) {
     if (ec) { error = ec.message(); return false; }
     return true;
 }
-bool trashOne(const std::string& path, std::string& error) {
-    return reitrash::moveToTrash(path, error);
+bool trashOne(const std::string& path, std::string& error, std::string* stored = nullptr) {
+    return reitrash::moveToTrash(path, error, stored);
 }
 // Back to where it was deleted from (read from the .trashinfo); false when that cannot be known.
-bool restoreOne(const std::string& storedPath, std::string& error) {
+bool restoreOne(const std::string& storedPath, std::string& error, std::string* restored = nullptr) {
     const std::string stored = fs::path(storedPath).filename().string();
     std::ifstream f(trashInfo() + "/" + stored + ".trashinfo");
     std::string line, original;
@@ -896,6 +923,7 @@ bool restoreOne(const std::string& storedPath, std::string& error) {
     fs::create_directories(fs::path(original).parent_path(), ec);
     const std::string dest = freeName(fs::path(original).parent_path().string(), fs::path(original).filename().string());
     if (!moveAny(storedPath, dest, error)) return false;
+    if (restored) *restored = dest;
     fs::remove(trashInfo() + "/" + stored + ".trashinfo", ec);
     return true;
 }
@@ -954,8 +982,23 @@ struct Cmd {
 };
 
 // One worker thread does the operations one after the other, with a line of status for the window.
-enum class Op { Copy, Duplicate, Move, Trash, Restore, Delete, Command, CopyText };
-struct Job { Op op; std::vector<std::string> paths; std::string dest; std::vector<Cmd> cmds; };
+enum class Op { Copy, Duplicate, Move, Trash, Restore, Delete, Command, CopyText, MovePairs };
+// What a finished job actually did, for Ctrl+Z: the real source -> destination pairs (names are picked when the job
+// runs, so only the worker knows them), or the outputs a command made. Delete (forever) records nothing: it cannot be undone.
+struct UndoEntry {
+    Op op = Op::Copy;
+    bool fromUndo = false;  // the job was itself an undo: not recorded again (there is no redo)
+    std::vector<std::pair<std::string, std::string>> moves;
+    std::vector<std::string> made;
+};
+struct Job {
+    Op op;
+    std::vector<std::string> paths;
+    std::string dest;
+    std::vector<Cmd> cmds;
+    std::vector<std::pair<std::string, std::string>> moves = {};  // MovePairs only: exact from -> to per item
+    bool undoOp = false;
+};
 struct Worker {
     std::mutex mutex;
     std::condition_variable cv;
@@ -963,6 +1006,7 @@ struct Worker {
     std::string failure, label;
     bool textCopied = false;
     std::vector<std::string> outputs;  // what the commands made (the window selects it when it is ready)
+    std::vector<UndoEntry> completed;  // finished jobs, drained by the window onto its undo stack
     double fraction = -1;              // 0..1 of the command running; -1: it cannot tell (the bar just moves)
     int done = 0, total = 0;
     bool busy = false, changed = false, stop = false, running = false;
@@ -1074,11 +1118,14 @@ struct Worker {
                 jobs.pop_front();
                 running = true;
                 done = 0;
-                total = static_cast<int>(job.op == Op::Command ? job.cmds.size() : job.paths.size());
+                total = static_cast<int>(job.op == Op::Command ? job.cmds.size() : job.op == Op::MovePairs ? job.moves.size() : job.paths.size());
                 fraction = -1;
                 changed = true;
             }
             wake();
+            UndoEntry entry;
+            entry.op = job.op;
+            entry.fromUndo = job.undoOp;
             if (job.op == Op::CopyText) {
                 const bool ok = !cancel && copyText(job.dest);
                 std::lock_guard<std::mutex> lock(mutex);
@@ -1102,30 +1149,48 @@ struct Worker {
                     if (!ok && !cmd.output.empty()) fs::remove_all(cmd.output, ec);
                     std::lock_guard<std::mutex> lock(mutex);
                     done++;
-                    if (ok && !cmd.output.empty()) outputs.push_back(cmd.output);
+                    if (ok && !cmd.output.empty()) { outputs.push_back(cmd.output); entry.made.push_back(cmd.output); }
                     else if (!ok && error != "cancelled") failure = cmd.label + ": " + error;
+                    changed = true;
+                }
+            } else if (job.op == Op::MovePairs) {  // exact moves (undoing a move): a name that appeared again gets the next free one
+                for (const auto& [from, to] : job.moves) {
+                    std::string error;
+                    const std::string name = fs::path(from).filename().string(), dest = freeName(fs::path(to).parent_path().string(), fs::path(to).filename().string());
+                    bool ok = dest == from;
+                    if (!ok) {
+                        std::error_code ec;
+                        fs::create_directories(fs::path(to).parent_path(), ec);  // the folder it came from may be gone
+                        ok = moveAny(from, dest, error);
+                    }
+                    std::lock_guard<std::mutex> lock(mutex);
+                    label = name;
+                    done++;
+                    if (ok && dest != from) entry.moves.emplace_back(from, dest);
+                    if (!ok) failure = name + ": " + error;
                     changed = true;
                 }
             } else for (const std::string& p : job.paths) {
                 std::string error;
                 bool ok = true;
                 const std::string name = fs::path(p).filename().string();
-                std::string duplicate;
+                std::string duplicate, to;
                 if (job.op == Op::Copy || job.op == Op::Duplicate) {
-                    const std::string to = freeName(job.dest, name);
+                    to = freeName(job.dest, name);
                     ok = copyAny(p, to, error);
                     if (ok && job.op == Op::Duplicate) duplicate = to;
                 }
                 else if (job.op == Op::Move) {
                     if (fs::path(p).parent_path() == fs::path(job.dest)) ok = true;  // already there
-                    else ok = moveAny(p, freeName(job.dest, name), error);
+                    else { to = freeName(job.dest, name); ok = moveAny(p, to, error); }
                 }
-                else if (job.op == Op::Trash) ok = trashOne(p, error);
-                else if (job.op == Op::Restore) ok = restoreOne(p, error);
+                else if (job.op == Op::Trash) ok = trashOne(p, error, &to);
+                else if (job.op == Op::Restore) ok = restoreOne(p, error, &to);
                 else ok = deleteForever(p, error);
                 std::lock_guard<std::mutex> lock(mutex);
                 label = name;
                 if (!duplicate.empty()) outputs.push_back(std::move(duplicate));
+                if (ok && !to.empty()) entry.moves.emplace_back(p, to);
                 done++;
                 if (!ok) failure = name + ": " + error;
                 changed = true;
@@ -1136,6 +1201,7 @@ struct Worker {
                 busy = !jobs.empty();
                 fraction = -1;
                 changed = true;
+                if (!entry.moves.empty() || !entry.made.empty()) completed.push_back(std::move(entry));
             }
             wake();
         }

@@ -58,7 +58,8 @@ std::vector<DriveInfo> drivesParse(const std::string& text) {
         const std::string type = get("TYPE"), fs = get("FSTYPE");
         if ((type != "part" && type != "disk") || fs.empty() || fs == "swap" || fs == "crypto_LUKS" || fs.size() > 7 && fs.compare(fs.size() - 7, 7, "_member") == 0) continue;
         if (get("HOTPLUG") != "1" && get("RM") != "1") continue;
-        if (lowerCopy(get("PARTTYPE")) == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b") continue;  // the EFI system partition
+        { const std::string pt = lowerCopy(get("PARTTYPE"));
+          if (pt == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" || pt == "0xef" || pt == "ef") continue; }  // the EFI system partition (GPT or MBR)
         const std::string disk = type == "part" && !get("PKNAME").empty() ? get("PKNAME") : get("PATH");
         auto it = std::find_if(out.begin(), out.end(), [&](const DriveInfo& d) { return d.parent == disk; });
         if (it == out.end()) {
@@ -483,7 +484,7 @@ void drivesAction(App& app, const DriveInfo& d, bool eject) {
     M.note.clear();
     if (!eject && !d.mount.empty()) { runDetached({"xdg-open", d.mount.c_str()}); retractDrivesMenu(app); return; }
     static const char* kMount =
-        "ok=0; err=''; for p in \"${@:3}\"; do if out=$(udisksctl mount -b \"$p\" 2>&1); then ok=1; else err=\"$out\"; fi; done; "
+        "ok=0; err=''; for p in \"${@:3}\"; do if out=$(udisksctl mount -b \"$p\" 2>&1); then ok=1; elif printf '%s' \"$out\" | grep -q AlreadyMounted; then ok=1; else err=\"$out\"; fi; done; "
         "if [ $ok = 1 ]; then notify-send -a rei -i drive-removable-media 'Drive mounted' \"$2\"; "
         "else notify-send -a rei -i dialog-error 'Could not mount the drive' \"$(printf %s \"$err\" | head -c 200)\"; fi";
     static const char* kEject =
