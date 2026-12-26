@@ -83,6 +83,42 @@ void zoomFit() { g.fit = true; g.panX = g.panY = 0; g.dirty = true; }
 std::string zoomLabel() { return std::to_string(static_cast<int>(std::lround(g.zoom * 100))) + "%"; }
 
 // ---- the canvas ------------------------------------------------------------------------------------------------------------------------
+size_t stableMarks() { return g.typing ? (g.edits.marks.empty() ? 0 : g.edits.marks.size() - 1) : g.edits.marks.size(); }
+void invalidateScene() {
+    if (g.scene) { cairo_surface_destroy(g.scene); g.scene = nullptr; }
+    g.sceneMarks = 0;
+}
+void ensureScene() {
+    if (!g.image) { invalidateScene(); return; }
+    const size_t want = stableMarks();
+    if (want == 0) { invalidateScene(); return; }  // no committed marks: draw g.image directly
+    if (g.scene && g.sceneMarks > want) invalidateScene();  // undo/redo/clear
+    if (!g.scene) {
+        g.scene = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, cairo_image_surface_get_width(g.image), cairo_image_surface_get_height(g.image));
+        if (cairo_surface_status(g.scene) != CAIRO_STATUS_SUCCESS) { invalidateScene(); return; }
+        cairo_t* cr = cairo_create(g.scene);
+        cairo_set_source_surface(cr, g.image, 0, 0);
+        cairo_paint(cr);
+        for (size_t i = 0; i < want; i++) {
+            im::Mark& m = g.edits.marks[i];
+            if (!(m.tool == im::Tool::Text && m.text.empty())) drawMark(cr, m, g.image);
+        }
+        cairo_destroy(cr);
+        cairo_surface_flush(g.scene);
+        g.sceneMarks = want;
+        return;
+    }
+    if (g.sceneMarks == want) return;
+    cairo_t* cr = cairo_create(g.scene);
+    for (size_t i = g.sceneMarks; i < want; i++) {
+        im::Mark& m = g.edits.marks[i];
+        if (!(m.tool == im::Tool::Text && m.text.empty())) drawMark(cr, m, g.image);
+    }
+    cairo_destroy(cr);
+    cairo_surface_flush(g.scene);
+    g.sceneMarks = want;
+}
+
 void caretOf(const im::Mark& m, double& x, double& y, double& h) {
     double w, th;
     textExtent(m, w, th, x, y, h);
@@ -125,21 +161,25 @@ void drawCanvas(cairo_t* cr, const Rect& r) {
     src(cr, color("surface_container_highest"));  // (what shows through a transparent picture)
     cairo_rectangle(cr, kept.x, kept.y, kept.w, kept.h);
     cairo_fill(cr);
-    cairo_set_source_surface(cr, g.image, 0, 0);
+    ensureScene();
+    cairo_surface_t* base = g.scene ? g.scene : g.image;
+    cairo_set_source_surface(cr, base, 0, 0);
     const std::string sourceExt = lowerExt(g.path);
     const bool vectorSource = sourceExt == "svg" || sourceExt == "svgz";
     cairo_pattern_set_filter(cairo_get_source(cr), !vectorSource && g.zoom >= 2 ? CAIRO_FILTER_NEAREST : CAIRO_FILTER_GOOD);
     cairo_paint(cr);
-    for (const im::Mark& m : g.edits.marks) if (!(m.tool == im::Tool::Text && m.text.empty() && !g.typing)) drawMark(cr, m, g.image);
-    if (g.drawing) drawMark(cr, g.current, g.image);
-    if (g.typing && !g.edits.marks.empty() && g.caretOn) {
-        double cx, cy, ch;
-        const im::Mark& m = g.edits.marks.back();
-        caretOf(m, cx, cy, ch);
-        cairo_set_source_rgb(cr, m.rgb[0], m.rgb[1], m.rgb[2]);
-        cairo_rectangle(cr, cx, cy, std::max(1.5 / g.zoom, 1.0), ch);
-        cairo_fill(cr);
+    if (g.typing && !g.edits.marks.empty()) {
+        im::Mark& tm = g.edits.marks.back();
+        drawMark(cr, tm, g.image);
+        if (g.caretOn) {
+            double cx, cy, ch;
+            caretOf(tm, cx, cy, ch);
+            cairo_set_source_rgb(cr, tm.rgb[0], tm.rgb[1], tm.rgb[2]);
+            cairo_rectangle(cr, cx, cy, std::max(1.5 / g.zoom, 1.0), ch);
+            cairo_fill(cr);
+        }
     }
+    if (g.drawing) drawMark(cr, g.current, g.image);
     cairo_restore(cr);
     if (g.cropping) {  // the dimmed part outside the chosen rectangle, and its border
         const im::Pt d = shownSize();

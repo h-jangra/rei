@@ -283,6 +283,7 @@ struct App {
     int mdLayLineCount = -1;
     bool mdLayRaw = false, mdLaySel = false, mdLayWrap = false;
     int mdLayFmEnd = -1;
+    int mdLaySelA = -1, mdLaySelB = -1;
 
     bool presenting = false;
     t3::PresMeta presActiveMeta;

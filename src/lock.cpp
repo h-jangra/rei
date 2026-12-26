@@ -297,6 +297,7 @@ static volatile sig_atomic_t g_term = 0;
 static void onTerm(int) { g_term = 1; if (g_wake[1] >= 0) { const char b = 'q'; (void)!write(g_wake[1], &b, 1); } }
 
 static std::string g_prevPowerProfile;
+static std::thread g_powerThread;
 
 static std::string runCmdOut(const std::string& cmd) {
     std::string out;
@@ -313,11 +314,14 @@ static bool safeProfileName(const std::string& s) {
            std::all_of(s.begin(), s.end(), [](unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'; });
 }
 static void applyPowerSaverOnLock() {
-    const std::string cur = runCmdOut("powerprofilesctl get 2>/dev/null");
-    if (!safeProfileName(cur) || cur == "power-saver") return;
-    if (std::system("powerprofilesctl set power-saver >/dev/null 2>&1") == 0) g_prevPowerProfile = cur;
+    g_powerThread = std::thread([] {
+        const std::string cur = runCmdOut("powerprofilesctl get 2>/dev/null");
+        if (!safeProfileName(cur) || cur == "power-saver") return;
+        if (std::system("powerprofilesctl set power-saver >/dev/null 2>&1") == 0) g_prevPowerProfile = cur;
+    });
 }
 static void restorePowerProfile() {
+    if (g_powerThread.joinable()) g_powerThread.join();
     if (!safeProfileName(g_prevPowerProfile)) return;
     const std::string prev = g_prevPowerProfile;
     g_prevPowerProfile.clear();

@@ -3,7 +3,7 @@
 #pragma once
 
 // One mark, in the coordinates of the picture (the caller has set the matrix). `base` is the picture itself (the pixelate tool shows a coarse copy of it).
-void drawMark(cairo_t* cr, const im::Mark& m, cairo_surface_t* base) {
+void drawMark(cairo_t* cr, im::Mark& m, cairo_surface_t* base) {
     if (m.pts.empty()) return;
     const im::Pt a = m.pts.front(), b = m.pts.back();
     cairo_save(cr);
@@ -65,22 +65,25 @@ void drawMark(cairo_t* cr, const im::Mark& m, cairo_surface_t* base) {
             if (rw < 2 || rh < 2) break;
             const double block = std::max(8.0, std::max(iw, ih) / 70.0);
             const int bw = std::max(1, static_cast<int>(std::ceil(rw / block))), bh = std::max(1, static_cast<int>(std::ceil(rh / block)));
-            cairo_surface_t* small = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, bw, bh);
-            cairo_t* sc = cairo_create(small);
-            cairo_scale(sc, bw / rw, bh / rh);
-            cairo_set_source_surface(sc, base, -x0, -y0);
-            cairo_pattern_set_filter(cairo_get_source(sc), CAIRO_FILTER_GOOD);
-            cairo_paint(sc);
-            cairo_destroy(sc);
+            if (!m.mosaic) {
+                cairo_surface_t* small = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, bw, bh);
+                cairo_t* sc = cairo_create(small);
+                cairo_scale(sc, bw / rw, bh / rh);
+                cairo_set_source_surface(sc, base, -x0, -y0);
+                cairo_pattern_set_filter(cairo_get_source(sc), CAIRO_FILTER_GOOD);
+                cairo_paint(sc);
+                cairo_destroy(sc);
+                m.mosaic = std::shared_ptr<void>(small, [](void* p) { cairo_surface_destroy(static_cast<cairo_surface_t*>(p)); });
+            }
+            cairo_surface_t* small = static_cast<cairo_surface_t*>(m.mosaic.get());
             cairo_rectangle(cr, x0, y0, rw, rh);
             cairo_clip(cr);
             cairo_translate(cr, x0, y0);
-            cairo_scale(cr, rw / bw, rh / bh);
+            cairo_scale(cr, rw / cairo_image_surface_get_width(small), rh / cairo_image_surface_get_height(small));
             cairo_set_source_surface(cr, small, 0, 0);
             cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_NEAREST);
             cairo_pattern_set_extend(cairo_get_source(cr), CAIRO_EXTEND_PAD);
             cairo_paint(cr);
-            cairo_surface_destroy(small);
             break;
         }
         case im::Tool::Text: {
@@ -113,6 +116,8 @@ void textExtent(const im::Mark& m, double& w, double& h, double& caretX, double&
     g_object_unref(l);
 }
 
+
+
 // The picture with its marks, cropped, turned and mirrored as it was left: what is saved and copied.
 cairo_surface_t* flatten(cairo_surface_t* base, const im::Edits& e) {
     const double w = cairo_image_surface_get_width(base), h = cairo_image_surface_get_height(base);
@@ -124,7 +129,7 @@ cairo_surface_t* flatten(cairo_surface_t* base, const im::Edits& e) {
     cairo_set_matrix(cr, &mtx);
     cairo_set_source_surface(cr, base, 0, 0);
     cairo_paint(cr);
-    for (const im::Mark& m : e.marks) if (!(m.tool == im::Tool::Text && m.text.empty())) drawMark(cr, m, base);
+    for (const im::Mark& m : e.marks) if (!(m.tool == im::Tool::Text && m.text.empty())) drawMark(cr, const_cast<im::Mark&>(m), base);
     cairo_destroy(cr);
     cairo_surface_flush(out);
     return out;

@@ -996,25 +996,34 @@ struct VimState {
     }
     void snapVisualLine(Ctx& c) {
         Doc& d = c.d;
-        const int first = std::min(d.anchor.line, d.cur.line);
-        const int last = std::max(d.anchor.line, d.cur.line);
-        d.anchor = {first, 0};
-        d.cur = last + 1 < d.lineCount() ? Pos{last + 1, 0} : Pos{last, lineLen(d, last)};
-    }
-    // j/k in Visual-line mode move the selection edge, not the line under it again.
-    void visualLineMove(Ctx& c, int dy) {
-        Doc& d = c.d;
+        const bool curAtBottom = d.cur.line > d.anchor.line || (d.cur.line == d.anchor.line && d.cur.col >= d.anchor.col);
         int first = std::min(d.anchor.line, d.cur.line);
         int last = std::max(d.anchor.line, d.cur.line);
         if (d.cur.col == 0 && d.cur.line > d.anchor.line) last--;
         if (d.anchor.col == 0 && d.anchor.line > d.cur.line) last--;
-        for (int i = 0; i < std::abs(dy); i++) {
-            if (dy > 0) last = std::min(d.lineCount() - 1, last + 1);
-            else if (last > first) last--;
-            else if (first > 0) first--;
-        }
-        d.anchor = {first, 0};
-        d.cur = last + 1 < d.lineCount() ? Pos{last + 1, 0} : Pos{last, lineLen(d, last)};
+        const Pos top = {first, 0};
+        const Pos bot = last + 1 < d.lineCount() ? Pos{last + 1, 0} : Pos{last, lineLen(d, last)};
+        d.anchor = curAtBottom ? top : bot;
+        d.cur = curAtBottom ? bot : top;
+    }
+    // j/k in Visual-line mode move the selection edge, not the line under it again.
+    void visualLineMove(Ctx& c, int dy) {
+        Doc& d = c.d;
+        const bool curAtBottom = d.cur.line > d.anchor.line || (d.cur.line == d.anchor.line && d.cur.col > d.anchor.col);
+        int first = std::min(d.anchor.line, d.cur.line);
+        int last = std::max(d.anchor.line, d.cur.line);
+        if (d.cur.col == 0 && d.cur.line > d.anchor.line) last--;
+        if (d.anchor.col == 0 && d.anchor.line > d.cur.line) last--;
+        int curEnd = curAtBottom ? last : first;
+        const int ancEnd = curAtBottom ? first : last;
+        for (int i = 0; i < std::abs(dy); i++) curEnd = std::clamp(curEnd + (dy > 0 ? 1 : -1), 0, d.lineCount() - 1);
+        const int newFirst = std::min(curEnd, ancEnd);
+        const int newLast = std::max(curEnd, ancEnd);
+        const bool nowBottom = curEnd >= ancEnd;
+        const Pos top = {newFirst, 0};
+        const Pos bot = newLast + 1 < d.lineCount() ? Pos{newLast + 1, 0} : Pos{newLast, lineLen(d, newLast)};
+        d.anchor = nowBottom ? top : bot;
+        d.cur = nowBottom ? bot : top;
         if (c.visible) c.visible();
     }
     void extendVisualDest(Ctx& c, Pos dest, bool inclusive) {
