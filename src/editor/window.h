@@ -1763,6 +1763,14 @@ bool handleKey(uint32_t key) {
                     if (hit.line > from.line || (hit.line == from.line && hit.col >= from.col)) { curY = y; break; }
                 }
                 p = posAt(x, curY + dy * g.lineH);
+                if (p.line == from.line && dy != 0) {
+                    const double lh = lineHeightAt(d, from.line);
+                    if (lh > g.lineH * 1.5) {
+                        const t3::Pos topHit = posAt(x, top + g.lineH * 0.5);
+                        const t3::Pos botHit = posAt(x, top + lh - g.lineH * 0.5);
+                        if (topHit.col == botHit.col) p = posAt(x, dy > 0 ? top + lh + g.lineH * 0.5 : top - g.lineH * 0.5);
+                    }
+                }
             } else {
                 p = d.vertical(from, dy);
             }
@@ -1785,7 +1793,7 @@ bool handleKey(uint32_t key) {
         };
         if (g.vim.handleKey(d, sym, ctrl, shift, copyToClipboard, ensureCursorVisible, snapVert, [&] { openFind(false); }, onHalfPage,
                             [](const t3::Doc& doc, t3::Pos a, t3::Pos b, bool linewise){ return visibleRangeText(doc,a,b,linewise); },
-                            [](const t3::Doc& doc, t3::Pos a, t3::Pos b, bool linewise){ return mdAdjustDeleteRange(doc,a,b,linewise); })) return false;
+                            [](const t3::Doc& doc, t3::Pos a, t3::Pos b, bool linewise){ return mdAdjustDeleteRange(doc,a,b,linewise); })) return true;
     }
     if (ctrl) {
         switch (sym) {
@@ -1877,6 +1885,14 @@ bool handleKey(uint32_t key) {
                 double curY = top + g.lineH * 0.5;
                 for (int i = 0; i < 400; i++) { const double y = top + i * g.lineH + g.lineH * 0.5; const t3::Pos hit = posAt(x, y); if (hit.line > d.cur.line || (hit.line == d.cur.line && hit.col >= d.cur.col)) { curY = y; break; } }
                 p = posAt(x, curY + dy * g.lineH);
+                if (p.line == d.cur.line && dy != 0) {
+                    const double lh = lineHeightAt(d, d.cur.line);
+                    if (lh > g.lineH * 1.5) {
+                        const t3::Pos topHit = posAt(x, top + g.lineH * 0.5);
+                        const t3::Pos botHit = posAt(x, top + lh - g.lineH * 0.5);
+                        if (topHit.col == botHit.col) p = posAt(x, dy > 0 ? top + lh + g.lineH * 0.5 : top - g.lineH * 0.5);
+                    }
+                }
             } else {
                 p = d.vertical(d.cur, dy);
             }
@@ -2003,11 +2019,14 @@ void onMotion() {
     }
     if (g.selecting) {
         t3::Doc& d = doc();
+        const t3::Pos old = d.cur;
+        const t3::Pos oldAnchor = d.anchor;
         if (g.clickCount >= 3) {
             const t3::Pos p = posAt(g.px, g.py); const int a = d.anchor.line;
             if (p.line >= a) { d.anchor = {a, 0}; d.cur = p.line + 1 < d.lineCount() ? t3::Pos{p.line + 1, 0} : t3::Pos{p.line, static_cast<int>(d.lines[static_cast<size_t>(p.line)].size())}; }
             else { d.cur = {p.line, 0}; d.anchor = {a + 1 < d.lineCount() ? a + 1 : a, 0}; }
         } else d.cur = posAt(g.px, g.py);
+        if (d.cur.line == old.line && d.cur.col == old.col && d.anchor.line == oldAnchor.line && d.anchor.col == oldAnchor.col) return;
         d.wantVis = -1;
         if (g.vim.enabled && !g.blockSelect) {
             g.vim.pending = 0; g.vim.count = 0; g.vim.opCount = 0;

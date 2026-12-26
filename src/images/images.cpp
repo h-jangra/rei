@@ -138,6 +138,8 @@ struct App {
 
     // The picture: its pixels, where it came from, and the pictures beside it in the folder.
     cairo_surface_t* image = nullptr;
+    cairo_surface_t* scene = nullptr;  // image + committed marks in image coords (reused between frames)
+    size_t sceneMarks = 0;
     std::string path;
     uint64_t bytes = 0;
     std::vector<std::string> siblings;

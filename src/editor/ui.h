@@ -457,8 +457,22 @@ double computeSingleLineHeight(t3::Doc& d, int l, bool md, int fmEnd, double bas
     const t3::Pos selA = d.selStart(), selB = d.selEnd();
     const std::string& s = d.lines[static_cast<size_t>(l)];
     const bool lineSel = hasSel && l >= selA.line && l <= selB.line;
+    bool rawLine = lineSel;
+    if (!rawLine && md && static_cast<size_t>(l) < g.mdTableOfLine.size()) {
+        const int ti = g.mdTableOfLine[static_cast<size_t>(l)];
+        if (ti >= 0) {
+            const auto& tbl = g.mdTables[static_cast<size_t>(ti)];
+            rawLine = hasSel && selA.line <= tbl.endLine && selB.line >= tbl.startLine;
+        }
+    }
     if (!md) {
         return (g.wordWrap && s.size() > 20) ? measureWrapHeight(s, g.fontPx, false, true, baseWrapW, g.lineH) : g.lineH;
+    }
+    if (rawLine) {
+        const bool inTable = static_cast<size_t>(l) < g.mdTableOfLine.size() && g.mdTableOfLine[static_cast<size_t>(l)] >= 0;
+        const bool inFence = static_cast<size_t>(l) < g.mdFenceStart.size() && g.mdFenceStart[static_cast<size_t>(l)] >= 0;
+        if (inTable || inFence) return (g.wordWrap && s.size() > 20) ? measureWrapHeight(s, g.fontPx, false, true, baseWrapW, g.lineH) : g.lineH;
+        // Keep formatted height for selected text lines to avoid selection flicker.
     }
     if (l <= fmEnd) return g.lineH;
     if (g.mdFenceStart[static_cast<size_t>(l)] >= 0) {
@@ -491,28 +505,25 @@ double computeSingleLineHeight(t3::Doc& d, int l, bool md, int fmEnd, double bas
         return 46.0;
     }
     if (int hl = t3::mdHeadingLevel(s, &hStart); hl > 0) {
-        const bool showPrefix = (curCol >= 0 && curCol <= static_cast<int>(hStart));
         const double hpx = g.fontPx * headingScale(hl);
         const double minH = std::ceil(g.lineH * headingScale(hl)) + (hl <= 2 ? 6.0 : 2.0);
         std::string disp; std::vector<int> m; std::vector<t3::InlineSpan> sp;
-        mdFormatCached(s, showPrefix ? 0 : hStart, false, curCol, disp, m, sp);
+        mdFormatCached(s, hStart, false, -1, disp, m, sp);
         double h = measureWrapHeight(disp, hpx, true, false, baseWrapW, minH);
         if (hl <= 2 && h > minH) h += 4.0;
         return h;
     }
     if (notes_ui::mdListLine(s, li)) {
-        const bool showPrefix = (curCol >= 0 && curCol <= static_cast<int>(li.content));
-        const double indentW = showPrefix ? 0.0 : li.indent * 8.0 + (li.kind == notes_ui::BlockKind::Number ? 26.0 : 24.0);
+        const double indentW = li.indent * 8.0 + (li.kind == notes_ui::BlockKind::Number ? 26.0 : 24.0);
         std::string disp; std::vector<int> m; std::vector<t3::InlineSpan> sp;
-        mdFormatCached(s, showPrefix ? 0 : li.content, false, curCol, disp, m, sp);
+        mdFormatCached(s, li.content, false, -1, disp, m, sp);
         return measureWrapHeight(disp, g.fontPx, false, false, std::max(60.0, baseWrapW - indentW), g.lineH);
     }
     if (q != std::string::npos && q <= 3 && s[q] == '>') {
         const size_t body = q + 1 + (q + 1 < s.size() && s[q + 1] == ' ' ? 1 : 0);
-        const bool showPrefix = (curCol >= 0 && curCol <= static_cast<int>(body));
         std::string disp; std::vector<int> m; std::vector<t3::InlineSpan> sp;
-        mdFormatCached(s, showPrefix ? 0 : body, false, curCol, disp, m, sp);
-        return measureWrapHeight(disp, g.fontPx, false, false, std::max(60.0, baseWrapW - (showPrefix ? 0.0 : 15.0)), g.lineH);
+        mdFormatCached(s, body, false, -1, disp, m, sp);
+        return measureWrapHeight(disp, g.fontPx, false, false, std::max(60.0, baseWrapW - 15.0), g.lineH);
     }
     if (!s.empty()) {
         std::string disp; std::vector<int> m; std::vector<t3::InlineSpan> sp;
@@ -532,6 +543,9 @@ void ensureLineLayout(t3::Doc& d) {
     const auto& pm = docPresMeta(d);
     const size_t id = reinterpret_cast<size_t>(&d);
     const bool hasSel = d.hasSelection();
+    const t3::Pos selA = d.selStart(), selB = d.selEnd();
+    const int selAL = hasSel ? selA.line : -1;
+    const int selBL = hasSel ? selB.line : -1;
     const int curW = static_cast<int>(g.textRect.w);
     const int n = d.lineCount();
     const int fmEnd = (md && pm.hasFrontmatter) ? pm.fmEndLine : -1;
@@ -583,10 +597,11 @@ void ensureLineLayout(t3::Doc& d) {
     }
 
     // Fast path: nothing changed since last draw.
+    const bool selChanged = g.mdLaySel != hasSel || g.mdLaySelA != selAL || g.mdLaySelB != selBL;
     const bool paramsChanged = g.mdLayDoc != id || g.mdLayFont != g.fontPx ||
-                               g.mdLayWidth != curW || g.mdLayRaw != g.mdRaw || g.mdLaySel != hasSel ||
+                               g.mdLayWidth != curW || g.mdLayRaw != g.mdRaw ||
                                g.mdLayWrap != g.wordWrap || g.mdLayFmEnd != fmEnd;
-    if (!paramsChanged && !structChanged && eCnt == 0 && g.mdLayRev == d.revision &&
+    if (!paramsChanged && !selChanged && !structChanged && eCnt == 0 && g.mdLayRev == d.revision &&
         g.mdLayCurLine == d.cur.line && g.mdLayCurCol == d.cur.col && g.mdLineY.size() == static_cast<size_t>(n)) {
         return;
     }
@@ -615,8 +630,14 @@ void ensureLineLayout(t3::Doc& d) {
     // on line-count-changing edits, and only in documents structured at all).
     const bool structShift = structChanged && delta != 0 && md &&
                              (!g.mdTables.empty() || std::any_of(g.mdFenceStart.begin(), g.mdFenceStart.end(), [](int v) { return v >= 0; }));
+    int selTouchLo = INT_MAX, selTouchHi = -1;
+    if (selChanged) {
+        if (g.mdLaySel && g.mdLaySelA >= 0) { selTouchLo = std::min(selTouchLo, g.mdLaySelA); selTouchHi = std::max(selTouchHi, g.mdLaySelB); }
+        if (hasSel) { selTouchLo = std::min(selTouchLo, selAL); selTouchHi = std::max(selTouchHi, selBL); }
+    }
+    const bool bigSelChange = selChanged && selTouchLo != INT_MAX && (selTouchHi - selTouchLo > 400);
     const bool needFull = paramsChanged || !spliced || structShift || (eLo >= 0 && eHi - eLo > 400) || structTouched.size() > 400 ||
-                          g.mdLineY.size() != static_cast<size_t>(n);
+                          bigSelChange || g.mdLineY.size() != static_cast<size_t>(n);
     if (needFull) {
         g.mdLineY.resize(static_cast<size_t>(n));
         g.mdLineH.resize(static_cast<size_t>(n));
@@ -635,20 +656,25 @@ void ensureLineLayout(t3::Doc& d) {
         addTouched(g.mdLayCurLine);
         addTouched(d.cur.line);
         if (eLo >= 0) for (int l = std::max(0, eLo); l <= std::min(n - 1, eHi); l++) addTouched(l);
+        if (selChanged && selTouchLo != INT_MAX)
+            for (int l = std::max(0, selTouchLo); l <= std::min(n - 1, selTouchHi); l++) addTouched(l);
         auto addFenceEnds = [&](int line) {
             if (md && line >= 0 && line < n && g.mdFenceStart.size() == static_cast<size_t>(n) && g.mdFenceStart[static_cast<size_t>(line)] >= 0) {
                 addTouched(g.mdFenceStart[static_cast<size_t>(line)]);
                 addTouched(g.mdFenceEnd[static_cast<size_t>(line)]);
             }
         };
-        auto addTableStart = [&](int line) {
+        auto addTableRange = [&](int line) {
             if (md && line >= 0 && line < n && g.mdTableOfLine.size() == static_cast<size_t>(n) && g.mdTableOfLine[static_cast<size_t>(line)] >= 0) {
                 const auto& tbl = g.mdTables[static_cast<size_t>(g.mdTableOfLine[static_cast<size_t>(line)])];
-                addTouched(tbl.startLine);
+                for (int k = tbl.startLine; k <= tbl.endLine; k++) addTouched(k);
             }
         };
         addFenceEnds(g.mdLayCurLine); addFenceEnds(d.cur.line);
-        addTableStart(g.mdLayCurLine); addTableStart(d.cur.line);
+        addTableRange(g.mdLayCurLine); addTableRange(d.cur.line);
+        if (selChanged && selTouchLo != INT_MAX) {
+            addTableRange(selTouchLo); addTableRange(selTouchHi);
+        }
         for (int l : structTouched) addTouched(l);
         std::sort(touched.begin(), touched.end());
         touched.erase(std::unique(touched.begin(), touched.end()), touched.end());
@@ -672,6 +698,8 @@ void ensureLineLayout(t3::Doc& d) {
     g.mdLayWidth = curW;
     g.mdLayRaw = g.mdRaw;
     g.mdLaySel = hasSel;
+    g.mdLaySelA = selAL;
+    g.mdLaySelB = selBL;
     g.mdLayWrap = g.wordWrap;
     g.mdLayFmEnd = fmEnd;
 }
@@ -1191,6 +1219,16 @@ int mdRawColAtXY(t3::Doc& d, int line, double localX, double localY) {
     const auto& pm = docPresMeta(d);
     const int fmEnd = (md && pm.hasFrontmatter) ? pm.fmEndLine : -1;
     const bool inCode = md && g.mdFenceStart.size() == static_cast<size_t>(d.lineCount()) && g.mdFenceStart[static_cast<size_t>(line)] >= 0;
+    const bool hasSel = d.hasSelection();
+    const t3::Pos selA = d.selStart(), selB = d.selEnd();
+    bool rawMdLine = md && hasSel && line >= selA.line && line <= selB.line;
+    if (!rawMdLine && md && static_cast<size_t>(line) < g.mdTableOfLine.size()) {
+        const int ti = g.mdTableOfLine[static_cast<size_t>(line)];
+        if (ti >= 0) {
+            const auto& tbl = g.mdTables[static_cast<size_t>(ti)];
+            rawMdLine = hasSel && selA.line <= tbl.endLine && selB.line >= tbl.startLine;
+        }
+    }
 
     // One layout kept for hit tests: a wrapped j/k probes this function many times for the same line,
     // and reshaping it per probe (plus reformatting) was the whole cost of the motion.
@@ -1213,7 +1251,7 @@ int mdRawColAtXY(t3::Doc& d, int line, double localX, double localY) {
         return hitLay;
     };
 
-    if (!md || line <= fmEnd || inCode) {
+    if (!md || line <= fmEnd || inCode || rawMdLine) {
         const double xOff = (line <= fmEnd) ? 8.0 : (inCode ? 10.0 : 0.0);
         if (!g.wordWrap || s.size() > 4000) {
             return t3::colFromVisual(s, std::max(0, static_cast<int>(std::lround((localX - xOff) / g.charW))));
@@ -1351,8 +1389,26 @@ void drawEditor(cairo_t* cr, const Rect& card) {
         if (lh <= 0.0) continue;
         const std::string& s = d.lines[static_cast<size_t>(l)];
         const bool caretLine = l == d.cur.line && !hasSel;
+        const bool vimVisual = g.vim.enabled && (g.vim.mode == t3::VimMode::Visual || g.vim.mode == t3::VimMode::VisualLine);
         const bool lineSel = hasSel && l >= selA.line && l <= selB.line;
-        const int curCol = (caretLine && g.focus == 0) ? d.cur.col : -1;
+        int curCol = (caretLine && g.focus == 0) ? d.cur.col : -1;
+        if (curCol < 0 && vimVisual && g.focus == 0) {
+            if (g.vim.mode == t3::VimMode::VisualLine) {
+                int cursorLine = d.cur.line;
+                if (d.cur.col == 0 && d.cur.line > d.anchor.line) cursorLine = d.cur.line - 1;
+                if (l == cursorLine) curCol = 0;
+            } else if (l == d.cur.line) {
+                curCol = d.cur.col;
+            }
+        }
+        bool rawMdLine = md && lineSel;
+        if (!rawMdLine && md && static_cast<size_t>(l) < g.mdTableOfLine.size()) {
+            const int ti = g.mdTableOfLine[static_cast<size_t>(l)];
+            if (ti >= 0) {
+                const auto& tbl = g.mdTables[static_cast<size_t>(ti)];
+                rawMdLine = hasSel && selA.line <= tbl.endLine && selB.line >= tbl.startLine;
+            }
+        }
 
         if (caretLine) {
             src(cr, color("on_surface"), 0.045);
@@ -1366,7 +1422,7 @@ void drawEditor(cairo_t* cr, const Rect& card) {
         const double tx = g.textRect.x + 8 - d.scrollX;
 
         bool drewCustom = false;
-        if (md) {
+        if (md && !rawMdLine) {
             // 1. YAML Frontmatter block
             if (l <= fmEnd) {
                 const bool isTop = l == 0, isBot = l == fmEnd;

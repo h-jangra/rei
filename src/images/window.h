@@ -182,6 +182,7 @@ void stepAnimation() {
     if (cairo_surface_t* frame = pixbufToSurface(gdk_pixbuf_animation_iter_get_pixbuf(g.animIter))) {
         if (g.image) cairo_surface_destroy(g.image);
         g.image = frame;
+        invalidateScene();
         g.dirty = true;
     }
     scheduleFrame();
@@ -199,6 +200,7 @@ void applyLoaded() {
         if (!l.surface) { say(fs::path(l.path).filename().string() + ": " + l.error); continue; }
         if (g.image) cairo_surface_destroy(g.image);
         g.image = l.surface;
+        invalidateScene();
         stopAnimation();
         if (l.anim) {  // it moves: from the first frame, at the pace its file says
             g.anim = l.anim;
@@ -394,6 +396,7 @@ void trashPicture() {
     }
     say(std::string(("Moved to the Trash")) + ": " + fs::path(gone).filename().string());
     g.edits.clear();
+    invalidateScene();
     if (next >= 0) startLoad(g.siblings[static_cast<size_t>(next)]);
     else { if (g.image) cairo_surface_destroy(g.image); g.image = nullptr; g.path.clear(); g.index = -1; updateTitle(); }
     g.dirty = true;
@@ -441,7 +444,10 @@ void growMark(double x, double y) {
     if (m.tool == im::Tool::Pen || m.tool == im::Tool::Marker) {
         const im::Pt last = m.pts.back();
         if (std::hypot(p.x - last.x, p.y - last.y) * g.zoom >= 1.5) m.pts.push_back(p);
-    } else m.pts.back() = p;
+    } else {
+        m.pts.back() = p;
+        m.mosaic.reset();
+    }
     g.dirty = true;
 }
 void finishMark() {
@@ -700,7 +706,7 @@ void onClick(uint32_t button) {
     if (g.dialog) {
         if (button != 0x110) return;
         if (id == DlgSave) saveCopy();
-        else if (id == DlgDiscard) { resetCropState(); g.edits.clear(); runAfter(""); }
+        else if (id == DlgDiscard) { resetCropState(); g.edits.clear(); invalidateScene(); runAfter(""); }
         else if (id == DlgCancel) { g.dialog = false; g.after = After::Nothing; }
         g.dirty = true;
         return;
@@ -963,6 +969,7 @@ void teardown() {
     for (auto& b : g.buffers) b.clear();
     if (g.display) { wl_display_flush(g.display); wl_display_disconnect(g.display); }
     stopAnimation();
+    invalidateScene();
     if (g.image) cairo_surface_destroy(g.image);
     if (g.composeState) xkb_compose_state_unref(g.composeState);
     if (g.composeTable) xkb_compose_table_unref(g.composeTable);

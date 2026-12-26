@@ -1135,26 +1135,44 @@ void drawStatus(cairo_t* cr, const Rect& bar) {
 
 void drawOperation(cairo_t* cr, const Rect& bar) {
     bool busy;
-    std::string label;
+    std::string label, opName;
     double fraction;
     int done, total;
+    uint64_t bytesDone = 0, bytesTotal = 0;
     {
         std::lock_guard<std::mutex> lock(g.worker.mutex);
         busy = g.worker.busy || g.worker.running;
         label = g.worker.label;
+        opName = g.worker.opName;
         fraction = g.worker.fraction;
         done = g.worker.done;
         total = g.worker.total;
+        bytesDone = g.worker.bytesDone;
+        bytesTotal = g.worker.bytesTotal;
     }
     if (!busy) return;
     const double bx = bar.x + 8, bw = bar.w - 60, by = bar.y + bar.h / 2;
-    text(cr, label + (total > 1 ? "  " + std::to_string(std::min(done + 1, total)) + "/" + std::to_string(total) : ""), bx, bar.y + 2, 12, false, color("on_surface_variant"), 0.95, bw);
+    double pct = -1;
+    if (bytesTotal > 0) pct = std::clamp(static_cast<double>(bytesDone) / static_cast<double>(bytesTotal), 0.0, 1.0);
+    else if (fraction >= 0) pct = std::clamp(fraction, 0.0, 1.0);
+    else if (total > 0) pct = std::clamp(static_cast<double>(done) / static_cast<double>(total), 0.0, 1.0);
+
+    std::string status = opName.empty() ? "" : opName;
+    if (!label.empty()) status += (status.empty() ? "" : " · ") + label;
+    std::string detail;
+    if (bytesTotal > 0) detail = formatSize(bytesDone) + " / " + formatSize(bytesTotal);
+    else if (total > 0) detail = std::to_string(std::min(done + (pct < 1 ? 1 : 0), total)) + " / " + std::to_string(total);
+    if (pct >= 0) detail += (detail.empty() ? "" : " · ") + std::to_string(static_cast<int>(pct * 100 + 0.5)) + "%";
+    if (!detail.empty()) status += (status.empty() ? "" : "  ") + detail;
+
+    text(cr, status, bx, bar.y + 2, 12, false, color("on_surface_variant"), 0.95, bw);
     src(cr, color("secondary_container"));
     rrect(cr, bx, by + 6, bw, 6, 3);
     cairo_fill(cr);
     src(cr, color("primary"));
-    if (fraction >= 0) rrect(cr, bx, by + 6, std::max(6.0, bw * fraction), 6, 3);
+    if (pct >= 0) rrect(cr, bx, by + 6, std::max(pct > 0 ? 4.0 : 0.0, bw * pct), 6, 3);
     else {
+        // no real total known (e.g. indeterminate command): show activity, not a fake percentage
         const double t = std::chrono::duration<double>(Clock::now() - g.start).count(), seg = bw * 0.3, pos = (std::sin(t * 3) * 0.5 + 0.5) * (bw - seg);
         rrect(cr, bx + pos, by + 6, seg, 6, 3);
     }

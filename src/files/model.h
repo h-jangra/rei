@@ -888,23 +888,109 @@ std::string urlDecode(const std::string& s) {
     return out;
 }
 
-bool copyAny(const fs::path& from, const fs::path& to, std::string& error) {
+using ByteProgress = std::function<void(uint64_t)>;
+
+bool copyFileProgress(const fs::path& from, const fs::path& to, std::string& error, const ByteProgress& onBytes, const std::atomic<bool>& cancel) {
     std::error_code ec;
-    if (fs::is_directory(fs::symlink_status(from, ec))) {
-        const fs::path fromAbs = fs::weakly_canonical(from, ec), toAbs = fs::weakly_canonical(to, ec);
-        if (toAbs.string().rfind(fromAbs.string() + "/", 0) == 0) { error = "cannot copy a folder into itself"; return false; }
-        fs::copy(from, to, fs::copy_options::recursive | fs::copy_options::copy_symlinks, ec);
-    } else fs::copy(from, to, fs::copy_options::copy_symlinks, ec);
+    const auto st = fs::symlink_status(from, ec);
     if (ec) { error = ec.message(); return false; }
-    return true;
+    if (fs::is_symlink(st)) {
+        const auto target = fs::read_symlink(from, ec);
+        if (ec) { error = ec.message(); return false; }
+        fs::create_symlink(target, to, ec);
+        if (ec) { error = ec.message(); return false; }
+        if (onBytes) onBytes(static_cast<uint64_t>(ec ? 0 : 0));
+        return true;
+    }
+    if (!fs::is_regular_file(st)) {
+        fs::copy(from, to, fs::copy_options::copy_symlinks, ec);
+        if (ec) { error = ec.message(); return false; }
+        return true;
+    }
+    const int in = open(from.c_str(), O_RDONLY | O_CLOEXEC);
+    if (in < 0) { error = std::generic_category().message(errno); return false; }
+    struct stat fst{};
+    if (fstat(in, &fst) != 0) { error = std::generic_category().message(errno); close(in); return false; }
+    const int out = open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, fst.st_mode & 07777);
+    if (out < 0) { error = std::generic_category().message(errno); close(in); return false; }
+    char buf[256 * 1024];
+    bool ok = true;
+    while (ok) {
+        if (cancel.load()) { error = "cancelled"; ok = false; break; }
+        const ssize_t n = read(in, buf, sizeof buf);
+        if (n == 0) break;
+        if (n < 0) { if (errno == EINTR) continue; error = std::generic_category().message(errno); ok = false; break; }
+        ssize_t written = 0;
+        while (written < n) {
+            const ssize_t m = write(out, buf + written, static_cast<size_t>(n - written));
+            if (m < 0) { if (errno == EINTR) continue; error = std::generic_category().message(errno); ok = false; break; }
+            written += m;
+        }
+        if (ok && onBytes) onBytes(static_cast<uint64_t>(n));
+    }
+    if (ok && fchmod(out, fst.st_mode & 07777) != 0) { error = std::generic_category().message(errno); ok = false; }
+    close(in);
+    if (close(out) != 0 && ok) { error = std::generic_category().message(errno); ok = false; }
+    if (!ok) { std::error_code rmec; fs::remove(to, rmec); }
+    return ok;
 }
-bool moveAny(const fs::path& from, const fs::path& to, std::string& error) {
+
+bool copyAny(const fs::path& from, const fs::path& to, std::string& error, const ByteProgress& onBytes = {}, const std::atomic<bool>* cancel = nullptr) {
+    const std::atomic<bool> dummy{false};
+    const std::atomic<bool>& c = cancel ? *cancel : dummy;
+    std::error_code ec;
+    const auto st = fs::symlink_status(from, ec);
+    if (ec) { error = ec.message(); return false; }
+    if (fs::is_directory(st)) {
+        const fs::path fromAbs = fs::weakly_canonical(from, ec), toAbs = fs::weakly_canonical(to, ec);
+        if (!fromAbs.empty() && !toAbs.empty() && (toAbs == fromAbs || toAbs.string().rfind(fromAbs.string() + "/", 0) == 0)) { error = "cannot copy a folder into itself"; return false; }
+        fs::create_directories(to, ec);
+        if (ec) { error = ec.message(); return false; }
+        for (fs::directory_iterator it(from, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+            if (c.load()) { error = "cancelled"; return false; }
+            const auto child = it->path();
+            if (!copyAny(child, to / child.filename(), error, onBytes, &c)) return false;
+        }
+        if (ec) { error = ec.message(); return false; }
+        // best-effort: preserve dir mtime/perms
+        struct stat fst{};
+        if (stat(from.c_str(), &fst) == 0) chmod(to.c_str(), fst.st_mode & 07777);
+        return true;
+    }
+    return copyFileProgress(from, to, error, onBytes, c);
+}
+uint64_t pathBytes(const fs::path& p) {
+    std::error_code ec;
+    const auto st = fs::symlink_status(p, ec);
+    if (ec) return 0;
+    if (fs::is_regular_file(st)) {
+        const auto sz = fs::file_size(p, ec);
+        return ec ? 0 : static_cast<uint64_t>(sz);
+    }
+    if (!fs::is_directory(st)) return 0;
+    uint64_t total = 0;
+    for (fs::recursive_directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (it->is_regular_file(e2)) {
+            const auto sz = it->file_size(e2);
+            if (!e2) total += static_cast<uint64_t>(sz);
+        }
+    }
+    return total;
+}
+
+bool moveAny(const fs::path& from, const fs::path& to, std::string& error, const ByteProgress& onBytes = {}, const std::atomic<bool>* cancel = nullptr) {
     // RENAME_NOREPLACE: never overwrite what is already there, even if it appeared after the name was chosen.
-    if (renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0) return true;
+    const uint64_t sz = onBytes ? pathBytes(from) : 0;
+    if (renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE) == 0) {
+        if (onBytes && sz) onBytes(sz);
+        return true;
+    }
     std::error_code ec(errno, std::generic_category());
     if (ec != std::errc::cross_device_link) { error = ec.message(); return false; }
     if (fs::exists(fs::symlink_status(to, ec))) { error = "the destination appeared while moving"; return false; }
-    if (!copyAny(from, to, error)) return false;
+    // cross-device: copy reports bytes itself
+    if (!copyAny(from, to, error, onBytes, cancel)) return false;
     fs::remove_all(from, ec);
     if (ec) { error = ec.message(); return false; }
     return true;
@@ -1003,12 +1089,13 @@ struct Worker {
     std::mutex mutex;
     std::condition_variable cv;
     std::deque<Job> jobs;
-    std::string failure, label;
+    std::string failure, label, opName;
     bool textCopied = false;
     std::vector<std::string> outputs;  // what the commands made (the window selects it when it is ready)
     std::vector<UndoEntry> completed;  // finished jobs, drained by the window onto its undo stack
     double fraction = -1;              // 0..1 of the command running; -1: it cannot tell (the bar just moves)
     int done = 0, total = 0;
+    uint64_t bytesDone = 0, bytesTotal = 0;
     bool busy = false, changed = false, stop = false, running = false;
     std::atomic<bool> cancel{false};
     std::atomic<pid_t> child{0};
@@ -1120,6 +1207,31 @@ struct Worker {
                 done = 0;
                 total = static_cast<int>(job.op == Op::Command ? job.cmds.size() : job.op == Op::MovePairs ? job.moves.size() : job.paths.size());
                 fraction = -1;
+                bytesDone = 0;
+                bytesTotal = 0;
+                switch (job.op) {
+                    case Op::Copy: opName = "Copying"; break;
+                    case Op::Duplicate: opName = "Duplicating"; break;
+                    case Op::Move: opName = "Moving"; break;
+                    case Op::Trash: opName = "Moving to Trash"; break;
+                    case Op::Restore: opName = "Restoring"; break;
+                    case Op::Delete: opName = "Deleting"; break;
+                    case Op::Command: opName = "Working"; break;
+                    case Op::CopyText: opName = "Copying"; break;
+                    case Op::MovePairs: opName = "Moving"; break;
+                }
+                changed = true;
+            }
+            // Real totals for byte-based ops (size walk happens before work starts).
+            uint64_t btotal = 0;
+            if (job.op == Op::Copy || job.op == Op::Duplicate || job.op == Op::Move) {
+                for (const auto& p : job.paths) { if (cancel.load()) break; btotal += pathBytes(p); }
+            } else if (job.op == Op::MovePairs) {
+                for (const auto& [from, to] : job.moves) { (void)to; if (cancel.load()) break; btotal += pathBytes(from); }
+            }
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                bytesTotal = btotal;
                 changed = true;
             }
             wake();
@@ -1157,32 +1269,58 @@ struct Worker {
                 for (const auto& [from, to] : job.moves) {
                     std::string error;
                     const std::string name = fs::path(from).filename().string(), dest = freeName(fs::path(to).parent_path().string(), fs::path(to).filename().string());
+                    auto onBytes = [&](uint64_t n) {
+                        std::lock_guard<std::mutex> lock(mutex);
+                        bytesDone += n;
+                        changed = true;
+                        wake();
+                    };
                     bool ok = dest == from;
+                    if (ok) onBytes(pathBytes(from));
                     if (!ok) {
                         std::error_code ec;
                         fs::create_directories(fs::path(to).parent_path(), ec);  // the folder it came from may be gone
-                        ok = moveAny(from, dest, error);
+                        ok = moveAny(from, dest, error, onBytes, &cancel);
                     }
                     std::lock_guard<std::mutex> lock(mutex);
                     label = name;
                     done++;
                     if (ok && dest != from) entry.moves.emplace_back(from, dest);
-                    if (!ok) failure = name + ": " + error;
+                    if (!ok && error != "cancelled") failure = name + ": " + error;
                     changed = true;
                 }
             } else for (const std::string& p : job.paths) {
+                if (cancel.load() && (job.op == Op::Copy || job.op == Op::Duplicate || job.op == Op::Move)) {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    failure = failure.empty() ? std::string("cancelled") : failure;
+                    break;
+                }
                 std::string error;
                 bool ok = true;
                 const std::string name = fs::path(p).filename().string();
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    label = name;
+                    changed = true;
+                }
+                wake();
                 std::string duplicate, to;
+                auto onBytes = [&](uint64_t n) {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    bytesDone += n;
+                    changed = true;
+                    wake();
+                };
                 if (job.op == Op::Copy || job.op == Op::Duplicate) {
                     to = freeName(job.dest, name);
-                    ok = copyAny(p, to, error);
+                    ok = copyAny(p, to, error, onBytes, &cancel);
                     if (ok && job.op == Op::Duplicate) duplicate = to;
                 }
                 else if (job.op == Op::Move) {
-                    if (fs::path(p).parent_path() == fs::path(job.dest)) ok = true;  // already there
-                    else { to = freeName(job.dest, name); ok = moveAny(p, to, error); }
+                    if (fs::path(p).parent_path() == fs::path(job.dest)) {
+                        ok = true;  // already there
+                        onBytes(pathBytes(p));
+                    } else { to = freeName(job.dest, name); ok = moveAny(p, to, error, onBytes, &cancel); }
                 }
                 else if (job.op == Op::Trash) ok = trashOne(p, error, &to);
                 else if (job.op == Op::Restore) ok = restoreOne(p, error, &to);
@@ -1192,7 +1330,7 @@ struct Worker {
                 if (!duplicate.empty()) outputs.push_back(std::move(duplicate));
                 if (ok && !to.empty()) entry.moves.emplace_back(p, to);
                 done++;
-                if (!ok) failure = name + ": " + error;
+                if (!ok && error != "cancelled") failure = name + ": " + error;
                 changed = true;
             }
             {

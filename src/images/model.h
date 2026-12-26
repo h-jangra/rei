@@ -3,6 +3,7 @@
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -74,6 +75,7 @@ struct Mark {
     double width = 4;   // in pixels of the picture (the size of the letters for a text)
     std::vector<Pt> pts;
     std::string text;
+    mutable std::shared_ptr<void> mosaic;  // cached pixelate raster (renderer-owned)
 };
 
 struct Edits {
