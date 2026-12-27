@@ -618,6 +618,24 @@ plan_greetd() {
   asroot install -d -m755 -o "$TARGET_USER" -g "$(id -gn "$TARGET_USER")" "$base/look" 2>/dev/null || true
   asroot install -d -m700 -o "$g" -g "$(id -gn "$g")" "$base/state" 2>/dev/null || true
   asroot install -d -m755 -o "$g" -g "$(id -gn "$g")" "$base/log" 2>/dev/null || true
+  local runit_dir=""
+  for d in /var/service /run/runit/service /etc/runit/runsvdir/current /etc/runit/runsvdir/default; do
+    [ -d "$d" ] && { runit_dir="$d"; break; }
+  done
+  runit_dir="${runit_dir:-/var/service}"
+  # Without logind/elogind seat, the greeter needs seatd group access.
+  if [ ! -d /run/systemd/seats ] && [ ! -d /run/elogind/seats ]; then
+    local grp
+    for grp in _seatd seat; do
+      if getent group "$grp" >/dev/null; then
+        if ! id -nG "$g" | tr ' ' '\n' | grep -qx "$grp"; then
+          asroot usermod -aG "$grp" "$g" && fixed "added $g to $grp" || warn "could not add $g to $grp"
+        fi
+        [ -d /etc/sv/seatd ] && [ -d "$runit_dir" ] && [ ! -e "$runit_dir/seatd" ] && asroot ln -s /etc/sv/seatd "$runit_dir/seatd" && fixed "enabled seatd"
+        break
+      fi
+    done
+  fi
   printf '%s\n' "# rei: login screen (installer; manual undo reverses this)" \
     "[terminal]" "vt = $vt" "" "[default_session]" \
     'command = "/usr/local/lib/rei/greet-session"' "user = \"$g\"" > "$TMPDIR_INSTALL/config.toml"
@@ -629,19 +647,26 @@ plan_greetd() {
     asroot install -Dm644 "$TMPDIR_INSTALL/config.toml" "$conf" || { fail "could not install $conf"; return; }
     fixed "updated $conf (backup: $conf.rei-orig)"
   else pass "greetd config up to date"; fi
-  local runit_dir=""
-  for d in /var/service /run/runit/service /etc/runit/runsvdir/current /etc/runit/runsvdir/default; do
-    [ -d "$d" ] && { runit_dir="$d"; break; }
-  done
-  runit_dir="${runit_dir:-/var/service}"
+
+  # Verify before touching the running display manager. A broken greeter here would strand logins.
+  local greet_bin=/usr/local/bin/rei-greet
+  [ -x "$greet_bin" ] || { fail "rei-greet is not installed at $greet_bin (build/install must succeed first)"; return; }
+  [ -x "$gs_dst" ] || { fail "greet-session is missing or not executable: $gs_dst"; return; }
+  [ -f "$conf" ] || { fail "greetd config missing: $conf"; return; }
+  grep -q 'command = "/usr/local/lib/rei/greet-session"' "$conf" || { fail "greetd config does not point at rei-greet session: $conf"; return; }
+  [ -d /etc/sv/greetd ] || { fail "runit service /etc/sv/greetd is missing; install greetd's runit files first"; return; }
+  if [ -L "$runit_dir/greetd" ] || [ -d "$runit_dir/greetd" ]; then
+    pass "greetd already enabled"
+    return
+  fi
   local s
   for s in sddm gdm lightdm lxdm ly emptty cosmic-greeter plasmalogin display-manager xdm slim; do
-    [ -L "$runit_dir/$s" ] && [ ! -d "$runit_dir/$s" ] && { asroot rm -f "$runit_dir/$s"; fixed "removed conflicting DM: $s"; }
+    if [ -L "$runit_dir/$s" ] || [ -e "$runit_dir/$s" ]; then
+      asroot rm -f "$runit_dir/$s" && fixed "removed conflicting DM: $s" || { fail "could not remove conflicting DM: $s"; return; }
+    fi
   done
-  if [ ! -L "$runit_dir/greetd" ] || [ ! -d "$runit_dir/greetd" ]; then
-    asroot ln -sf /etc/sv/greetd "$runit_dir/greetd" || { fail "could not enable greetd"; return; }
-    fixed "enabled greetd"
-  else pass "greetd already enabled"; fi
+  asroot ln -sf /etc/sv/greetd "$runit_dir/greetd" || { fail "could not enable greetd"; return; }
+  fixed "enabled greetd"
 }
 
 plan_build() {
@@ -782,8 +807,8 @@ stage Audio plan_audio
 stage PAM plan_pam
 stage Fonts plan_fonts
 stage Configuration plan_config
-stage "Login screen" plan_greetd
 stage Build plan_build
+stage "Login screen" plan_greetd
 stage Verification plan_verify
 summary
 

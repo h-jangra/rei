@@ -189,6 +189,7 @@ system() {
   fi
   local gs_src="$ROOT/installer/greetd/greet-session"
   [[ -f $gs_src ]] || gs_src="$(dirname "${BASH_SOURCE[0]}")/greet-session"
+  [[ -f $gs_src ]] || { echo "greet-session source is missing: $gs_src" >&2; exit 1; }
   install -Dm755 "$gs_src" /usr/local/lib/rei/greet-session
   seat_setup "$g"
   mkdir -p /etc/greetd
@@ -203,6 +204,15 @@ system() {
     "[terminal]" "vt = $vt" "" "[default_session]" "command = \"/usr/local/lib/rei/greet-session\"" "user = \"$g\"" >"$CONF.new"
   mv -f "$CONF.new" "$CONF"
   relabel "$BASE" /usr/local/lib/rei /etc/greetd
+
+  # Never touch the running display manager unless the greeter is fully installed and runnable.
+  [[ -x /usr/local/bin/rei-greet ]] || { echo "rei-greet is missing or not executable: /usr/local/bin/rei-greet" >&2; exit 1; }
+  [[ -x /usr/local/lib/rei/greet-session ]] || { echo "greet-session is missing or not executable: /usr/local/lib/rei/greet-session" >&2; exit 1; }
+  [[ -f $CONF ]] || { echo "greetd config missing: $CONF" >&2; exit 1; }
+  grep -q '^command = "/usr/local/lib/rei/greet-session"$' "$CONF" || { echo "greetd config does not point at rei-greet session: $CONF" >&2; exit 1; }
+  case "$INIT" in
+    runit) [[ -d /etc/sv/greetd ]] || { echo "runit service /etc/sv/greetd is missing; install greetd's runit files first" >&2; exit 1; } ;;
+  esac
   ((enable)) && enable_greetd
   return 0
 }
