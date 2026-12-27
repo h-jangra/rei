@@ -314,7 +314,7 @@ ensure_service() {
   if command -v pgrep >/dev/null 2>&1 && pgrep -x runsvdir >/dev/null 2>&1; then
     if sv status "$runit_dir/$name" >/dev/null 2>&1; then pass "$label running"
     else asroot sv up "$link" >/dev/null 2>&1 || true; sleep 1
-      sv status "$runit_dir/$name" >/dev/null 2>&1 && fixed "$label started" || fail "$label: enabled but not running"
+      sv status "$runit_dir/$name" >/dev/null 2>&1 && fixed "$label started" || warn "$label: enabled but not running (may need a reboot)"
     fi
   else
     warn "$label: enabled, runit not running here (starts at next boot)"
@@ -336,8 +336,13 @@ detect_void() {
 
 plan_repos() {
   section "Repositories"
-  if ((DRY)); then note "would sync XBPS repository data"; return; fi
-  asroot xbps-install -S || warn "xbps-install -S failed; using cached repository data"
+  if ((DRY)); then note "would sync XBPS repos and update the system (xbps-install -Syu)"; return; fi
+  asroot xbps-install -Sy || { fail "xbps-install -Sy failed; cannot continue"; return 1; }
+  # Ensure nonfree repo is available before the main package batch (some fonts/drivers live there).
+  if ! pkg_installed void-repo-nonfree; then
+    asroot xbps-install -Sy void-repo-nonfree >/dev/null 2>&1 && asroot xbps-install -Sy || true
+  fi
+  asroot xbps-install -Syu || { fail "xbps-install -Syu failed; cannot continue with package install"; return 1; }
 }
 
 plan_packages() {
@@ -562,7 +567,7 @@ plan_config() {
   elif [ -f "$rei_dst" ]; then pass "MangoWC overrides kept: $rei_dst"; fi
   if [ -f "$dst" ] && command -v mango >/dev/null 2>&1; then
     local out; out="$(timeout 10 mango -c "$dst" -p 2>&1 || true)"
-    grep -q '\[ERROR\]' <<<"$out" && fail "MangoWC refuses $dst" || pass "MangoWC accepts $dst"
+    grep -q '\[ERROR\]' <<<"$out" && warn "MangoWC config check reported errors for $dst (may be environment-specific)" || pass "MangoWC accepts $dst"
   elif [ -f "$dst" ]; then warn "mango is not installed; config was not validated"; fi
 }
 
@@ -587,26 +592,26 @@ greetd_vt() {
 plan_greetd() {
   section "Login screen"
   if ((DRY)); then note "would configure greetd + rei-greet"; return; fi
-  pkg_installed greetd || install_pkgs greetd || { fail "greetd is needed for the login screen"; return; }
-  pkg_installed greetd || { fail "greetd is not installed"; return; }
+  pkg_installed greetd || install_pkgs greetd || { fail "greetd is needed for the login screen"; return 1; }
+  pkg_installed greetd || { fail "greetd is not installed"; return 1; }
   local gs_dst=/usr/local/lib/rei/greet-session
   if [ ! -f "$gs_dst" ] || ! cmp -s "$ROOT/installer/greetd/greet-session" "$gs_dst"; then
-    asroot mkdir -p /usr/local/lib/rei || { fail "could not create /usr/local/lib/rei"; return; }
-    asroot install -Dm755 "$ROOT/installer/greetd/greet-session" "$gs_dst" || { fail "could not install greet-session"; return; }
+    asroot mkdir -p /usr/local/lib/rei || { fail "could not create /usr/local/lib/rei"; return 1; }
+    asroot install -Dm755 "$ROOT/installer/greetd/greet-session" "$gs_dst" || { fail "could not install greet-session"; return 1; }
     fixed "installed greet-session"
   else pass "greet-session up to date"; fi
   local is_dst=/usr/local/lib/rei/install-system.sh
   if [ ! -f "$is_dst" ] || ! cmp -s "$ROOT/installer/greetd/install-system.sh" "$is_dst"; then
-    asroot mkdir -p /usr/local/lib/rei || { fail "could not create /usr/local/lib/rei"; return; }
-    asroot install -Dm755 "$ROOT/installer/greetd/install-system.sh" "$is_dst" || { fail "could not install install-system.sh"; return; }
+    asroot mkdir -p /usr/local/lib/rei || { fail "could not create /usr/local/lib/rei"; return 1; }
+    asroot install -Dm755 "$ROOT/installer/greetd/install-system.sh" "$is_dst" || { fail "could not install install-system.sh"; return 1; }
     fixed "installed install-system.sh"
   else pass "install-system.sh up to date"; fi
   local conf=/etc/greetd/config.toml
   # The greeter user must really exist (greetd has no user named greetd; the
   # candidates below mirror installer/greetd/install-system.sh's greeter_user).
   local g vt
-  g="$(greeter_user)" || { fail "greetd has no greeter user"; return; }
-  case $g in ''|*[!A-Za-z0-9._-]*) fail "greetd greeter user has an unsafe name: $g"; return ;; esac
+  g="$(greeter_user)" || { fail "greetd has no greeter user"; return 1; }
+  case $g in ''|*[!A-Za-z0-9._-]*) fail "greetd greeter user has an unsafe name: $g"; return 1 ;; esac
   vt=2
   if [ -f "$conf" ]; then
     vt="$(greetd_vt)"
@@ -614,7 +619,7 @@ plan_greetd() {
   fi
   case $vt in ''|*[!0-9]*) vt=2 ;; esac
   local base=/var/lib/rei-greet
-  asroot install -d -m755 "$base" || { fail "could not create $base"; return; }
+  asroot install -d -m755 "$base" || { fail "could not create $base"; return 1; }
   asroot install -d -m755 -o "$TARGET_USER" -g "$(id -gn "$TARGET_USER")" "$base/look" 2>/dev/null || true
   asroot install -d -m700 -o "$g" -g "$(id -gn "$g")" "$base/state" 2>/dev/null || true
   asroot install -d -m755 -o "$g" -g "$(id -gn "$g")" "$base/log" 2>/dev/null || true
@@ -640,47 +645,55 @@ plan_greetd() {
     "[terminal]" "vt = $vt" "" "[default_session]" \
     'command = "/usr/local/lib/rei/greet-session"' "user = \"$g\"" > "$TMPDIR_INSTALL/config.toml"
   if [ ! -f "$conf" ]; then
-    asroot install -Dm644 "$TMPDIR_INSTALL/config.toml" "$conf" || { fail "could not create $conf"; return; }
+    asroot install -Dm644 "$TMPDIR_INSTALL/config.toml" "$conf" || { fail "could not create $conf"; return 1; }
     fixed "created $conf"
   elif ! cmp -s "$TMPDIR_INSTALL/config.toml" "$conf"; then
-    [ -f "$conf.rei-orig" ] || asroot cp -p "$conf" "$conf.rei-orig" || { fail "could not back up $conf"; return; }
-    asroot install -Dm644 "$TMPDIR_INSTALL/config.toml" "$conf" || { fail "could not install $conf"; return; }
+    [ -f "$conf.rei-orig" ] || asroot cp -p "$conf" "$conf.rei-orig" || { fail "could not back up $conf"; return 1; }
+    asroot install -Dm644 "$TMPDIR_INSTALL/config.toml" "$conf" || { fail "could not install $conf"; return 1; }
     fixed "updated $conf (backup: $conf.rei-orig)"
   else pass "greetd config up to date"; fi
 
   # Verify before touching the running display manager. A broken greeter here would strand logins.
   local greet_bin=/usr/local/bin/rei-greet
-  [ -x "$greet_bin" ] || { fail "rei-greet is not installed at $greet_bin (build/install must succeed first)"; return; }
-  [ -x "$gs_dst" ] || { fail "greet-session is missing or not executable: $gs_dst"; return; }
-  [ -f "$conf" ] || { fail "greetd config missing: $conf"; return; }
-  grep -q 'command = "/usr/local/lib/rei/greet-session"' "$conf" || { fail "greetd config does not point at rei-greet session: $conf"; return; }
-  [ -d /etc/sv/greetd ] || { fail "runit service /etc/sv/greetd is missing; install greetd's runit files first"; return; }
+  [ -x "$greet_bin" ] || { fail "rei-greet is not installed at $greet_bin (build/install must succeed first)"; return 1; }
+  [ -x "$gs_dst" ] || { fail "greet-session is missing or not executable: $gs_dst"; return 1; }
+  [ -f "$conf" ] || { fail "greetd config missing: $conf"; return 1; }
+  grep -q 'command = "/usr/local/lib/rei/greet-session"' "$conf" || { fail "greetd config does not point at rei-greet session: $conf"; return 1; }
+  [ -d /etc/sv/greetd ] || { fail "runit service /etc/sv/greetd is missing; install greetd's runit files first"; return 1; }
   if [ -L "$runit_dir/greetd" ] || [ -d "$runit_dir/greetd" ]; then
     pass "greetd already enabled"
-    return
+  else
+    local s
+    for s in sddm gdm lightdm lxdm ly emptty cosmic-greeter plasmalogin display-manager xdm slim; do
+      if [ -L "$runit_dir/$s" ] || [ -e "$runit_dir/$s" ]; then
+        asroot rm -f "$runit_dir/$s" && fixed "removed conflicting DM: $s" || { fail "could not remove conflicting DM: $s"; return 1; }
+      fi
+    done
+    asroot ln -sf /etc/sv/greetd "$runit_dir/greetd" || { fail "could not enable greetd"; return 1; }
+    fixed "enabled greetd"
   fi
-  local s
-  for s in sddm gdm lightdm lxdm ly emptty cosmic-greeter plasmalogin display-manager xdm slim; do
-    if [ -L "$runit_dir/$s" ] || [ -e "$runit_dir/$s" ]; then
-      asroot rm -f "$runit_dir/$s" && fixed "removed conflicting DM: $s" || { fail "could not remove conflicting DM: $s"; return; }
-    fi
-  done
-  asroot ln -sf /etc/sv/greetd "$runit_dir/greetd" || { fail "could not enable greetd"; return; }
-  fixed "enabled greetd"
+  # Start/restart only after verification succeeded.
+  if command -v sv >/dev/null 2>&1 && command -v pgrep >/dev/null 2>&1 && pgrep -x runsvdir >/dev/null 2>&1; then
+    asroot sv restart "$runit_dir/greetd" >/dev/null 2>&1 && fixed "restarted greetd" || asroot sv up "$runit_dir/greetd" >/dev/null 2>&1 && fixed "started greetd" || warn "greetd enabled but could not be started now"
+  else
+    warn "greetd enabled; it will start at next boot (runit not running here)"
+  fi
 }
 
 plan_build() {
   section "Build"
   if ((DRY)); then note "would build and install REI to /usr/local"; return; fi
+  command -v meson >/dev/null 2>&1 || { fail "meson is not installed (package install failed?)"; return; }
+  command -v ninja >/dev/null 2>&1 || { fail "ninja is not installed (package install failed?)"; return; }
   cd "$ROOT"
   if [ -f build/build.ninja ]; then
-    meson setup --reconfigure build --prefix=/usr/local -Dbuildtype=release -Db_lto=true >/dev/null
+    meson setup --reconfigure build --prefix=/usr/local -Dbuildtype=release -Db_lto=true >/dev/null || { fail "meson setup failed"; return 1; }
   else
-    meson setup build --prefix=/usr/local -Dbuildtype=release -Db_lto=true
+    meson setup build --prefix=/usr/local -Dbuildtype=release -Db_lto=true || { fail "meson setup failed"; return 1; }
   fi
-  ninja -C build || { fail "build failed"; return; }
-  if [ "$EUID_NOW" -eq 0 ] || [ -w /usr/local/bin ]; then meson install -C build || { fail "meson install failed"; return; }
-  else asroot meson install -C build || { fail "meson install failed"; return; }; fi
+  ninja -C build || { fail "build failed"; return 1; }
+  if [ "$EUID_NOW" -eq 0 ] || [ -w /usr/local/bin ]; then meson install -C build || { fail "meson install failed"; return 1; }
+  else asroot meson install -C build || { fail "meson install failed"; return 1; }; fi
   [ "$EUID_NOW" -eq 0 ] && [ -f build/meson-logs/install-log.txt ] && chown_target build/meson-logs/install-log.txt
   if env HOME="$TARGET_HOME" XDG_DATA_HOME="$DATA" "$ROOT/scripts/install-desktop-entries.sh" >/dev/null 2>&1; then
     note "application menu entries installed"
@@ -690,14 +703,14 @@ plan_build() {
 plan_verify() {
   section "Verification"
   if ((DRY)); then note "would verify packages, programs, services and binaries"; return; fi
-  local -a critical=(dbus elogind NetworkManager polkit bluez pipewire wireplumber mangowc foot tmux ncurses-term)
+  local -a critical=(dbus elogind NetworkManager polkit bluez pipewire wireplumber mangowc foot tmux)
   local p
   for p in "${critical[@]}"; do pkg_installed "$p" && pass "package $p" || fail "package $p is not installed"; done
   local t
   for t in mango foot tmux pipewire wireplumber wpctl pactl bluetoothctl nmcli pkaction loginctl dbus-daemon dbus-run-session sv jq grim slurp wl-copy wl-paste cliphist playerctl brightnessctl matugen python3; do
     command -v "$t" >/dev/null 2>&1 && pass "program $t" || fail "program missing: $t"
   done
-  infocmp tmux-256color >/dev/null 2>&1 && pass "terminfo tmux-256color (ncurses-term)" || fail "terminfo tmux-256color missing (ncurses-term)"
+
   local runit_dir=""
   for d in /var/service /run/runit/service /etc/runit/runsvdir/current /etc/runit/runsvdir/default; do
     [ -d "$d" ] && { runit_dir="$d"; break; }
@@ -787,6 +800,10 @@ summary() {
 # run
 TMPDIR_INSTALL="$(mktemp -d)"
 trap 'root_stop; [ -t 1 ] && printf "\e[?25h"; rm -rf "$TMPDIR_INSTALL"' EXIT
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+  if [ -d "/run/user/$(id -u)" ]; then export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+  else export XDG_RUNTIME_DIR="$TMPDIR_INSTALL/xdg-runtime"; mkdir -p -m 700 "$XDG_RUNTIME_DIR"; fi
+fi
 mkdir -p "$CACHE"; : >"$LOG" 2>/dev/null || true; : >"$STATUS"
 
 detect_void

@@ -20,7 +20,7 @@ pam-devel
 elogind-devel
 fontconfig-devel
 libglvnd-devel
-libglib-devel
+glib-devel
 eudev-libudev-devel
 
 # --- session and authentication
@@ -33,7 +33,6 @@ greetd
 mangowc
 foot
 tmux
-ncurses-term
 xdg-desktop-portal
 mesa-dri
 
