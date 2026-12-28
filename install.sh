@@ -174,7 +174,14 @@ run_stage() { # name command
 # root helpers
 EUID_NOW="$(id -u)"
 if [ "$EUID_NOW" -eq 0 ]; then
-  TARGET_USER="${SUDO_USER:-root}"; SUDO=()
+  TARGET_USER="${SUDO_USER:-}"
+  if [ -z "$TARGET_USER" ]; then
+    TARGET_USER="$(stat -c '%U' "$ROOT" 2>/dev/null || true)"
+    [ "$TARGET_USER" = root ] && TARGET_USER=""
+    [ -n "$TARGET_USER" ] && getent passwd "$TARGET_USER" >/dev/null 2>&1 || TARGET_USER=""
+  fi
+  TARGET_USER="${TARGET_USER:-root}"
+  SUDO=()
 elif command -v sudo >/dev/null 2>&1; then
   TARGET_USER="$(id -un)"; SUDO=(sudo)
 elif command -v doas >/dev/null 2>&1; then

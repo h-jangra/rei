@@ -1560,7 +1560,7 @@ void sideM3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* lay
         setSource(cr, focus, 0.227);
         cairo_fill(cr);
     }
-    const double focusY = pillY0 + (std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, n))) - 1) * W;
+    const double focusY = pillY0 + (std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, wsShown(app)))) - 1) * W;
     if (activeSlot >= 1 && activeSlot <= n) {
         roundedRect(cr, pillX, focusY, kM3WsPill, kM3WsPill, kM3WsPill / 2);
         setSource(cr, focus);
@@ -1777,7 +1777,7 @@ void drawSide(Bar& bar) {
                     setSource(cr, app.color("surface_container_high"));
                     cairo_fill(cr);
                     if (activeSlot >= 1 && activeSlot <= n) {
-                        roundedRect(cr, cx - kPillInner / 2 - 2, top + kPillPad + (std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, n))) - 1) * kPillCell + (kPillCell - kPillInner) / 2, kPillInner + 4, kPillInner, kPillInner / 2);
+                        roundedRect(cr, cx - kPillInner / 2 - 2, top + kPillPad + (std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, wsShown(app)))) - 1) * kPillCell + (kPillCell - kPillInner) / 2, kPillInner + 4, kPillInner, kPillInner / 2);
                         setSource(cr, app.color("primary"));
                         cairo_fill(cr);
                     }
@@ -2550,7 +2550,7 @@ void m3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout,
     }
     cairo_pop_group_to_source(cr);
     cairo_paint_with_alpha(cr, 0.6);
-    const double pillSlot = std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, n)));
+    const double pillSlot = std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, wsShown(app))));
     const double pillX = cellX(1) + (pillSlot - 1) * W + (W - kM3WsPill) / 2, pillY = cy - kM3WsPill / 2;
     for (int id = 1; id <= n; id++) {
         if (hit != kHitWs + id) continue;
@@ -2648,7 +2648,7 @@ void draw(Bar& bar) {
             cairo_fill(cr);
             const int activeSlot = wsSlotOf(bar, wsActiveId(bar));
             if (activeSlot >= 1 && activeSlot <= wsCount) {
-                roundedRect(cr, bx + kPillPad + (std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, wsCount))) - 1) * kPillCell, (bar.height - kPillInner) / 2.0, kPillCell, kPillInner, kPillInner / 2);
+                roundedRect(cr, bx + kPillPad + (std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, wsShown(app)))) - 1) * kPillCell, (bar.height - kPillInner) / 2.0, kPillCell, kPillInner, kPillInner / 2);
                 setSource(cr, app.color("primary"));
                 cairo_fill(cr);
             }

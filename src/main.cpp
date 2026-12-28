@@ -608,7 +608,7 @@ int main(int argc, char** argv) {
                 const double target = std::clamp<double>(wsSlotOf(b, wsActiveId(b)), 1, std::max(1, wsShown(app)));
                 if (b.wsPill != target || b.wsPillV != 0) {
                     const double dt = b.wsPillLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.05, std::chrono::duration<double>(now - b.wsPillLast).count());
-                    islandSpring(b.wsPill, b.wsPillV, target, dt);
+                    islandSpring(b.wsPill, b.wsPillV, target, dt, 1.0);  // page pill: move straight to the target workspace, never overshoot past it
                     b.wsPillLast = b.wsPill != target || b.wsPillV != 0 ? now : std::chrono::steady_clock::time_point{};
                     drew = true;
                 } else b.wsPillLast = {};

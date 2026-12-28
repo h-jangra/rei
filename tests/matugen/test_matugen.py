@@ -99,10 +99,10 @@ def test_palette_follows_the_wallpaper(sb):
 
 
 def test_named_theme_still_applies(sb):
-    sb.apply(sb.red, theme="gruvbox", picks=("yellow", "aqua", "blue"))
+    sb.apply(sb.red, theme="catppuccin", picks=("yellow", "green", "blue"))
     colors = sb.palette_colors()
-    assert colors["surface"].lower() == "#282828", colors["surface"]
-    assert json.loads(sb.palette.read_text())["theme"] == "gruvbox"
+    assert colors["surface"].lower() == "#1e1e2e", colors["surface"]
+    assert json.loads(sb.palette.read_text())["theme"] == "catppuccin"
     # A later wallpaper pick asks for the wallpaper palette (empty theme) and gets it.
     sb.apply(sb.blue)
     assert sb.palette_colors() != colors
@@ -111,21 +111,21 @@ def test_named_theme_still_applies(sb):
 def test_named_scheme_is_validated(sb):
     out = sb.root / "named.json"
     env = dict(sb.env, REI_COLORS_OUT=str(out))
-    p = subprocess.run([sys.executable, "-I", str(NAMED), "--apply", "gruvbox", "dark"], env=env, capture_output=True, text=True)
+    p = subprocess.run([sys.executable, "-I", str(NAMED), "--apply", "catppuccin", "dark"], env=env, capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     data = json.loads(out.read_text())
-    assert data["surface"].lower() == "#282828"
+    assert data["surface"].lower() == "#1e1e2e"
     assert all(is_hex(v) for v in data.values())
     # A theme file with an accent name that is not a colour must be rejected, not written.
     themes = sb.data / "rei" / "themes"
     themes.mkdir(parents=True)
-    bad = json.loads((ROOT / "schemes" / "gruvbox.json").read_text())
+    bad = json.loads((ROOT / "schemes" / "catppuccin.json").read_text())
     bad["name"] = "Broken"
     bad["dark"]["accents"]["yellow"] = "not-a-color"
     (themes / "broken.json").write_text(json.dumps(bad))
     p = subprocess.run([sys.executable, "-I", str(NAMED), "--apply", "broken", "dark"], env=env, capture_output=True, text=True)
     assert p.returncode != 0
-    assert json.loads(out.read_text())["surface"].lower() == "#282828", "a failed theme overwrote the palette"
+    assert json.loads(out.read_text())["surface"].lower() == "#1e1e2e", "a failed theme overwrote the palette"
 
 
 def test_failure_keeps_the_applied_palette(sb):

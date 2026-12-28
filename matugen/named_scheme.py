@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""rei themes: ready-made palettes (Catppuccin, Gruvbox, Nord...) as one JSON file each.
+"""rei themes: ready-made palettes (Catppuccin, Nord, Dracula...) as one JSON file each.
 
 Built-in ones live in <project>/schemes, yours in ~/.local/share/rei/themes (same file name = yours wins). The format is the same as
 end4-pC's, see schemes/README.md.

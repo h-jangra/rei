@@ -389,39 +389,84 @@ void installedBadge(cairo_t* cr, double x, double y, const std::string& label, d
 
 void drawCard(cairo_t* cr, const Rect& r, const Pkg& p, int index) {
     const bool hov = hot(r, Card, index);
+    const bool busy = isBusy(p);
+    const bool inst = isInstalled(p);
     src(cr, color("surface_container_high"));
     rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow);
     cairo_fill(cr);
     if (hov) { src(cr, color("on_surface"), 0.06); rrect(cr, r.x, r.y, r.w, r.h, uimetric::kWindow); cairo_fill(cr); }
-    drawTile(cr, p, r.x + 14, r.y + 14, 72);
-    const double tx = r.x + 102, width = r.w - 118;
-    double nameWidth = width;
-    if (isInstalled(p)) {
-        const std::string label = ("Installed");
-        const double statusWidth = textWidth(label, 11, true) + 35;
-        installedBadge(cr, tx + width - statusWidth, r.y + 14, label, statusWidth);
-        nameWidth -= statusWidth + 10;
+    const bool selected = g.expandedKey == pkgKey(p);
+    if (selected) {  // outline the selected card
+        src(cr, color("primary"), 0.9);
+        cairo_set_line_width(cr, 2);
+        rrect(cr, r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, uimetric::kWindow);
+        cairo_stroke(cr);
     }
-    text(cr, p.name, tx, r.y + 14, 16, true, color("on_surface"), 1, nameWidth);
-    double sourceWidth = 0;
-    badge(cr, tx, r.y + 39, p, sourceWidth, width);
-    double summaryY = r.y + 68;
-    if (g.tab == Tab::Updates) {
-        const std::string update = updateOf(p);
-        const std::string version = update.empty() ? p.version : installedVersion(p) + " → " + update;
-        if (!version.empty()) {
-            text(cr, version, tx, summaryY, 12, false, color("on_surface_variant"), 1, width);
-            summaryY += 19;
+    const double tx = r.x + 14;
+    const double y0 = r.y + 12;
+    // Top-right action: Install / Remove / Update (a spinner while the job runs).
+    const std::string kind = (!updateOf(p).empty()) ? std::string("update") : (inst ? std::string("remove") : std::string("install"));
+    const std::string action = busy ? std::string("…") : (kind == "install" ? std::string("Install") : kind == "remove" ? std::string("Remove") : std::string("Update"));
+    const double actionW = pillWidth(action);
+    const Rect actionR{r.x + r.w - 10 - actionW, y0, actionW, 34};
+    const double textW = std::max(40.0, actionR.x - 8 - tx);
+    text(cr, p.name, tx, y0, 16, true, color("on_surface"), 1, textW);
+    double bx = tx + std::min(textWidth(p.name, 16, true), textW) + 8;
+    double remain = textW - (bx - tx);
+    const bool showBadge = p.src == Source::Flatpak || sourceOn(Source::Flatpak);
+    if (showBadge && remain > 36) {  // repository badge (XBPS only while Flatpak is on)
+        double bw = 0;
+        badge(cr, bx, y0, p, bw, remain);
+    }
+    // Single-line description, trimmed with an ellipsis when it does not fit.
+    text(cr, p.summary, tx, y0 + 24, 13, false, color("on_surface_variant"), 1, textW, 0, false);
+    const double descH = textHeight("A", 13, false);
+    // Version row: version badge under the description, then sizes (title size) on the same line.
+    const double vy = y0 + 24 + descH + 8;  // spacing between description and version row
+    double mx = tx;
+    {
+        std::string ver = p.version;
+        if (!updateOf(p).empty()) ver = installedVersion(p) + " → " + updateOf(p);
+        if (!ver.empty()) {
+            const double vw = textWidth(ver, 13, true) + 14;
+            const Rect vr{mx, vy - 3, vw, 22};  // version badge
+            src(cr, color("secondary_container"));
+            rrect(cr, vr.x, vr.y, vr.w, vr.h, uimetric::kSmall);
+            cairo_fill(cr);
+            text(cr, ver, mx + 7, vy, 13, true, color("on_secondary_container"), 1);
+            mx += vw + 10;
         }
     }
-    text(cr, p.summary, tx, summaryY, 13, false, color("on_surface_variant"), 1, width, 0, true, 2);
+    const bool expanded = g.expandedKey == pkgKey(p);
+    const Pkg& sized = expanded && g.expandedMeta.count(pkgKey(p)) ? g.expandedMeta[pkgKey(p)] : p;
+    auto sizeBit = [&](const char* mark, const std::string& size, const Color& c) {
+        if (expanded && !size.empty()) {
+            text(cr, std::string(mark) + " " + size, mx, vy, 16, false, c, 1);
+            mx += textWidth(std::string(mark) + " " + size, 16, false) + 10;
+        }
+    };
+    sizeBit(" ", sized.downloadSize, color("on_surface_variant"));
+    sizeBit(" ", sized.installedSize, color("primary"));
+    // "More" text at the bottom-right corner: shown when selected, opens the full details page.
+    if (expanded) {
+        const std::string more = ("View Details");
+        const double moreW = textWidth(more, 12, false);
+        const double edgePad = 14;
+        const Rect moreR{r.x + r.w - edgePad - moreW - 10, r.y + r.h - 22, moreW + 10, 16};
+        const bool moreHov = hot(moreR, CardMore, index);
+        const Color moreCol = moreHov ? color("primary") : mix(color("primary"), color("surface_container_high"), 0.45);
+        text(cr, more, moreR.x + 5, moreR.y + moreR.h / 2 - textHeight(more, 12, false) / 2, 12, false, moreCol, 1);
+    }
+    // The action itself: a spinner while busy, otherwise the install/remove/update button.
+    if (busy) spinner(cr, actionR.x + actionR.w / 2, actionR.y + actionR.h / 2, 7, color("primary"));
+    else pillButton(cr, actionR, CardAction, index, action, inst && updateOf(p).empty() ? 2 : 0, true);
 }
 
 // Cards in columns, only those that are in view are drawn. Returns the height of the whole.
 double drawGrid(cairo_t* cr, const Rect& area, double top, const std::vector<Pkg>& items) {
     const double gap = 12, minW = 340;
     const int cols = std::max(1, static_cast<int>((area.w + gap) / (minW + gap)));
-    const double cw = (area.w - (cols - 1) * gap) / cols, ch = g.tab == Tab::Updates ? 137 : 118;
+    const double cw = (area.w - (cols - 1) * gap) / cols, ch = 104;
     const int rows = (static_cast<int>(items.size()) + cols - 1) / cols;
     for (size_t i = 0; i < items.size(); i++) {
         const int row = static_cast<int>(i) / cols, col = static_cast<int>(i) % cols;
@@ -679,8 +724,6 @@ double drawPackageFacts(cairo_t* cr, int W, double y, const Pkg& p) {
     add("Version", update.empty() ? p.version : update);
     add("Installed version", g.detailInstalledVersion);
     add("Repository", p.origin);
-    add("Download size", p.downloadSize);
-    add("Installed size", p.installedSize);
     add("License", p.license);
     add("Maintainer", p.maintainer);
     const int cols = std::max(1, static_cast<int>(width / 141));
@@ -715,8 +758,19 @@ void drawPackagePage(cairo_t* cr, int W) {
     const Pkg& p = g.detail;
     const double x = 2 * kPad;
     const double y = drawPackageFacts(cr, W, drawPackageHeader(cr, W, p), p);
-    if (g.detailLoading) text(cr, ("Loading details…"), x, y, 14, false, color("on_surface_variant"));
-    else drawDependencies(cr, W, y, "Depends on", p.depends, true);
+    // sizes inline with glyphs, same method as the card
+    double sy = y;
+    double sx = x;
+    auto sizeBit = [&](const char* mark, const std::string& size, const Color& c) {
+        if (!size.empty()) {
+            text(cr, std::string(mark) + " " + size, sx, sy, 13, false, c, 1);
+            sx += textWidth(std::string(mark) + " " + size, 13, false) + 10;
+        }
+    };
+    sizeBit("", p.downloadSize, color("on_surface_variant"));
+    sizeBit("", p.installedSize, color("primary"));
+    if (g.detailLoading) text(cr, ("Loading details…"), x, sy + 20, 14, false, color("on_surface_variant"));
+    else drawDependencies(cr, W, sy + 20, "Depends on", p.depends, true);
 }
 
 // ---- the window ------------------------------------------------------------------------------------------------------------------------

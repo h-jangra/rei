@@ -68,7 +68,7 @@ constexpr int kPopupW = 560, kPopupH = 230;  // --update: the System Update dial
 constexpr int kTxnPopupW = 860, kTxnPopupH = 640;  // ... and the transaction dialog over it
 constexpr double kPad = 16, kHead = 44, kTabsY = 76, kTabH = 36, kContentY = 126;
 
-enum Id { None, BtnSettings, BtnClose, SearchBox, SearchClear, TabBtn, FilterBtn, SortBtn, CatBtn, Card, HeroCard, ToggleBtn, DialogClose, DialogMain, DialogSecond, DialogThird, PackageWebsite,
+enum Id { None, BtnSettings, BtnClose, SearchBox, SearchClear, TabBtn, FilterBtn, SortBtn, CatBtn, Card, CardAction, CardMore, HeroCard, ToggleBtn, DialogClose, DialogMain, DialogSecond, DialogThird, PackageWebsite,
           UpdateAll, Refresh, SyncBtn, TransactionDetails, TransactionClose, TransactionYes, TransactionNo, TransactionSend, Scrim, Content };
 struct Hit { Rect r; int id, arg; };
 #include "../gui/pageslide.h"
@@ -155,6 +155,8 @@ struct App {
     int sortMode = 0;   // 0 name, 1 size
     int category = 0;
     std::vector<Pkg> shown;  // the packages of the cards drawn in this frame (a click on a card says which by its number)
+    std::string expandedKey;  // "src:id" of the card whose sizes are revealed (first click), cleared on second click which opens the page
+    std::map<std::string, Pkg> expandedMeta;  // metadata (sizes) fetched for expanded cards
     Elastic band;
     double contentMax = 0;
     std::map<std::string, cairo_surface_t*> icons;
@@ -199,7 +201,29 @@ struct App {
 int g_wakeFd = -1;
 
 #include "ui.h"
+void fetchExpandedSize(const Pkg& p);  // declared before window.h uses it
 #include "window.h"
+
+// Fetch a package's metadata (sizes) so an expanded card can show them; posted back to the loop.
+void fetchExpandedSize(const Pkg& p) {
+    std::thread([p] {
+        bool ok = false;
+        Pkg out = p;
+        if (p.src == Source::Xbps && sw::validPackageName(p.id)) {
+            auto local = sw::parseXbpsInfo(runCapture({"env", "LC_ALL=C", "xbps-query", "-S", p.id}, 12000, ok), true);
+            auto remote = sw::parseXbpsInfo(runCapture({"env", "LC_ALL=C", "xbps-query", "-R", "-S", p.id}, 12000, ok), false);
+            if (!remote.empty()) out = remote.front();
+            else if (!local.empty()) out = local.front();
+        } else if (p.src == Source::Flatpak && sw::validFlatpakId(p.id)) {
+            std::string size = runCapture({"flatpak", "info", "--show=size", p.id}, 12000, ok);
+            if (ok && !size.empty()) out.installedSize = sw::trim(size);
+        }
+        post([key = pkgKey(p), out = std::move(out)]() mutable {
+            g.expandedMeta[key] = std::move(out);
+            g.dirty = true;
+        });
+    }).detach();
+}
 }  // namespace
 
 int main(int argc, char** argv) {

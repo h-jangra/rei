@@ -424,7 +424,7 @@ void enqueue(const std::string& kind, const Pkg& p) {
 
 void updateAll() {
     std::vector<std::vector<std::string>> commands;
-    if (sourceOn(Source::Xbps)) commands.push_back({"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-u"});  // (Sync brings the lists; an update never fetches them)
+    if (sourceOn(Source::Xbps)) commands.push_back({"pkexec", "--disable-internal-agent", "/usr/bin/xbps-install", "-Su"});  // sync the repo index, then upgrade; -u alone never fetches the lists
     if (sourceOn(Source::Flatpak)) commands.push_back({"flatpak", "update"});
     startTransaction(("Update the system"), std::move(commands));
 }
@@ -599,7 +599,30 @@ void onClick(uint32_t button) {
         case FilterBtn: g.slide.reset(); g.filter = arg; g.band.reset(); break;
         case SortBtn: g.sortMode = arg; g.band.reset(); break;
         case CatBtn: g.category = arg; g.band.reset(); break;
-        case Card: if (arg >= 0 && arg < static_cast<int>(g.shown.size())) openDetail(g.shown[static_cast<size_t>(arg)]); break;
+        case Card: {
+            if (arg >= 0 && arg < static_cast<int>(g.shown.size())) {
+                const Pkg& p = g.shown[static_cast<size_t>(arg)];
+                const std::string key = pkgKey(p);
+                if (g.expandedKey == key) { g.expandedKey.clear(); openDetail(p); }  // second click: open the full page
+                else { g.expandedKey = key; fetchExpandedSize(p); }  // first click: fetch sizes, then reveal
+            }
+            break;
+        }
+        case CardMore: {
+            if (arg >= 0 && arg < static_cast<int>(g.shown.size())) openDetail(g.shown[static_cast<size_t>(arg)]);
+            break;
+        }
+        case CardAction: {
+            if (arg >= 0 && arg < static_cast<int>(g.shown.size())) {
+                const Pkg& p = g.shown[static_cast<size_t>(arg)];
+                if (!isBusy(p)) {
+                    const bool inst = isInstalled(p);
+                    const std::string kind = !updateOf(p).empty() ? std::string("update") : (inst ? std::string("remove") : std::string("install"));
+                    enqueue(kind, p);
+                }
+            }
+            break;
+        }
         case HeroCard: if (const Pkg* f = featured()) openDetail(*f); break;
         case UpdateAll: updateAll(); break;
         case Refresh: loadAll(); say(("Looking for updates…")); break;

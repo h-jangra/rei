@@ -236,7 +236,6 @@ FOOT_CONF = os.environ.get("REI_FOOT_CONF") or CONFIG + "/foot/foot.ini"
 FOOT_THEME_NAMES = {
     "dracula": ("dracula", "dracula"),
     "catppuccin": ("catppuccin-mocha", "catppuccin-latte"),
-    "gruvbox": ("gruvbox-dark", "gruvbox-light"),
     "nord": ("nord", ""),
     "onedark": ("onedark", ""),
     "rosepine": ("rose-pine", "rose-pine-dawn"),
