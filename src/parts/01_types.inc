@@ -307,7 +307,7 @@ struct Config {
     int networkSpeed = 0;
     int networkAlways = 0;
     int patternWallpaper = 0;
-    std::string patternStyle = "dots";
+    std::string patternStyle = "sunflower";
     std::string patternBackground = "surface_container_low";
     std::string patternColor = "primary";
     int patternOpacity = 18;

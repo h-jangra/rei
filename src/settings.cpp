@@ -790,7 +790,7 @@ void loadConfig() {
     auto& specialPlacement = g.val["specialWorkspacePlacement"];
     if (specialPlacement != "before") specialPlacement = "after";
     if (g.val["mediaPopupPosition"] == "island") g.val["mediaPopupPosition"] = "center";
-    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"patternWallpaper", "0"}, {"patternStyle", "dots"}, {"patternBackground", "surface_container_low"}, {"patternColor", "primary"}, {"patternOpacity", "18"}, {"patternSpacing", "28"}, {"patternSize", "4"}}) g.val.insert(d);
+    for (const auto& d : std::vector<std::pair<const char*, const char*>>{{"patternWallpaper", "0"}, {"patternStyle", "sunflower"}, {"patternBackground", "surface_container_low"}, {"patternColor", "primary"}, {"patternOpacity", "18"}, {"patternSpacing", "28"}, {"patternSize", "4"}}) g.val.insert(d);
     {
         std::string pos = "top", list;
         jsonValue(t, "barPosition", pos);

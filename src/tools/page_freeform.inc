@@ -252,6 +252,13 @@ struct FreeformPage final : ToolPage {
             }
             return true;
         }
+        if (k.ctrl && (k.sym == XKB_KEY_d || k.sym == XKB_KEY_D)) {
+            const int id = editId;
+            commitEdit();
+            selId = id;
+            duplicateSelected();
+            return true;
+        }
         if (!k.ctrl && !k.alt && !k.text.empty() && !(isLink && k.text == "\n")) insertText(k.text);
         return true;
     }
@@ -284,6 +291,15 @@ struct FreeformPage final : ToolPage {
         hist.record(items);
         items = ff::without(items, i);
         selId = 0;
+        persist();
+    }
+    void duplicateSelected() {
+        const ff::Item* it = find(selId);
+        if (!it || it->kind == ff::Item::Link || !hasRoom()) return;
+        hist.record(items);
+        ff::Item copy = ff::moved(*it, 20, 20);
+        copy.id = 0;
+        selId = add(std::move(copy));
         persist();
     }
     void clearBoard() {
@@ -831,6 +847,7 @@ struct FreeformPage final : ToolPage {
             if (k.sym == XKB_KEY_c || k.sym == XKB_KEY_C) { copyImage(); return true; }
             if (k.sym == XKB_KEY_s || k.sym == XKB_KEY_S) { saveImage(); return true; }
             if (k.sym == XKB_KEY_v || k.sym == XKB_KEY_V) { pasteClipboard(); return true; }
+            if (k.sym == XKB_KEY_d || k.sym == XKB_KEY_D) { duplicateSelected(); return true; }
             return false;
         }
         if (k.alt) return false;

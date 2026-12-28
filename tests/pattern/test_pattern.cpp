@@ -1,7 +1,8 @@
-// The Pattern Wallpaper styles (src/pattern.h): solid paints nothing, dots are yami's dithered corner
-// glow under a sparse square grid, honeycomb is the lock screen's even lattice.
+// The Pattern Wallpaper styles (src/pattern.h): solid paints nothing, sunflower draws a golden-angle
+// spiral of dots around the center, penrose draws a P3 rhombus tiling around the center.
 #include "../../src/pattern.h"
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -37,8 +38,8 @@ static bool litNear(const std::vector<unsigned>& p, int w, int h, double x, doub
 int main() {
     CHECK(sizeof pattern::kStyles / sizeof *pattern::kStyles == 3);
     CHECK(std::string(pattern::kStyles[0]) == "solid");
-    CHECK(std::string(pattern::kStyles[1]) == "dots");
-    CHECK(std::string(pattern::kStyles[2]) == "hexagons");
+    CHECK(std::string(pattern::kStyles[1]) == "sunflower");
+    CHECK(std::string(pattern::kStyles[2]) == "penrose");
 
     // Solid Color: the background alone, nothing drawn over it.
     {
@@ -48,28 +49,49 @@ int main() {
         CHECK(!any);
     }
 
-    // Dots: a precise square grid (no stagger) of pixel squares over yami's Bayer-dithered corner glow
-    // (strongest bottom-right, then top-left).
-    {
-        const int w = 100;
-        const std::vector<unsigned> px = render("dots", w, w, 20, 4, 1.0);
-        auto ch = [&](int x, int y) { return at(px, w, x, y) & 0xffu; };
-        CHECK(ch(10, 10) > ch(20, 10) && ch(10, 10) > ch(10, 20));  // the dots sit on the grid corners
-        CHECK(ch(30, 10) > ch(20, 10) && ch(10, 30) > ch(10, 20));  // a staggered grid would put dots here
-        CHECK(ch(96, 96) > ch(40, 40));  // the glow is in the bottom-right corner
-        CHECK(ch(4, 4) > ch(40, 40));    // and a weaker one top-left
-    }
-
-    // Honeycomb: the lock screen's lattice, centers empty, edges inked.
+    // Sunflower spiral: main dot at center, half-step layer at 50% opacity without overlap, and legacy "dots" matches.
     {
         const int w = 120, h = 120;
-        const double spacing = 30.0, S = spacing / std::sqrt(3.0), R = S * 44.0 / (44.0 + 6.0 / std::sqrt(3.0));
-        const double dx = 1.5 * S, halfDy = std::sqrt(3.0) * 0.5 * S;
-        const std::vector<unsigned> px = render("hexagons", w, h, spacing, 4, 1.0);
-        CHECK(!litNear(px, w, h, 0, 0, 1));  // inside the first hexagon
-        CHECK(!litNear(px, w, h, dx, halfDy, 1));  // inside its neighbour (even q + hy)
-        CHECK(litNear(px, w, h, 0, std::sqrt(3.0) * 0.5 * R, 2));  // its top edge
-        CHECK(litNear(px, w, h, R * 0.75, std::sqrt(3.0) * 0.25 * R, 2));  // its upper-right edge
+        const double spacing = 28.0, c = spacing / 1.68, ga = 2.39996322972865332;
+        const std::vector<unsigned> px = render("sunflower", w, h, spacing, 4, 1.0);
+        const std::vector<unsigned> legacy = render("dots", w, h, spacing, 4, 1.0);
+        CHECK(px == legacy);
+        CHECK((at(px, w, w / 2, h / 2) & 0xffu) == 255u);  // n = 0 main dot at full opacity
+        CHECK(litNear(px, w, h, w * 0.5 + c * std::cos(ga), h * 0.5 + c * std::sin(ga), 1));  // n = 1 dot
+        CHECK(litNear(px, w, h, w * 0.5 + c * std::sqrt(2.0) * std::cos(2 * ga), h * 0.5 + c * std::sqrt(2.0) * std::sin(2 * ga), 1));
+        const int sx = static_cast<int>(std::lround(w * 0.5 + c * std::sqrt(1.5) * std::cos(1.5 * ga)));
+        const int sy = static_cast<int>(std::lround(h * 0.5 + c * std::sqrt(1.5) * std::sin(1.5 * ga)));
+        const unsigned secCh = at(px, w, sx, sy) & 0xffu;
+        CHECK(secCh >= 115u && secCh <= 140u);  // k = 1 half-step dot at ~50% opacity
+        // When size > 0.41 * spacing, colliding half-step dots are skipped so the center dot stays full-bright and separated.
+        const std::vector<unsigned> big = render("sunflower", w, h, 20.0, 12.0, 1.0);
+        const double bc = 20.0 / 1.68;
+        const int bx = static_cast<int>(std::lround(w * 0.5 + bc * std::sqrt(0.5) * std::cos(0.5 * ga)));
+        const int by = static_cast<int>(std::lround(h * 0.5 + bc * std::sqrt(0.5) * std::sin(0.5 * ga)));
+        CHECK((at(big, w, bx, by) & 0xffu) == 0u);  // k = 0 half-step dot would overlap n = 0 (dist 8.4 < 12)
+        int litCount = 0;
+        for (const unsigned v : px) if (lit(v)) litCount++;
+        CHECK(litCount > 80 && litCount < w * h / 4);  // sparse dots, no full-screen glow
+    }
+
+    // Penrose tiling: centered 5-fold bilateral symmetry across x = cx, covers corners, legacy "hexagons" matches.
+    {
+        const int w = 240, h = 180;
+        const std::vector<unsigned> px = render("penrose", w, h, 24.0, 4, 1.0);
+        const std::vector<unsigned> legacy = render("hexagons", w, h, 24.0, 4, 1.0);
+        CHECK(px == legacy);
+        CHECK(litNear(px, w, h, w * 0.5, h * 0.5, 1));  // vertex at center
+        int asym = 0, total = 0, cornerLit = 0;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                const bool a = lit(at(px, w, x, y)), b = lit(at(px, w, w - 1 - x, y));
+                if (a) total++;
+                if (a != b) asym++;
+                if (x < 40 && y < 40 && a) cornerLit++;
+            }
+        CHECK(total > 500 && total < w * h / 2);
+        CHECK(cornerLit > 20);  // reaches corners with no gaps
+        CHECK(asym * 20 < total);  // mirror-symmetric across the vertical centerline
     }
 
     std::printf("%d/%d checks passed\n", g_run - g_fail, g_run);

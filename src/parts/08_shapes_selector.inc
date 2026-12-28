@@ -804,7 +804,7 @@ void drawPatternTile(App& app, cairo_t* cr, const Rect& r, int hot) {
         cairo_clip(cr);
         setSource(cr, bg);
         cairo_paint(cr);
-        if (i > 0) pattern::paint(cr, r.x + i * sw, r.y, sw, r.h, pattern::kStyles[i], 18, std::max(2, app.cfg.patternSize), fg.r, fg.g, fg.b, 0.55);
+        if (i > 0) pattern::paint(cr, r.x + i * sw, r.y, sw, r.h, pattern::kStyles[i], i == 2 ? 10 : 12, std::max(2, app.cfg.patternSize), fg.r, fg.g, fg.b, 0.55);
         if (i == hot) { setSource(cr, Color{1, 1, 1}, 0.12); cairo_paint(cr); }
         cairo_restore(cr);
     }
@@ -854,7 +854,7 @@ const std::vector<SelSetSpec>& selSetSpecs() {
             {"wallpaperAutoMin", "Change every", SelSetSlider, {}, 1, 180, 1, "min"},
             {"patternWallpaper", "Pattern wallpaper", SelSetToggle, {}},
             {"patternPreview", "", SelSetPreview, {}},
-            {"patternStyle", "Pattern", SelSetChoice, {{"solid", "Solid Color"}, {"dots", "Dots"}, {"hexagons", "Honeycomb"}}},
+            {"patternStyle", "Pattern", SelSetChoice, {{"solid", "Solid Color"}, {"sunflower", "Sunflower spiral"}, {"penrose", "Penrose tiling"}}},
             {"patternBackground", "Background", SelSetSwatch, backgrounds},
             {"patternColor", "Pattern color", SelSetSwatch, colors},
             {"patternOpacity", "Opacity", SelSetSlider, {}, 0, 100, 1, "%"},
@@ -1327,7 +1327,7 @@ void drawSelector(App& app) {
         text(title, "Sans Bold 26", tx, h.y + 72, white, 1.0, h.w - 56);
         std::string detail;
         if (patOn) {
-            const std::string style = app.cfg.patternStyle == "hexagons" ? "Honeycomb" : app.cfg.patternStyle == "solid" ? "Solid color" : "Dots";
+            const std::string style = app.cfg.patternStyle == "penrose" ? "Penrose tiling" : app.cfg.patternStyle == "solid" ? "Solid color" : "Sunflower spiral";
             detail = style + "  ·  " + std::to_string(app.cfg.patternSpacing) + " px spacing";
         } else {
             if (sel.heroW > 0) detail = std::to_string(sel.heroW) + " × " + std::to_string(sel.heroH);

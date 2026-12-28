@@ -723,6 +723,8 @@ double drawPackageFacts(cairo_t* cr, int W, double y, const Pkg& p) {
     const std::string update = updateOf(p);
     add("Version", update.empty() ? p.version : update);
     add("Installed version", g.detailInstalledVersion);
+    add("Download size", p.downloadSize);
+    add("Installed size", p.installedSize);
     add("Repository", p.origin);
     add("License", p.license);
     add("Maintainer", p.maintainer);
@@ -758,19 +760,8 @@ void drawPackagePage(cairo_t* cr, int W) {
     const Pkg& p = g.detail;
     const double x = 2 * kPad;
     const double y = drawPackageFacts(cr, W, drawPackageHeader(cr, W, p), p);
-    // sizes inline with glyphs, same method as the card
-    double sy = y;
-    double sx = x;
-    auto sizeBit = [&](const char* mark, const std::string& size, const Color& c) {
-        if (!size.empty()) {
-            text(cr, std::string(mark) + " " + size, sx, sy, 13, false, c, 1);
-            sx += textWidth(std::string(mark) + " " + size, 13, false) + 10;
-        }
-    };
-    sizeBit("", p.downloadSize, color("on_surface_variant"));
-    sizeBit("", p.installedSize, color("primary"));
-    if (g.detailLoading) text(cr, ("Loading details…"), x, sy + 20, 14, false, color("on_surface_variant"));
-    else drawDependencies(cr, W, sy + 20, "Depends on", p.depends, true);
+    if (g.detailLoading) text(cr, ("Loading details…"), x, y, 14, false, color("on_surface_variant"));
+    else drawDependencies(cr, W, y, "Depends on", p.depends, true);
 }
 
 // ---- the window ------------------------------------------------------------------------------------------------------------------------

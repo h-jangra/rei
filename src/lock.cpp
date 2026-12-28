@@ -626,7 +626,7 @@ struct App {
 
 std::map<std::pair<std::string, std::string>, cairo_surface_t*> g_bgCache;
 bool g_patternOn = false;
-std::string g_patternStyle = "dots", g_patternBackground = "surface_container_low", g_patternColor = "primary";
+std::string g_patternStyle = "sunflower", g_patternBackground = "surface_container_low", g_patternColor = "primary";
 int g_patternOpacity = 18, g_patternSpacing = 28, g_patternSize = 4;
 
 // The still picture of the wallpaper at the size of a screen.

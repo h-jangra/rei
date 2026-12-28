@@ -713,7 +713,8 @@ void drawDesktopMenu(App& app) {
             pango_layout_set_text(layout, "Color mode", -1);
             int lw = 0, lh = 0;
             pango_layout_get_pixel_size(layout, &lw, &lh);
-            dmPlaceSubmenu(D, std::min(kDmWSubH, 14 + 4 * (lh + 8) + 2 * (kDmModeH + 6) + 6 + 2 * 36 + 6 + rows * 36 + 6 + 2 * (kDmTogH + 2) + 12));
+            // 14 top + 4 labels + 2 mode tiles + gap + 2 scheme rows + chip rows + 8 bottom (matches 14 top minus the 6 chips already leave).
+            dmPlaceSubmenu(D, std::min(kDmWSubH, 14 + 4 * (lh + 8) + 2 * (kDmModeH + 6) + 6 + 2 * 36 + 6 + rows * 36 + 8));
         }
         const Rect S = D.sub;
         roundedRect(cr, S.x, S.y, S.w, S.h, uimetric::kWindow);

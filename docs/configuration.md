@@ -25,7 +25,7 @@ Wallpapers are read from `~/Pictures/Wallpapers` by default (the wallpaper selec
 
 ### Pattern wallpaper
 
-**Pattern wallpaper** in the wallpaper selector's Settings generates the wallpaper instead of showing a picture: a solid background color with one of three styles, **Solid Color** (the background alone), **Dots** (a precise grid of softly varied dots) or **Honeycomb** (the same rounded-hexagon lattice as the lock screen). Opacity, spacing and mark size are adjustable, and the preview in the page follows the controls live. The same pattern is painted on the desktop, on the lock screen, and during wallpaper transitions.
+**Pattern wallpaper** in the wallpaper selector's Settings generates the wallpaper instead of showing a picture: a solid background color with one of three styles, **Solid Color** (the background alone), **Sunflower spiral** (a golden-angle phyllotaxis spiral of dots) or **Penrose tiling** (an aperiodic P3 rhombus tiling). Opacity, spacing and mark size are adjustable, and the preview in the page follows the controls live. The same pattern is painted on the desktop, on the lock screen, and during wallpaper transitions.
 
 ### Score (Tools)
 

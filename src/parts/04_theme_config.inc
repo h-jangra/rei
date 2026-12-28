@@ -252,7 +252,9 @@ Config sanitized(Config c) {
     c.lockOnStart = c.lockOnStart ? 1 : 0;
     c.fakeRoundingSize = std::clamp(c.fakeRoundingSize, 0, 60);
     c.patternWallpaper = c.patternWallpaper ? 1 : 0;
-    if (std::find(std::begin(pattern::kStyles), std::end(pattern::kStyles), c.patternStyle) == std::end(pattern::kStyles)) c.patternStyle = "dots";
+    if (c.patternStyle == "dots") c.patternStyle = "sunflower";
+    else if (c.patternStyle == "hexagons") c.patternStyle = "penrose";
+    if (std::find(std::begin(pattern::kStyles), std::end(pattern::kStyles), c.patternStyle) == std::end(pattern::kStyles)) c.patternStyle = "sunflower";
     if (!validPatternBackground(c.patternBackground)) c.patternBackground = "surface_container_low";
     if (!validPatternColor(c.patternColor)) c.patternColor = "primary";
     c.patternOpacity = std::clamp(c.patternOpacity, 0, 100);

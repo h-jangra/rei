@@ -117,15 +117,14 @@ while :; do
     while [ "$stop" = 0 ]; do
         st1=""
         if [ -f "$status" ]; then read -r st1 _ <"$status" 2>/dev/null || st1=""; fi
-        if [ "$st1" = session ]; then kill "$hp" 2>/dev/null; break; fi
+        if [ "$st1" = session ]; then kill "$hp" 2>/dev/null; hp=""; break; fi
         hpst=""
         read -r _p _c hpst _r <"/proc/$hp/stat" 2>/dev/null || break
         [ "$hpst" = Z ] && break
         sleep 0.05
     done
-    wait "$hp" 2>/dev/null
-    hrc=$?
-    [ "$stop" = 1 ] && wait "$hp" 2>/dev/null
+    hrc=0
+    if [ -n "$hp" ]; then wait "$hp" 2>/dev/null; hrc=$?; fi
     hp=""
     lived=$(($(uptime_s) - t0))
     set -- $(cat "$status" 2>/dev/null)

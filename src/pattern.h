@@ -12,7 +12,7 @@
 
 namespace pattern {
 
-inline const char* const kStyles[] = {"solid", "dots", "hexagons"};
+inline const char* const kStyles[] = {"solid", "sunflower", "penrose"};
 
 // A flat-top rounded hexagon: the shape of the lock screen's honeycomb.
 inline void roundedHex(cairo_t* cr, double cx, double cy, double R, double cornerR) {
@@ -35,8 +35,7 @@ inline void roundedHex(cairo_t* cr, double cx, double cy, double R, double corne
 }
 
 // Paints `style` over the rectangle (x, y, w, h). spacing is the distance between repeats, size the size of one
-// mark (a dot's diameter, a hexagon's line weight). The marks are clipped to the rectangle and laid out from
-// the rectangle's origin, so the pattern is seamless across a whole monitor.
+// mark (a dot's diameter, a tiling's line weight). Both generated patterns are centered on the rectangle.
 inline void paint(cairo_t* cr, double x, double y, double w, double h, const std::string& style,
                   double spacing, double size, double r, double g, double b, double opacity) {
     if (!cr || w <= 0 || h <= 0 || opacity <= 0) return;
@@ -47,54 +46,134 @@ inline void paint(cairo_t* cr, double x, double y, double w, double h, const std
     cairo_clip(cr);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    const double alpha = std::clamp(opacity, 0.0, 1.0);
+    const double cx = x + w * 0.5, cy = y + h * 0.5;
+    const double halfW = w * 0.5, halfH = h * 0.5;
 
-    if (style == "hexagons") {
-        // The lock screen's honeycomb: flat-top rounded hexagons on the even q + hy lattice, with its
-        // gap-to-radius ratio (6 : 44 at 1080p). spacing is the distance between neighbouring centers.
-        const double S = spacing / std::sqrt(3.0);
-        const double R = S * 44.0 / (44.0 + 6.0 / std::sqrt(3.0));
-        const double halfDy = std::sqrt(3.0) * 0.5 * S;
-        cairo_set_source_rgba(cr, r, g, b, std::clamp(opacity, 0.0, 1.0));
-        cairo_set_line_width(cr, std::max(0.7, size * 0.16));
-        const int q0 = static_cast<int>(std::ceil(-R / (1.5 * S))), q1 = static_cast<int>(std::floor((w + R) / (1.5 * S)));
-        const int h0 = static_cast<int>(std::ceil(-R / halfDy)), h1 = static_cast<int>(std::floor((h + R) / halfDy));
-        for (int q = q0; q <= q1; q++)
-            for (int hy = h0; hy <= h1; hy++) {
-                if (((q + hy) % 2) != 0) continue;
-                roundedHex(cr, x + q * 1.5 * S, y + hy * halfDy, R, R * 9.0 / 44.0);
-                cairo_stroke(cr);
+    if (style == "penrose" || style == "hexagons") {  // legacy "hexagons" maps to Penrose tiling
+        // Penrose P3 rhombus tiling by Robinson triangle subdivision around the center.
+        struct Pt { double x, y; };
+        struct Tri { bool obtuse; Pt a, b, c; };
+        struct Edge {
+            int64_t x0, y0, x1, y1;
+            bool operator<(const Edge& o) const {
+                return x0 != o.x0 ? x0 < o.x0 : y0 != o.y0 ? y0 < o.y0 : x1 != o.x1 ? x1 < o.x1 : y1 < o.y1;
             }
-    } else if (style != "solid") {  // dots (and any style a config still names from before)
-        // The generated wallpaper of yami: a Bayer-dithered accent glow from the bottom-right corner
-        // (and a weaker one top-left), with a sparse grid of square dots over it. Drawn in the chunky
-        // cells of the quarter-resolution picture it is, so it reads pixel-art like there.
-        const double alpha = std::clamp(opacity, 0.0, 1.0), cell = 4.0, levels = 7.0, peak = alpha * 0.2;
-        static const double kBayer[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
-        const double diag = std::hypot(w, h), r1 = diag * 0.75, r2 = diag * 0.45;
-        const int cols = static_cast<int>(std::ceil(w / cell)), rows = static_cast<int>(std::ceil(h / cell));
-        std::vector<unsigned char> level(static_cast<size_t>(cols) * rows, 0);
-        for (int j = 0; j < rows; j++)
-            for (int i = 0; i < cols; i++) {
-                const double fx = (i + 0.5) * cell, fy = (j + 0.5) * cell;
-                const double a = std::max(0.0, 1.0 - std::hypot(w - fx, h - fy) / r1);
-                const double b = std::max(0.0, 1.0 - std::hypot(fx, fy) / r2);
-                const double gl = a * a + b * b * 0.4;
-                level[static_cast<size_t>(j) * cols + i] =
-                    static_cast<unsigned char>(std::min(levels, std::trunc(gl * levels + kBayer[(j & 3) * 4 + (i & 3)] / 16.0)));
-            }
-        for (int l = 1; l <= 7; l++) {  // one path per level: 7 fills, not one per cell
-            cairo_set_source_rgba(cr, r, g, b, l / levels * peak);
-            for (int j = 0; j < rows; j++)
-                for (int i = 0; i < cols; i++)
-                    if (level[static_cast<size_t>(j) * cols + i] == l) cairo_rectangle(cr, x + i * cell, y + j * cell, cell, cell);
-            cairo_fill(cr);
+            bool operator==(const Edge& o) const { return x0 == o.x0 && y0 == o.y0 && x1 == o.x1 && y1 == o.y1; }
+        };
+        static constexpr double kPhi = 1.6180339887498948482;
+        const double edge = spacing * 1.9;
+        const double lw = std::max(0.75, size * 0.25);
+        const double pad = lw + 1.0;
+        const double minX = -halfW - pad, maxX = halfW + pad, minY = -halfH - pad, maxY = halfH + pad;
+        const double needR = std::hypot(halfW, halfH) + edge;
+        int steps = 0;
+        while (edge * std::pow(kPhi, steps) * 0.9510565162951535 < needR && steps < 12) steps++;
+        const double R = edge * std::pow(kPhi, steps);
+        auto inView = [&](const Pt& a, const Pt& b, const Pt& c) {
+            return std::max({a.x, b.x, c.x}) >= minX && std::min({a.x, b.x, c.x}) <= maxX &&
+                   std::max({a.y, b.y, c.y}) >= minY && std::min({a.y, b.y, c.y}) <= maxY;
+        };
+        auto lerp = [](const Pt& u, const Pt& v, double t) { return Pt{u.x + (v.x - u.x) * t, u.y + (v.y - u.y) * t}; };
+        const double invPhi = 1.0 / kPhi;
+
+        std::vector<Tri> tris, next;
+        tris.reserve(10);
+        for (int i = 0; i < 10; i++) {
+            const double a0 = i * M_PI / 5.0 - M_PI * 0.5, a1 = (i + 1) * M_PI / 5.0 - M_PI * 0.5;
+            Pt p0{R * std::cos(a0), R * std::sin(a0)}, p1{R * std::cos(a1), R * std::sin(a1)};
+            if (i % 2 == 1) std::swap(p0, p1);
+            if (inView({0, 0}, p0, p1)) tris.push_back({false, {0, 0}, p0, p1});
         }
-        // The dots: one square cell every `spacing`, `size` wide, six tenths of the way to the color.
-        const int step = std::max(1, static_cast<int>(std::lround(spacing / cell)));
-        cairo_set_source_rgba(cr, r, g, b, alpha * 0.6);
-        for (int j = 0; j * step * cell < h; j++)
-            for (int i = 0; i * step * cell < w; i++)
-                cairo_rectangle(cr, x + (i * step + step * 0.5) * cell - size * 0.5, y + (j * step + step * 0.5) * cell - size * 0.5, size, size);
+        for (int s = 0; s < steps; s++) {
+            next.clear();
+            next.reserve(tris.size() * 2 + tris.size() / 2);
+            auto push = [&](bool obtuse, const Pt& a, const Pt& b, const Pt& c) {
+                if (inView(a, b, c)) next.push_back({obtuse, a, b, c});
+            };
+            for (const Tri& t : tris) {
+                if (!t.obtuse) {
+                    const Pt p = lerp(t.a, t.b, invPhi);
+                    push(false, t.c, p, t.b);
+                    push(true, p, t.c, t.a);
+                } else {
+                    const Pt q = lerp(t.b, t.a, invPhi), rv = lerp(t.b, t.c, invPhi);
+                    push(true, rv, t.c, t.a);
+                    push(true, q, rv, t.b);
+                    push(false, rv, q, t.a);
+                }
+            }
+            tris.swap(next);
+        }
+        // Only the two equal legs (A-B, A-C) are rhombus edges; B-C is the hidden diagonal.
+        std::vector<Edge> edges;
+        edges.reserve(tris.size() * 2);
+        auto addEdge = [&](const Pt& u, const Pt& v) {
+            int64_t x0 = std::llround(u.x * 64.0), y0 = std::llround(u.y * 64.0);
+            int64_t x1 = std::llround(v.x * 64.0), y1 = std::llround(v.y * 64.0);
+            if (x1 < x0 || (x1 == x0 && y1 < y0)) { std::swap(x0, x1); std::swap(y0, y1); }
+            edges.push_back({x0, y0, x1, y1});
+        };
+        for (const Tri& t : tris) {
+            addEdge(t.a, t.b);
+            addEdge(t.a, t.c);
+        }
+        std::sort(edges.begin(), edges.end());
+        cairo_set_source_rgba(cr, r, g, b, alpha);
+        cairo_set_line_width(cr, lw);
+        for (size_t i = 0; i < edges.size(); i++) {
+            if (i > 0 && edges[i] == edges[i - 1]) continue;
+            cairo_move_to(cr, cx + edges[i].x0 / 64.0, cy + edges[i].y0 / 64.0);
+            cairo_line_to(cr, cx + edges[i].x1 / 64.0, cy + edges[i].y1 / 64.0);
+        }
+        cairo_stroke(cr);
+    } else if (style != "solid") {  // sunflower spiral (and legacy "dots" / unknown styles)
+        // Vogel phyllotaxis spiral: r = c * sqrt(n), theta = n * golden angle; c = spacing / 1.68 sets nearest-neighbor distance ≈ spacing.
+        // Second layer at (k + 0.5) fills between the main dots at half opacity without overlapping them.
+        static constexpr double kGoldenAngle = 2.39996322972865332;
+        const double dotR = size * 0.5;
+        const double c = spacing / 1.68;
+        const bool checkOverlap = size > spacing * 0.41;
+        const double maxR = std::hypot(halfW, halfH) + dotR + (checkOverlap ? size : 0.0);
+        const int maxN = static_cast<int>(std::ceil((maxR / c) * (maxR / c)));
+        const double limX = halfW + dotR, limY = halfH + dotR;
+        struct Dot { double x, y; };
+        std::vector<Dot> mainDots;
+        cairo_set_source_rgba(cr, r, g, b, alpha);
+        for (int n = 0; n <= maxN; n++) {
+            const double rad = c * std::sqrt(static_cast<double>(n));
+            const double ang = n * kGoldenAngle;
+            const double dx = rad * std::cos(ang), dy = rad * std::sin(ang);
+            if (std::abs(dx) > limX + (checkOverlap ? size : 0.0) || std::abs(dy) > limY + (checkOverlap ? size : 0.0)) continue;
+            if (checkOverlap) mainDots.push_back({dx, dy});
+            if (std::abs(dx) > limX || std::abs(dy) > limY) continue;
+            cairo_new_sub_path(cr);
+            cairo_arc(cr, cx + dx, cy + dy, dotR, 0, 2.0 * M_PI);
+        }
+        cairo_fill(cr);
+        if (checkOverlap) {
+            std::sort(mainDots.begin(), mainDots.end(), [](const Dot& a, const Dot& b) { return a.x < b.x; });
+        }
+        const double minDist2 = size * size;
+        cairo_set_source_rgba(cr, r, g, b, alpha * 0.5);
+        for (int k = 0; k <= maxN; k++) {
+            const double t = static_cast<double>(k) + 0.5;
+            const double rad = c * std::sqrt(t);
+            const double ang = t * kGoldenAngle;
+            const double dx = rad * std::cos(ang), dy = rad * std::sin(ang);
+            if (std::abs(dx) > limX || std::abs(dy) > limY) continue;
+            if (checkOverlap) {
+                bool hit = false;
+                auto it = std::lower_bound(mainDots.begin(), mainDots.end(), dx - size, [](const Dot& d, double x) { return d.x < x; });
+                for (; it != mainDots.end() && it->x <= dx + size; ++it) {
+                    const double ox = it->x - dx, oy = it->y - dy;
+                    if (ox * ox + oy * oy < minDist2) { hit = true; break; }
+                }
+                if (hit) continue;
+            }
+            cairo_new_sub_path(cr);
+            cairo_arc(cr, cx + dx, cy + dy, dotR, 0, 2.0 * M_PI);
+        }
         cairo_fill(cr);
     }
     // solid: only the background the caller paints

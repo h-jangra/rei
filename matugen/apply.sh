@@ -121,6 +121,16 @@ fi
 [ "$locked" = 0 ] || exec 9>&-
 log "ok source=$source_image theme=${theme:-none} accent=${accent:-none} mode=$mode scheme=$type"
 
+# keep nvim colorscheme in step with the named theme
+case "$theme" in
+    tokyonight|catppuccin|everforest|nord|rosepine|onedark|dracula)
+        nvim_init="${XDG_CONFIG_HOME:-$HOME/.config}/nvim/init.lua"
+        if [ -f "$nvim_init" ] && grep -q 'vim.cmd.colorscheme(' "$nvim_init"; then
+            sed -i "s/vim\\.cmd\\.colorscheme([\"'][^\"']*[\"'])/vim.cmd.colorscheme(\"$theme\")/" "$nvim_init"
+        fi
+        ;;
+esac
+
 if [[ "$action" == external ]]; then
     bin="$(command -v rei || true)"
     if [ -z "$bin" ] && [ -x "$here/../build/rei" ]; then bin="$here/../build/rei"; fi

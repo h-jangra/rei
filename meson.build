@@ -140,7 +140,7 @@ test('identity', executable('identity-test', 'tests/identity/test_identity.cpp',
 # Lock screen geometry and interactive grid state machine (src/lockgrid.h)
 test('lock', executable('lock-test', 'tests/lock/test_lock.cpp', dependencies: [pangocairo], install: false))
 
-# The Pattern Wallpaper styles (src/pattern.h): solid, dots and the lock screen's honeycomb
+# The Pattern Wallpaper styles (src/pattern.h): solid, sunflower spiral and penrose tiling
 test('pattern', executable('pattern-test', 'tests/pattern/test_pattern.cpp', dependencies: [dependency('cairo')], install: false))
 
 # The login screen's users, sessions, host configs and greetd wire shapes (src/greetdata.h, src/greetproto.h)
