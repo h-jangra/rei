@@ -10,6 +10,7 @@
 //   rei-greet host-config mango [--plain]
 
 #include <cairo.h>
+#include "anim.h"
 #include "greetdata.h"
 #include "greetproto.h"
 #include "greetdclient.h"
@@ -327,7 +328,7 @@ double revealK() {
     if (!g.bornAt) return 1;
     const double t = std::chrono::duration<double>(Clock::now() - *g.bornAt).count() / 0.42;
     const double x = std::clamp(t, 0.0, 1.0);
-    return 1 - std::pow(1 - x, 3);
+    return rei::anim::easeOutCubic(x);
 }
 
 void demoThread() {

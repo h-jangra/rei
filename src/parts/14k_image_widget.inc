@@ -107,6 +107,10 @@ void imageWTap(App& app, DeskWidget& d) {
     if (d.editing || app.cfg.customImagePath.empty() || dbl) imageWPick();
 }
 
+void imageWToggled(App& app, bool open) {
+    if (!open) imageWLoad(app.imageW, "");
+}
+
 void imageWInit(ImageW& X) {
     X.name = "image";
     X.minW = 80; X.minH = 80;
@@ -115,4 +119,5 @@ void imageWInit(ImageW& X) {
     X.radius = uimetric::kWindow;
     X.paint = imageWPaint;
     X.tap = imageWTap;
+    X.onToggle = imageWToggled;
 }

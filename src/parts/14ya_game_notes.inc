@@ -338,9 +338,9 @@ void gameNotesTick(App& app, std::chrono::steady_clock::time_point now, bool& re
     redraw = true;
     (void)app;
 }
-std::chrono::steady_clock::time_point gameNotesWake() {
+std::chrono::steady_clock::time_point gameNotesWake(int stepMs = 16) {
     const auto save = g_gn.dirty ? g_gn.dirtyAt + std::chrono::milliseconds(kGnSaveMs) : std::chrono::steady_clock::time_point::max();
-    return g_gn.band.busy() ? std::min(save, std::chrono::steady_clock::now() + std::chrono::milliseconds(16)) : save;
+    return g_gn.band.busy() ? std::min(save, std::chrono::steady_clock::now() + std::chrono::milliseconds(stepMs)) : save;
 }
 
 // ---- pinned: the card stays after the overlay closes, translucent, and the clicks go through it ------------------------------------------

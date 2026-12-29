@@ -11,7 +11,7 @@ enum GameId { GhNone = 0, GhTaskbar, GhClose, GhHead, GhVolTrack, GhVolMute, GhR
 const char* const kGameNames[kGwCount] = {"Resources", "Volume", "Recorder", "Notes", "Crosshair"};
 const char* const kGameIcons[kGwCount] = {"cpu", "volume-loud", "videocamera-record", "notebook-minimalistic", "target"};
 
-double gameEase(double p) { p = std::clamp(p, 0.0, 1.0); return 1 - std::pow(1 - p, 4); }  // (fast start, long landing)
+double gameEase(double p) { return rei::anim::easeOutQuart(p); }  // (fast start, long landing)
 
 void gameBufferRelease(void*, wl_buffer* b) { wl_buffer_destroy(b); }  // (the crosshair's one-shot buffers)
 const wl_buffer_listener kGameBuffer = {gameBufferRelease};
@@ -661,6 +661,7 @@ void openGame(App& app) {
 void retractGame(App& app) {
     GameOverlay& G = app.game;
     if (!G.surface || G.closing) return;
+    if (!g_animEnabled) { closeGameNow(app); return; }
     G.closing = true;
     G.t0 = std::chrono::steady_clock::now();
     G.dragW = -1;
@@ -700,8 +701,8 @@ int gameCursorShape(const App& app) {
 std::chrono::steady_clock::time_point gameWake(const App& app) {
     const GameOverlay& G = app.game;
     if (!G.surface || !G.configured) return std::chrono::steady_clock::time_point::max();
-    if (G.animating || G.closing) return std::chrono::steady_clock::now() + std::chrono::milliseconds(16);
-    return std::min(G.nextRes, gameNotesWake());
+    if (G.animating || G.closing) return std::chrono::steady_clock::now() + std::chrono::milliseconds(frameStepMs(app));
+    return std::min(G.nextRes, gameNotesWake(frameStepMs(app)));
 }
 
 // ---- input --------------------------------------------------------------------------------------------------------------------------

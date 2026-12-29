@@ -194,7 +194,7 @@ FrameSlot* acquire(FrameSlot (&slots)[Count], wl_shm* shm, int w, int h, double 
 // Keep one outstanding compositor frame request per popup. Multiple redraw
 // requests between callbacks collapse into a single paint of the latest state.
 struct PopupRender {
-    FrameSlot slots[3];
+    FrameSlot slots[2];
     wl_callback* callback = nullptr;
     std::function<void()> pending;
 

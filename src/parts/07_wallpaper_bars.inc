@@ -20,7 +20,7 @@ cairo_surface_t* renderWallpaperSurface(const std::string& path, int w, int h, d
     return surf;
 }
 
-double easeInOutCubic(double t) { return t < 0.5 ? 4 * t * t * t : 1 - std::pow(-2 * t + 2, 3) / 2; }
+double easeInOutCubic(double t) { return rei::anim::easeInOutCubic(t); }
 
 void paintWallpaperFrame(Bar& bar, App& app, cairo_surface_t* from, cairo_surface_t* to, const std::string& kind, double e) {
     const int w = bar.wpW, h = bar.wpH;
@@ -110,6 +110,126 @@ void paintWallpaperFrame(Bar& bar, App& app, cairo_surface_t* from, cairo_surfac
             cairo_mask(cr, grad);
             cairo_pattern_destroy(grad);
             cairo_restore(cr);
+        } else if (kind == "ripple" || kind == "dissolve" || kind == "glitch") {
+            cairo_surface_flush(from);
+            cairo_surface_flush(to);
+            cairo_surface_t* dstSurf = slot ? slot->frame.surface : temporary.surface;
+            cairo_surface_flush(dstSurf);
+            const int pw = cairo_image_surface_get_width(dstSurf), ph = cairo_image_surface_get_height(dstSurf);
+            const int fw = cairo_image_surface_get_width(from), fh = cairo_image_surface_get_height(from);
+            const int tw = cairo_image_surface_get_width(to), th = cairo_image_surface_get_height(to);
+            if (pw == fw && ph == fh && pw == tw && ph == th) {
+                const int dstride = cairo_image_surface_get_stride(dstSurf) / 4;
+                const int fstride = cairo_image_surface_get_stride(from) / 4;
+                const int tstride = cairo_image_surface_get_stride(to) / 4;
+                auto* dst = reinterpret_cast<uint32_t*>(cairo_image_surface_get_data(dstSurf));
+                const auto* srcA = reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(from));
+                const auto* srcB = reinterpret_cast<const uint32_t*>(cairo_image_surface_get_data(to));
+                const Color acc = app.color("primary");
+                const uint32_t ar = static_cast<uint32_t>(std::clamp(acc.r, 0.0, 1.0) * 255.0 + 0.5);
+                const uint32_t ag = static_cast<uint32_t>(std::clamp(acc.g, 0.0, 1.0) * 255.0 + 0.5);
+                const uint32_t ab = static_cast<uint32_t>(std::clamp(acc.b, 0.0, 1.0) * 255.0 + 0.5);
+                auto lerpPx = [](uint32_t a, uint32_t b, uint32_t m) -> uint32_t {
+                    const uint32_t inv = 256u - m;
+                    const uint32_t r = ((((a >> 16) & 255u) * inv + ((b >> 16) & 255u) * m) >> 8);
+                    const uint32_t g = ((((a >> 8) & 255u) * inv + ((b >> 8) & 255u) * m) >> 8);
+                    const uint32_t bl = (((a & 255u) * inv + (b & 255u) * m) >> 8);
+                    return 0xFF000000u | (r << 16) | (g << 8) | bl;
+                };
+                auto hash2 = [](int x, int y) -> float {
+                    uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u;
+                    h = (h ^ (h >> 13)) * 1274126177u;
+                    return static_cast<float>((h ^ (h >> 16)) & 0xFFFFu) / 65535.0f;
+                };
+                const uint32_t accPx = 0xFF000000u | (ar << 16) | (ag << 8) | ab;
+                if (kind == "glitch") {
+                    const int bands = 36;
+                    const float strength = std::sin(static_cast<float>(e) * 3.14159265f);
+                    const int frameId = static_cast<int>(e * 14.0);
+                    const int split = std::max(0, static_cast<int>(0.012f * strength * pw));
+                    for (int y = 0; y < ph; y++) {
+                        const int row = (y * bands) / std::max(1, ph);
+                        const int shift = static_cast<int>((hash2(row, frameId) - 0.5f) * 2.0f * 0.08f * strength * pw);
+                        const bool useNew = hash2(row, 7) <= static_cast<float>(e);
+                        const uint32_t* srow = (useNew ? srcB : srcA) + y * (useNew ? tstride : fstride);
+                        uint32_t* drow = dst + y * dstride;
+                        for (int x = 0; x < pw; x++) {
+                            const int ax = std::clamp(x + shift, 0, pw - 1);
+                            const int rx = std::clamp(ax + split, 0, pw - 1);
+                            const int bx = std::clamp(ax - split, 0, pw - 1);
+                            drow[x] = 0xFF000000u | (srow[rx] & 0x00FF0000u) | (srow[ax] & 0x0000FF00u) | (srow[bx] & 0x000000FFu);
+                        }
+                    }
+                } else if (kind == "dissolve") {
+                    // Cell-interpolated noise avoids per-pixel sin/floor cost at 1080p.
+                    constexpr int kCell = 16;
+                    const int gw = (pw + kCell - 1) / kCell + 1;
+                    const int gh = (ph + kCell - 1) / kCell + 1;
+                    std::vector<float> grid(static_cast<size_t>(gw) * gh);
+                    for (int gy = 0; gy < gh; gy++)
+                        for (int gx = 0; gx < gw; gx++)
+                            grid[gy * gw + gx] = hash2(gx, gy) * 0.7f + hash2(gx * 3 + 17, gy * 3 + 31) * 0.3f;
+                    const float edge = 0.07f;
+                    const float cut = static_cast<float>(e) * (1.0f + 2.0f * edge) - edge;
+                    const uint32_t mBase = static_cast<uint32_t>(std::clamp(e, 0.0, 1.0) * 256.0);
+                    (void)mBase;
+                    for (int y = 0; y < ph; y++) {
+                        const int gy = y / kCell;
+                        const float fy = static_cast<float>(y - gy * kCell) / kCell;
+                        const uint32_t* ra = srcA + y * fstride;
+                        const uint32_t* rb = srcB + y * tstride;
+                        uint32_t* rd = dst + y * dstride;
+                        for (int x = 0; x < pw; x++) {
+                            const int gx = x / kCell;
+                            const float fx = static_cast<float>(x - gx * kCell) / kCell;
+                            const float n00 = grid[gy * gw + gx], n10 = grid[gy * gw + gx + 1];
+                            const float n01 = grid[(gy + 1) * gw + gx], n11 = grid[(gy + 1) * gw + gx + 1];
+                            const float n = (n00 + (n10 - n00) * fx) * (1.0f - fy) + (n01 + (n11 - n01) * fx) * fy;
+                            if (n < cut - edge) rd[x] = rb[x];
+                            else if (n > cut + edge) rd[x] = ra[x];
+                            else {
+                                const float t = (n - (cut - edge)) / (2.0f * edge);
+                                const uint32_t base = lerpPx(rb[x], ra[x], static_cast<uint32_t>(std::clamp(t, 0.0f, 1.0f) * 256.0f));
+                                const float burn = 1.0f - std::fabs(t * 2.0f - 1.0f);
+                                rd[x] = lerpPx(base, accPx, static_cast<uint32_t>(burn * burn * 220.0f));
+                            }
+                        }
+                    }
+                } else {
+                    const float aspect = static_cast<float>(pw) / std::max(1, ph);
+                    const float ox = 0.5f * aspect, oy = 0.5f;
+                    const float invW = 1.0f / std::max(1, pw), invH = 1.0f / std::max(1, ph);
+                    const float ef = static_cast<float>(e);
+                    const float amp = 0.022f * (1.0f - ef) * std::clamp(ef * 5.0f, 0.0f, 1.0f);
+                    const float waveR = ef * 1.3f;
+                    const float phase = ef * 18.0f;
+                    const uint32_t mixM = static_cast<uint32_t>(std::clamp(ef, 0.0f, 1.0f) * 256.0f);
+                    for (int y = 0; y < ph; y++) {
+                        const float dy = y * invH - oy;
+                        const uint32_t* ra = srcA;
+                        const uint32_t* rb = srcB;
+                        uint32_t* rd = dst + y * dstride;
+                        for (int x = 0; x < pw; x++) {
+                            const float dx = x * invW * aspect - ox;
+                            const float d = std::sqrt(dx * dx + dy * dy);
+                            const float s = std::sin(d * 44.0f - phase) * amp;
+                            const float invD = 1.0f / (d + 0.0001f);
+                            const int sx = std::clamp(x + static_cast<int>(dx * invD * s * ph), 0, pw - 1);
+                            const int sy = std::clamp(y + static_cast<int>(dy * invD * s * ph), 0, ph - 1);
+                            const uint32_t c = lerpPx(ra[sy * fstride + sx], rb[sy * tstride + sx], mixM);
+                            const float distRing = std::fabs(d - waveR);
+                            if (distRing < 0.10f) {
+                                const float ring = std::exp(-distRing * 26.0f) * (1.0f - ef) * 1.2f;
+                                rd[x] = lerpPx(c, accPx, static_cast<uint32_t>(std::clamp(ring, 0.0f, 1.0f) * 256.0f));
+                            } else rd[x] = c;
+                        }
+                    }
+                }
+                cairo_surface_mark_dirty(dstSurf);
+            } else {
+                cairo_set_source_surface(cr, to, 0, 0);
+                cairo_paint_with_alpha(cr, e);
+            }
         } else {
             cairo_set_source_surface(cr, to, 0, 0);
             cairo_paint_with_alpha(cr, e);
@@ -245,8 +365,7 @@ bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point
 
 std::string wallpaperTransitionKind(const App& app) {
     if (app.cfg.wallpaperTransition != "random") return app.cfg.wallpaperTransition;
-    size_t n = sizeof(kWallpaperTransitions) / sizeof(kWallpaperTransitions[0]);
-    if (!app.cfg.renderOptimizations) n = std::min<size_t>(n, 8);
+    const size_t n = sizeof(kWallpaperTransitions) / sizeof(kWallpaperTransitions[0]);
     return kWallpaperTransitions[1 + std::rand() % (n - 1)];
 }
 
@@ -663,6 +782,7 @@ void applyFrame(Bar& bar) {
     hidpi::detach(bar.scale);
     if (bar.surface) { wl_surface_destroy(bar.surface); bar.surface = nullptr; }
     if (bar.shLayer) { zwlr_layer_surface_v1_destroy(bar.shLayer); bar.shLayer = nullptr; }
+    for (auto& s : bar.shFrames) s.clear();
     hidpi::detach(bar.shScale);
     if (bar.shSurface) { wl_surface_destroy(bar.shSurface); bar.shSurface = nullptr; }
     bar.shW = bar.shH = 0;

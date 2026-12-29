@@ -413,12 +413,13 @@ void dismissNotif(App& app, uint32_t id, uint32_t reason) {
 
 constexpr double kNotifInSeconds = 0.26, kNotifOutSeconds = 0.18;
 double notifCardReveal(const Notif& n, std::chrono::steady_clock::time_point now) {
+    if (!g_animEnabled) return n.leaving ? 0.0 : 1.0;
+    const double speed = g_animSpeed / 100.0;
     if (n.leaving) {
-        const double t = std::min(1.0, std::chrono::duration<double>(now - n.leaveAt).count() / kNotifOutSeconds);
-        return 1 - t * t * t;
+        const double t = std::min(1.0, std::chrono::duration<double>(now - n.leaveAt).count() * speed / kNotifOutSeconds);
+        return 1 - rei::anim::easeInCubic(t);
     }
-    const double u = std::min(1.0, std::chrono::duration<double>(now - n.shownAt).count() / kNotifInSeconds) - 1;
-    return 1 + u * u * u;
+    return rei::anim::easeOutCubic(std::chrono::duration<double>(now - n.shownAt).count() * speed / kNotifInSeconds);
 }
 void notifSlideOffset(const App& app, double& dx, double& dy) {
     if (app.np.followsWidget) {
@@ -432,8 +433,10 @@ void notifSlideOffset(const App& app, double& dx, double& dy) {
     dy = left || right ? 0 : bottom ? 40 : -40;
 }
 bool notifPopupAnimating(const App& app, std::chrono::steady_clock::time_point now) {
+    if (!g_animEnabled) return false;
+    const double inDur = kNotifInSeconds / (g_animSpeed / 100.0);
     for (const auto& n : app.notifs)
-        if (n.popup && (n.leaving || std::chrono::duration<double>(now - n.shownAt).count() < kNotifInSeconds)) return true;
+        if (n.popup && (n.leaving || std::chrono::duration<double>(now - n.shownAt).count() < inDur)) return true;
     return false;
 }
 
@@ -995,8 +998,9 @@ void expireNotifs(App& app, std::chrono::steady_clock::time_point now) {
 void notifPopupTick(App& app, std::chrono::steady_clock::time_point now) {
     if (!app.np.open() || !app.np.configured) return;
     bool gone = false;
+    const double outDur = g_animEnabled ? kNotifOutSeconds / (g_animSpeed / 100.0) : 0.0;
     for (auto& n : app.notifs)
-        if (n.popup && n.leaving && std::chrono::duration<double>(now - n.leaveAt).count() >= kNotifOutSeconds) { n.popup = false; n.leaving = false; gone = true; }
+        if (n.popup && n.leaving && std::chrono::duration<double>(now - n.leaveAt).count() >= outDur) { n.popup = false; n.leaving = false; gone = true; }
     const bool any = std::any_of(app.notifs.begin(), app.notifs.end(), [](const Notif& x) { return x.popup; });
     if (!any) { closeNotifPopup(app); return; }
     if (gone || notifPopupAnimating(app, now)) drawNotifPopup(app);

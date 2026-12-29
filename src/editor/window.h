@@ -2494,7 +2494,7 @@ void tick() {
     {
         t3::Doc& d = doc();
         if (std::fabs(d.scrollTarget - d.scrollY) > 0.5) {
-            d.scrollY += (d.scrollTarget - d.scrollY) * (1 - std::exp(-dt * 18));
+            d.scrollY = rei::anim::damp(d.scrollY, d.scrollTarget, 18.0, dt);
             g.dirty = true;
         } else if (d.scrollY != d.scrollTarget) {
             d.scrollY = d.scrollTarget;

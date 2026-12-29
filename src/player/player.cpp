@@ -1,6 +1,7 @@
 // Player: the music player of the shell. A window of its own (a separate program, like the Tools window) that plays your music with the
 // engine of src/player/engine.cpp, shows the cover and the queue, and looks like the rest of the shell.
 //   rei-player [files or folders...]     without arguments it opens ~/Music paused
+#include "../anim.h"
 #include "../wheel.h"
 #include <cairo.h>
 #include <fcntl.h>
@@ -105,6 +106,9 @@ struct App {
     hidpi::SurfaceScale scale;
     Buffer buffers[3];
     int width = kDefaultW, height = kDefaultH;
+    int refreshHz = 0;
+    struct OutputInfo { wl_output* output = nullptr; uint32_t name = 0; int hz = 0; };
+    std::vector<std::unique_ptr<OutputInfo>> outputs;
     bool configured = false, running = true, dirty = true;
 
     xkb_context* xkbCtx = nullptr;

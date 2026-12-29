@@ -32,6 +32,39 @@ inline void rrect(cairo_t* cr, double x, double y, double w, double h, double r)
     cairo_arc(cr, x + r, y + r, r, M_PI, 3 * M_PI / 2);
     cairo_close_path(cr);
 }
+// Copy a GdkPixbuf (RGB or RGBA) into an ARGB32 surface at pixel offset (ox, oy), clipping to the surface bounds.
+inline void blitPixbufArgb32(cairo_surface_t* dst, const GdkPixbuf* pb, int ox, int oy) {
+    if (!surfOk(dst) || !pb) return;
+    cairo_surface_flush(dst);
+    const int dw = cairo_image_surface_get_width(dst), dh = cairo_image_surface_get_height(dst);
+    const int drs = cairo_image_surface_get_stride(dst);
+    unsigned char* dpx = cairo_image_surface_get_data(dst);
+    const int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb);
+    const int nch = gdk_pixbuf_get_n_channels(pb), prs = gdk_pixbuf_get_rowstride(pb);
+    const guchar* spx = gdk_pixbuf_get_pixels(pb);
+    const int x0 = std::max(0, ox), y0 = std::max(0, oy);
+    const int x1 = std::min(dw, ox + pw), y1 = std::min(dh, oy + ph);
+    if (x1 <= x0 || y1 <= y0) return;
+    const int sx0 = x0 - ox, sy0 = y0 - oy;
+    if (nch == 3) {
+        for (int y = y0; y < y1; y++) {
+            const guchar* sp = spx + (sy0 + y - y0) * prs + sx0 * 3;
+            uint32_t* dp = reinterpret_cast<uint32_t*>(dpx + y * drs) + x0;
+            for (int x = x0; x < x1; x++, sp += 3)
+                *dp++ = 0xFF000000u | (uint32_t(sp[0]) << 16) | (uint32_t(sp[1]) << 8) | uint32_t(sp[2]);
+        }
+    } else {
+        for (int y = y0; y < y1; y++) {
+            const guchar* sp = spx + (sy0 + y - y0) * prs + sx0 * nch;
+            uint32_t* dp = reinterpret_cast<uint32_t*>(dpx + y * drs) + x0;
+            for (int x = x0; x < x1; x++, sp += nch) {
+                const uint32_t a = sp[3];
+                *dp++ = (a << 24) | (((sp[0] * a + 127) / 255) << 16) | (((sp[1] * a + 127) / 255) << 8) | ((sp[2] * a + 127) / 255);
+            }
+        }
+    }
+    cairo_surface_mark_dirty(dst);
+}
 // The picture at path, cover-fitted to w*h (centre-cropped), as an ARGB32 surface.
 inline cairo_surface_t* loadCover(const std::string& path, int w, int h) {
     if (path.empty() || w <= 0 || h <= 0) return nullptr;
@@ -40,28 +73,10 @@ inline cairo_surface_t* loadCover(const std::string& path, int w, int h) {
     const double scale = std::max(double(w) / iw, double(h) / ih);
     GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(w, int(iw * scale + 0.5)), std::max(h, int(ih * scale + 0.5)), FALSE, nullptr);
     if (!pb) return nullptr;
-    const int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb), nch = gdk_pixbuf_get_n_channels(pb), rs = gdk_pixbuf_get_rowstride(pb);
-    cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
-    if (!surfOk(img)) { cairo_surface_destroy(img); g_object_unref(pb); return nullptr; }
-    unsigned char* dst = cairo_image_surface_get_data(img);
-    const int drs = cairo_image_surface_get_stride(img);
-    const guchar* px = gdk_pixbuf_get_pixels(pb);
-    for (int y = 0; y < ph; y++) {
-        const guchar* sp = px + y * rs;
-        uint32_t* dp = reinterpret_cast<uint32_t*>(dst + y * drs);
-        for (int x = 0; x < pw; x++, sp += nch) {
-            const uint32_t a = nch == 4 ? sp[3] : 255;
-            dp[x] = (a << 24) | ((sp[0] * a / 255) << 16) | ((sp[1] * a / 255) << 8) | (sp[2] * a / 255);
-        }
-    }
-    cairo_surface_mark_dirty(img);
-    g_object_unref(pb);
     cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
-    cairo_t* cr = mkcr(out);
-    cairo_set_source_surface(cr, img, (w - pw) / 2.0, (h - ph) / 2.0);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    cairo_surface_destroy(img);
+    if (!surfOk(out)) { cairo_surface_destroy(out); g_object_unref(pb); return nullptr; }
+    blitPixbufArgb32(out, pb, (w - gdk_pixbuf_get_width(pb)) / 2, (h - gdk_pixbuf_get_height(pb)) / 2);
+    g_object_unref(pb);
     return out;
 }
 // Sliding-window box blur over an ARGB32 surface (the backdrop recipe: callers shrink first, so this stays cheap).

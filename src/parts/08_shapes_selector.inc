@@ -1733,11 +1733,16 @@ void closeSelector(App& app) {
     sel.anim = PopAnim{};
     sel.thumbs.clear();
     sel.thumbLru.clear();
+    sel.thumbLru.shrink_to_fit();
     sel.requested.clear();
     sel.jobs.clear();
+    sel.folderCount.clear();
     sel.allFiles.clear();
+    sel.allFiles.shrink_to_fit();
     sel.files.clear();
+    sel.files.shrink_to_fit();
     sel.onlineItems.clear();
+    sel.onlineItems.shrink_to_fit();
     sel.onlineProvider.clear();
     ++sel.onlineGen;
     sel.confirmPath.clear();
@@ -1869,7 +1874,7 @@ std::chrono::steady_clock::time_point selectorWake(const App& app) {
     const auto now = std::chrono::steady_clock::now();
     const auto wake = popWake(sel.anim.phase, sel.anim.settleAt, now, frameStepMs(app));
     const bool extra = sel.bubbleMoving || sel.navAnim.moving() || sel.modeT != sel.modeTarget;
-    return extra ? std::min(wake, now + std::chrono::milliseconds(16)) : wake;
+    return extra ? std::min(wake, now + std::chrono::milliseconds(frameStepMs(app))) : wake;
 }
 
 void rememberWallpaper(App& app, const std::string& wallpaper) {

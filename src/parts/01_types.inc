@@ -114,10 +114,11 @@ struct Bar {
 #endif
     cairo_surface_t* animFrom = nullptr;
     cairo_surface_t* animTo = nullptr;
-    hidpi::FrameSlot wpFrames[3];  // the transition's buffers, reused every frame (a fresh memfd+mmap per frame cost ~10 ms at 1080p)
+    hidpi::FrameSlot wpFrames[2];  // the transition's buffers, reused every frame (a fresh memfd+mmap per frame cost ~10 ms at 1080p)
     bool wpFramesRelease = false;  // free them once the compositor has given the last one back
     wl_callback* wpFrameCb = nullptr;
     bool wpFramePending = false;
+    bool paceFrame = false;
     std::chrono::steady_clock::time_point wpFrameAt{};
     std::chrono::steady_clock::time_point animStart, animNext;
     std::string animKind;
@@ -142,6 +143,7 @@ struct OutInfo {
     App* app = nullptr;
     wl_output* output = nullptr;
     uint32_t name = 0;
+    int hz = 0;
     std::string connector;
 };
 
@@ -510,7 +512,7 @@ enum PopPhase { kPopOpen = 0, kPopIn = 1, kPopOut = 2, kPopGone = 3 };
 
 struct PopAnim {
     int phase = kPopOpen;
-    double reveal = 0, from = 0;
+    double reveal = 0, from = 0, v0 = 0, vel = 0;
     double overshoot = 1.3;
     double inSeconds = 0;
     double outSeconds = 0;
@@ -532,8 +534,6 @@ struct Launcher {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
     BlurSurface blur;
-    cairo_surface_t* shadowMask = nullptr;
-    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     wl_callback* frameCallback = nullptr;
@@ -624,8 +624,6 @@ struct PolkitDlg {
     hidpi::SurfaceScale scale;
     hidpi::PopupRender rendering;
     BlurSurface blur;
-    cairo_surface_t* shadowMask = nullptr;
-    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     int w = 0, h = 0;
@@ -704,8 +702,6 @@ struct ControlCenter {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
     BlurSurface blur;
-    cairo_surface_t* shadowMask = nullptr;
-    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     wl_callback* frameCallback = nullptr;
@@ -761,8 +757,6 @@ struct NotifPopup {
     hidpi::SurfaceScale scale;
     hidpi::PopupRender rendering;
     BlurSurface blur;
-    cairo_surface_t* shadowMask = nullptr;
-    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false, bottom = false, followsWidget = false;
     wl_output* widgetOutput = nullptr;
@@ -1023,8 +1017,6 @@ struct TrayMenu {
     wl_surface* surface = nullptr;
     hidpi::SurfaceScale scale;
     BlurSurface blur;
-    cairo_surface_t* shadowMask = nullptr;
-    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     std::string bus, path;
@@ -1052,8 +1044,6 @@ struct BtMenu {
     hidpi::SurfaceScale scale;
     hidpi::PopupRender rendering;
     BlurSurface blur;
-    cairo_surface_t* shadowMask = nullptr;
-    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     Bar* bar = nullptr;
@@ -1104,8 +1094,6 @@ struct DrivesMenu {
     hidpi::SurfaceScale scale;
     hidpi::PopupRender rendering;
     BlurSurface blur;
-    cairo_surface_t* shadowMask = nullptr;
-    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     Bar* bar = nullptr;
@@ -1126,8 +1114,6 @@ struct IslandCard {
     hidpi::SurfaceScale scale;
     hidpi::PopupRender rendering;
     BlurSurface blur;
-    cairo_surface_t* shadowMask = nullptr;
-    std::string shadowSig;
     zwlr_layer_surface_v1* layer = nullptr;
     bool configured = false;
     Bar* bar = nullptr;
@@ -2289,10 +2275,20 @@ int wsActiveId(const Bar& bar) {
     return it != app.monitorWorkspaces.active.end() && it->second > 0 ? it->second : app.workspace;
 }
 int wsBaseOf(const Bar& bar) { return wsmon::groupBase(wsActiveId(bar), wsShown(*bar.app)); }
-std::vector<int> wsIds(const Bar& bar) {
+struct WsIdList {
+    int data[20]{};
+    int count = 0;
+    int size() const { return count; }
+    bool empty() const { return count == 0; }
+    int operator[](int i) const { return data[i]; }
+    const int* begin() const { return data; }
+    const int* end() const { return data + count; }
+    void push_back(int v) { if (count < 20) data[count++] = v; }
+};
+WsIdList wsIds(const Bar& bar) {
     const App& app = *bar.app;
     const int shown = wsShown(app), base = wsBaseOf(bar), active = wsActiveId(bar);
-    std::vector<int> ids; ids.reserve(shown);
+    WsIdList ids;
     for (int i = 1; i <= shown; i++) {
         const int id = base + i - 1;
         if (!app.cfg.hideEmptyWorkspaces || app.occupied.count(id) || id == active || app.activeWorkspaces.count(id)) ids.push_back(id);
@@ -2300,7 +2296,7 @@ std::vector<int> wsIds(const Bar& bar) {
     if (ids.empty()) ids.push_back(active > 0 ? active : base);
     return ids;
 }
-int wsVisibleCount(const Bar& bar) { return static_cast<int>(wsIds(bar).size()); }
+int wsVisibleCount(const Bar& bar) { return wsIds(bar).size(); }
 inline std::string barLayoutSymbol(const Bar& bar) {
     auto it = bar.app->monitorLayout.find(bar.connector);
     return (it != bar.app->monitorLayout.end()) ? it->second : std::string{};
@@ -2329,7 +2325,7 @@ int wsIdOf(const Bar& bar, int slot) {
 }
 int wsSlotOf(const Bar& bar, int id) {
     const auto ids = wsIds(bar);
-    for (size_t i = 0; i < ids.size(); i++) if (ids[i] == id) return static_cast<int>(i) + 1;
+    for (int i = 0; i < ids.size(); i++) if (ids[i] == id) return i + 1;
     return id - wsBaseOf(bar) + 1;
 }
 bool wsIsActive(const Bar& bar, int slot) { return wsIdOf(bar, slot) == wsActiveId(bar); }

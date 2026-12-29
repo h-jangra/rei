@@ -18,17 +18,21 @@ struct PageSlide {
         old = incoming = nullptr;
         active = false;
     }
-    double progress() const { return std::clamp(std::chrono::duration<double>(Clock::now() - start).count() / kSeconds, 0.0, 1.0); }
+    double progress() const {
+        if (!rei::anim::g_config.enabled) return 1.0;
+        return std::clamp(std::chrono::duration<double>(Clock::now() - start).count() * rei::anim::g_config.speed / kSeconds, 0.0, 1.0);
+    }
     // True while it runs; when the time is up it lets go of the picture.
     bool running() {
         if (!active) return false;
-        if (progress() >= 1) { reset(); return false; }
+        if (!rei::anim::g_config.enabled || progress() >= 1) { reset(); return false; }
         return true;
     }
     // Starts it with the picture of the page that leaves (takes it over) and the direction the pages go: 1 forward, -1 back.
     void begin(cairo_surface_t* picture, int direction) {
         reset();
         if (!picture) return;
+        if (!rei::anim::g_config.enabled) { cairo_surface_destroy(picture); return; }
         old = picture;
         dir = direction;
         start = Clock::now();
@@ -51,7 +55,7 @@ cairo_surface_t* snapshotRegion(const Rect& r, double scale, const std::function
 // One frame of the change: the old picture goes out, `drawNew` paints the page that comes in. The hit areas of what is drawn while it moves are dropped
 // (they would not be where the eye sees them), so a click on a page that is still moving does nothing.
 void drawSlide(cairo_t* cr, const Rect& r, PageSlide& s, std::vector<Hit>& hits, const std::function<void()>& drawNew) {
-    const double e = 1 - std::pow(1 - s.progress(), 3);
+    const double e = rei::anim::easeOutCubic(s.progress());
     cairo_save(cr);
     cairo_rectangle(cr, r.x, r.y, r.w, r.h);
     cairo_clip(cr);

@@ -1,10 +1,12 @@
 #pragma once
 
+#include "anim.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 
-constexpr double kTabSpringK = 280, kTabSpringC = 20, kTabSubStep = 1.0 / 240, kTabFadeSeconds = 0.13, kTabSlide = 14;
+constexpr double kTabSpringK = 280, kTabSpringC = 22, kTabFadeSeconds = 0.13, kTabSlide = 14;
 
 struct TabAnim {
     double pos = 0, vel = 0;
@@ -18,6 +20,7 @@ struct TabAnim {
     void snap(int t) { tab = prevTab = t; pos = t; vel = 0; fading = false; fadeT = 1; }
     bool select(int t, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) {
         if (t == tab) return false;
+        if (!rei::anim::g_config.enabled) { snap(t); return true; }
         last = now;
         dir = t > tab ? 1 : -1;
         prevTab = tab;
@@ -29,20 +32,16 @@ struct TabAnim {
     void endFade() { fading = false; fadeT = 1; }
 
     bool step(double dt) {
-        bool moving = false;
-        if (std::fabs(tab - pos) < 0.002 && std::fabs(vel) < 0.02) {
+        if (!rei::anim::g_config.enabled) {
             pos = tab;
             vel = 0;
-        } else {
-            for (double left = dt; left > 1e-9; left -= kTabSubStep) {
-                const double h = std::min(kTabSubStep, left);
-                vel += (kTabSpringK * (tab - pos) - kTabSpringC * vel) * h;
-                pos += vel * h;
-            }
-            moving = true;
+            endFade();
+            return false;
         }
+        const double sdt = dt * rei::anim::g_config.speed;
+        bool moving = rei::anim::stepSpring(pos, vel, tab, sdt, kTabSpringK, kTabSpringC, 0.002, 0.02);
         if (fading) {
-            fadeT += dt / kTabFadeSeconds;
+            fadeT += sdt / kTabFadeSeconds;
             if (fadeT >= 1) endFade();
             else moving = true;
         }
@@ -57,9 +56,9 @@ struct TabAnim {
         const double slack = segW > 0 ? allow / segW : 0;
         return std::clamp(pos, -slack, count - 1 + slack);
     }
-    bool moving() const { return fading || std::fabs(tab - pos) >= 0.002 || std::fabs(vel) >= 0.02; }
+    bool moving() const { return rei::anim::g_config.enabled && (fading || std::fabs(tab - pos) >= 0.002 || std::fabs(vel) >= 0.02); }
 
-    double ease() const { return 1 - std::pow(1 - fadeT, 3); }
+    double ease() const { return rei::anim::easeOutCubic(fadeT); }
     double outDx(double slide = kTabSlide) const { return -dir * slide * ease(); }
     double inDx(double slide = kTabSlide) const { return dir * slide * (1 - ease()); }
     double outAlpha() const { return 1 - ease(); }

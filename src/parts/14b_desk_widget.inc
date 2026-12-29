@@ -471,9 +471,11 @@ void deskDropSurface(App& app, DeskWidget& d) {
         d.surface = nullptr;
         d.configured = false;
         d.drag = d.busy = d.full = d.fullReady = d.settling = false;
+        if (d.shadow) { cairo_surface_destroy(d.shadow); d.shadow = nullptr; d.shadowW = d.shadowH = 0; }
         if (app.onDesk == &d) app.onDesk = nullptr;
         if (d.onToggle) d.onToggle(app, false);
         updateCursor(app);
+        malloc_trim(0);
     }
 }
 

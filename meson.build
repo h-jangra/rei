@@ -122,10 +122,10 @@ rei_cmd_sources = files(
 )
 
 executable('rei', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c',
-  rei_core_sources, rei_cmd_sources, wallpaper_egl_sources,
+  rei_core_sources, rei_cmd_sources,
   include_directories: include_directories('src'),
-  cpp_args: wallpaper_egl_args + capture_png_args + (udev.found() ? ['-DREI_HAVE_UDEV'] : []),
-  dependencies: [wlproto_dep, common_deps, sdbus, threads, udev, capture_png, qrcodegen_dep, mcu_dep] + wallpaper_egl_deps,
+  cpp_args: capture_png_args + (udev.found() ? ['-DREI_HAVE_UDEV'] : []),
+  dependencies: [wlproto_dep, common_deps, sdbus, threads, udev, capture_png, qrcodegen_dep, mcu_dep],
   install: true)
 
 executable('rei-settings', 'src/settings.cpp',
@@ -162,6 +162,9 @@ executable('rei-lock-debug', 'src/lock.cpp',
 executable('rei-greet', 'src/greet.cpp',
   dependencies: [wlproto_dep, wayland_client, pangocairo, pangoft2, fontconfig, gdkpixbuf, rsvg, xkb, threads],
   install: true)
+
+# Animation primitives (src/anim.h): frame-rate independent springs, easing curves and damping.
+test('anim', executable('anim-test', 'tests/anim/test_anim.cpp', install: false))
 
 # Where the desktop widgets are placed on screens of many sizes (src/deskplace.h): `meson test -C build`, or tests/desk/run.sh
 test('deskplace', executable('deskplace-test', 'tests/desk/test_deskplace.cpp', install: false))

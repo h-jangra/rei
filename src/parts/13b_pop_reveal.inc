@@ -1,21 +1,46 @@
 
 constexpr double kPopInSeconds = 0.34, kPopSwallowSeconds = 0.17, kPopOvershoot = 1.3, kPopSettleSeconds = 0.08;
+// Maps kPopInSeconds (0.34s) to the damped spring duration (0.30s) that peaks gently (~7.3%) and settles within 0.1% at t=0.34s.
+constexpr double kPopSpringDurScale = 0.30 / 0.34;
 
 bool popStep(int& phase, double& reveal, double from, std::chrono::steady_clock::time_point animStart,
-             std::chrono::steady_clock::time_point& settleAt, std::chrono::steady_clock::time_point now, double overshoot = kPopOvershoot, double inSeconds = 0, double outSeconds = 0) {
-    const double since = std::chrono::duration<double>(now - animStart).count();
+             std::chrono::steady_clock::time_point& settleAt, std::chrono::steady_clock::time_point now,
+             double overshoot = kPopOvershoot, double inSeconds = 0, double outSeconds = 0,
+             double v0 = 0.0, double* velOut = nullptr) {
+    const double since = std::max(0.0, std::chrono::duration<double>(now - animStart).count());
     double speed = g_animSpeed / 100.0;
     if (!g_animEnabled) speed = 1e6;
     if (g_animStyle != "boing") overshoot = 0;
     inSeconds = (inSeconds > 0 ? inSeconds : kPopInSeconds) / speed;
     outSeconds = (outSeconds > 0 ? outSeconds : kPopSwallowSeconds) / speed;
     if (phase == kPopIn) {
-        const double t = std::min(1.0, since / inSeconds), u = t - 1;
-        reveal = from + (1 - from) * (u * u * ((overshoot + 1) * u + overshoot) + 1);
-        if (t >= 1.0) { reveal = 1; phase = kPopOpen; }
+        if (!g_animEnabled || since >= inSeconds) {
+            reveal = 1;
+            if (velOut) *velOut = 0;
+            phase = kPopOpen;
+        } else if (g_animStyle == "boing" && overshoot > 0) {
+            // Exact analytical damped harmonic oscillator evaluated from immutable segment-start (from, v0).
+            const double omega = rei::anim::kTau / (inSeconds * kPopSpringDurScale);
+            const double zeta = 1.0 - rei::anim::boingBounce(overshoot);
+            double vOut = 0.0;
+            rei::anim::springEval(from, v0, 1.0, since, omega, zeta, reveal, vOut);
+            if (velOut) *velOut = vOut;
+        } else {
+            const double t = since / inSeconds;
+            reveal = from + (1 - from) * rei::anim::easeOutCubic(t);
+            if (velOut) *velOut = 0;
+        }
     } else if (phase == kPopOut) {
+        if (!g_animEnabled) {
+            reveal = 0;
+            if (velOut) *velOut = 0;
+            phase = kPopGone;
+            settleAt = now;
+            return true;
+        }
         const double t = std::min(1.0, since / outSeconds);
         reveal = from * (1 - t * t * t);
+        if (velOut) *velOut = t < 1.0 ? -from * 3.0 * t * t / outSeconds : 0.0;
         if (t >= 1.0) {
             reveal = 0;
             phase = kPopGone;
@@ -38,7 +63,8 @@ constexpr double kPopSlidePx = 36, kPopZoomFrom = 0.88;
 cairo_matrix_t popSourceMatrix(double rev, double ox, double oy, double cx, double cy) {
     cairo_matrix_t m;
     if (g_animStyle == "boing") {
-        cairo_matrix_init(&m, 1 / rev, 0, 0, 1 / rev, ox * (1 - 1 / rev), oy * (1 - 1 / rev));
+        const double s = std::max(0.01, rev);
+        cairo_matrix_init(&m, 1 / s, 0, 0, 1 / s, ox * (1 - 1 / s), oy * (1 - 1 / s));
     } else {
         const double r = std::clamp(rev, 0.0, 1.0);
         cairo_matrix_init_identity(&m);
@@ -98,23 +124,29 @@ void popStart(PopAnim& p) {
     p.phase = kPopIn;
     p.from = 0;
     p.reveal = 0;
+    p.v0 = 0;
+    p.vel = 0;
 }
 bool popIsOut(const PopAnim& p) { return p.phase == kPopOut || p.phase == kPopGone; }
 bool popRetract(PopAnim& p, std::chrono::steady_clock::time_point now) {
     if (popIsOut(p)) return false;
     p.phase = kPopOut;
     p.from = p.reveal;
+    p.v0 = 0;
+    p.vel = 0;
     p.animStart = now;
     return true;
 }
 void popReverse(PopAnim& p, std::chrono::steady_clock::time_point now) {
     p.phase = kPopIn;
     p.from = p.reveal;
+    p.v0 = std::max(0.0, p.vel);  // Never start reopening with downward velocity.
+    p.vel = p.v0;
     p.animStart = now;
 }
 bool popTick(PopAnim& p, std::chrono::steady_clock::time_point now, bool& moving) {
     moving = p.phase == kPopIn || p.phase == kPopOut;
-    return popStep(p.phase, p.reveal, p.from, p.animStart, p.settleAt, now, p.overshoot, p.inSeconds, p.outSeconds);
+    return popStep(p.phase, p.reveal, p.from, p.animStart, p.settleAt, now, p.overshoot, p.inSeconds, p.outSeconds, p.v0, &p.vel);
 }
 
 void popStartQuick(PopAnim& p, double inSeconds, double outSeconds) {

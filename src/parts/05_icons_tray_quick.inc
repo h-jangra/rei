@@ -51,10 +51,12 @@ std::vector<std::string> iconCandidates(const std::string& name, bool /*filled*/
 // carries the ratio as its device scale, so it still paints `size` px wide in logical units, one mask pixel per buffer pixel.
 static cairo_user_data_key_t kPanelIcons;
 IconMaskCache g_iconMaskCache;  // process-wide icon masks (bounded below; cleared when the icon style changes)
+std::map<std::string, std::pair<double, double>> g_iconInkCache;
 void clearGlobalIconMasks() {
     for (auto& [key, surf] : g_iconMaskCache)
         if (surf) cairo_surface_destroy(surf);
     g_iconMaskCache.clear();
+    g_iconInkCache.clear();
 }
 cairo_surface_t* iconMaskPx(const std::string& name, bool filled, int size, int px, IconMaskCache* panel = nullptr) {
     IconMaskCache& cache = g_iconMaskCache;
@@ -71,7 +73,7 @@ cairo_surface_t* iconMaskPx(const std::string& name, bool filled, int size, int 
         if (access(path.c_str(), R_OK) != 0) continue;
         RsvgHandle* h = rsvg_handle_new_from_file(path.c_str(), nullptr);
         if (!h) continue;
-        mask = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, px, px);
+        mask = cairo_image_surface_create(CAIRO_FORMAT_A8, px, px);
         cairo_t* cr = mkcr(mask);
         RsvgRectangle vp = {0, 0, double(px), double(px)};
         rsvg_handle_render_document(h, cr, &vp, nullptr);
@@ -105,10 +107,9 @@ void drawIcon(cairo_t* cr, const std::string& name, double x, double y, int size
 }
 
 double iconInkInset(const std::string& name, int size, bool right) {
-    static std::map<std::string, std::pair<double, double>> cache;
-    const std::string key = name + "@" + std::to_string(size);
-    auto hit = cache.find(key);
-    if (hit == cache.end()) {
+    const std::string key = name + "|" + g_iconStyle + "@" + std::to_string(size);
+    auto hit = g_iconInkCache.find(key);
+    if (hit == g_iconInkCache.end()) {
         double left = 0, rightInset = 0;
         if (cairo_surface_t* mask = iconMask(name, false, size)) {
             cairo_surface_flush(mask);
@@ -121,8 +122,8 @@ double iconInkInset(const std::string& name, int size, bool right) {
                     if ((argb ? px[y * stride + x * 4 + 3] : px[y * stride + x]) > 48) { if (first < 0) first = x; last = x; break; }
             if (first >= 0) { left = first; rightInset = w - 1 - last; }
         }
-        while (cache.size() >= 128) cache.erase(cache.begin());
-        hit = cache.emplace(key, std::make_pair(left, rightInset)).first;
+        while (g_iconInkCache.size() >= 128) g_iconInkCache.erase(g_iconInkCache.begin());
+        hit = g_iconInkCache.emplace(key, std::make_pair(left, rightInset)).first;
     }
     return right ? hit->second.second : hit->second.first;
 }
@@ -175,10 +176,7 @@ cairo_surface_t* trayMakeSurface(const TrayIcon& t) {
     if (file.empty() && !t.iconName.empty() && t.iconName[0] != '/') file = lookupIcon(t.iconName, P);  // (an icon that only the installed theme has, such as fcitx5's input-keyboard)
     if (!file.empty()) {
         if (GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_size(file.c_str(), P, P, nullptr)) {
-            cairo_surface_t* im = surfaceFromPixbuf(pb);
-            cairo_set_source_surface(cr, im, (P - gdk_pixbuf_get_width(pb)) / 2.0, (P - gdk_pixbuf_get_height(pb)) / 2.0);
-            cairo_paint(cr);
-            cairo_surface_destroy(im);
+            blitPixbufArgb32(out, pb, (P - gdk_pixbuf_get_width(pb)) / 2, (P - gdk_pixbuf_get_height(pb)) / 2);
             g_object_unref(pb);
             drawn = true;
         }
@@ -365,13 +363,17 @@ std::string wsNumberText(const App& app, int id) {
     }
     return std::to_string(id);
 }
-void setWsNumber(PangoLayout* layout, PangoFontDescription* base, const std::string& text) {
-    PangoFontDescription* f = pango_font_description_copy(base);
+void setWsNumber(PangoLayout* layout, const PangoFontDescription* base, const std::string& text) {
     const size_t n = text.size();
     const double shrink = n >= 4 ? 0.7 : n == 3 ? 0.85 : 1.0;
-    if (shrink < 1) pango_font_description_set_size(f, static_cast<gint>(pango_font_description_get_size(base) * shrink));
-    pango_layout_set_font_description(layout, f);
-    pango_font_description_free(f);
+    if (shrink < 1) {
+        PangoFontDescription* f = pango_font_description_copy(base);
+        pango_font_description_set_size(f, static_cast<gint>(pango_font_description_get_size(base) * shrink));
+        pango_layout_set_font_description(layout, f);
+        pango_font_description_free(f);
+    } else {
+        pango_layout_set_font_description(layout, base);
+    }
     pango_layout_set_text(layout, text.c_str(), -1);
 }
 
@@ -624,7 +626,7 @@ void drawProgressDisc(cairo_t* cr, const App&, double cx, double cy, double radi
     cairo_paint(cr);
 }
 double mediaPositionNow(const MediaPanel& M);  // (13_media_panel.inc)
-void musicPaintProgress(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout, PangoFontDescription* restore, const char* playerIcon) {
+void musicPaintProgress(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout, const PangoFontDescription* restore, const char* playerIcon) {
     const double cy = static_cast<double>(bar.height) / 2.0, x0 = musicX(bar), R = kProgRing / 2.0;
     const bool playing = app.musicStatus == "Playing";
     const double frac = app.media.length > 0 ? std::clamp(mediaPositionNow(app.media) / app.media.length, 0.0, 1.0) : 0.0;
@@ -661,7 +663,7 @@ void musicPaintProgress(cairo_t* cr, const App& app, const Bar& bar, PangoLayout
     pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
     pango_layout_set_font_description(layout, restore);
 }
-void musicPaintM3(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout, PangoFontDescription* restore, const char* playerIcon) {
+void musicPaintM3(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout, const PangoFontDescription* restore, const char* playerIcon) {
     const Hit hit = app.hoverBar == &bar ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
     const double cy = static_cast<double>(bar.height) / 2.0, x0 = musicX(bar);
     const double artD = kM3Disc, artR = artD / 2.0, cov0 = x0 + kM3SidePad, px = x0 + musicCtrlX(app), nx = px + kMediaNextX;

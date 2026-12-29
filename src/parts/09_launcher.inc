@@ -14,15 +14,14 @@ constexpr const char* kLaunSmallFont = "Sans 9";
 constexpr int kGridCols = 5, kGridRows = 4;
 constexpr double kGridCellW = 90, kGridCellH = 96, kGridPad = 14, kGridIcon = 50, kGridRadius = uimetric::kControl;
 constexpr double kGridOpenSeconds = 0.38, kGridCloseSeconds = 0.14;
-constexpr double kGridIconSeconds = 0.34, kGridIconDelay = 0.022, kGridBoing = 2.2;
+constexpr double kGridIconSeconds = 0.34, kGridIconDelay = 0.022, kGridBoing = 1.8;
 
 double gridEaseOutBack(double t, double boing) {
-    t = std::clamp(t, 0.0, 1.0);
-    const double c3 = boing + 1;
-    return 1 + c3 * std::pow(t - 1, 3) + boing * std::pow(t - 1, 2);
+    return g_animStyle == "boing" ? rei::anim::easeOutBack(t, boing) : rei::anim::easeOutCubic(t);
 }
 double gridReveal(const Launcher& L) {
     if (!L.gridMode) return 0;
+    if (!g_animEnabled) return L.gridClosing ? 0.0 : 1.0;
     if (L.gridClosing) return 1 - std::clamp(L.gridT / kGridCloseSeconds, 0.0, 1.0);
     return gridEaseOutBack(L.gridT / kGridOpenSeconds, 1.4);
 }
@@ -2039,7 +2038,7 @@ bool launcherWaitsForRates(const Launcher& L) {
     return false;
 }
 bool gridAnimating(const Launcher& L) {
-    if (!L.gridMode) return false;
+    if (!L.gridMode || !g_animEnabled) return false;
     if (L.gridClosing) return L.gridT < kGridCloseSeconds;
     const double settle = kGridOpenSeconds + kGridIconDelay * (kGridCols + kGridRows) + kGridIconSeconds;
     return L.gridT < settle;
@@ -2053,11 +2052,12 @@ void tickLauncher(App& app, std::chrono::steady_clock::time_point now) {
         drawLauncher(app);
     }
     if (L.gridMode) {
-        const double elapsed = std::chrono::duration<double>(now - L.gridStart).count();
+        const double speed = g_animEnabled ? g_animSpeed / 100.0 : 1e6;
+        const double elapsed = std::chrono::duration<double>(now - L.gridStart).count() * speed;
         if (L.gridClosing) {
             const bool was = L.gridT < kGridCloseSeconds;
             L.gridT = elapsed;
-            if (L.gridT >= kGridCloseSeconds) {
+            if (!g_animEnabled || L.gridT >= kGridCloseSeconds) {
                 launcherLeaveGrid(app);
                 updateLauncherResults(app);
                 drawLauncher(app);
@@ -2084,7 +2084,7 @@ std::chrono::steady_clock::time_point launcherWake(const App& app) {
     const auto now = std::chrono::steady_clock::now();
     if (L.redrawPending && !L.frameCallback) return now;
     auto wake = std::min(popWake(L.anim.phase, L.anim.settleAt, now, frameStepMs(app)), popWake(L.prev.phase, L.prev.settleAt, now, frameStepMs(app)));
-    if (L.sliding || gridAnimating(L) || (L.previewOpen && L.prevBand.busy())) wake = std::min(wake, now + std::chrono::milliseconds(16));
+    if (L.sliding || gridAnimating(L) || (L.previewOpen && L.prevBand.busy())) wake = std::min(wake, now + std::chrono::milliseconds(frameStepMs(app)));
     if (launcherWaitsForRates(L)) wake = std::min(wake, L.convPoll);
     return wake;
 }

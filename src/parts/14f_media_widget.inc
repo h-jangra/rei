@@ -249,6 +249,11 @@ void mediaWToggled(App& app, bool open) {
     X.nextPoll = std::chrono::steady_clock::now();
     if (!open) {
         if (X.blur) { cairo_surface_destroy(X.blur); X.blur = nullptr; X.blurKey.clear(); }
+        if (!app.media.open()) {
+            if (app.media.cover) { cairo_surface_destroy(app.media.cover); app.media.cover = nullptr; }
+            if (app.media.blur) { cairo_surface_destroy(app.media.blur); app.media.blur = nullptr; }
+            app.media.coverKey.clear();
+        }
     }
     (void)app;
 }

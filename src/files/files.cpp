@@ -1,3 +1,4 @@
+#include "../anim.h"
 #include "../icontheme.h"
 #include "../wheel.h"
 // Files: the file manager of the shell. A window of its own (a separate program, like Player) that is light on purpose: one process, folders read in
@@ -212,6 +213,9 @@ struct App {
     hidpi::SurfaceScale scale;
     Buffer buffers[3];
     int width = kDefaultW, height = kDefaultH;
+    int refreshHz = 0;
+    struct OutputInfo { wl_output* output = nullptr; uint32_t name = 0; int hz = 0; };
+    std::vector<std::unique_ptr<OutputInfo>> outputs;
     bool configured = false, running = true, dirty = true;
     Pick pick;
 

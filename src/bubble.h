@@ -1,5 +1,7 @@
 #pragma once
 
+#include "anim.h"
+
 #include <cairo.h>
 #include <pango/pangocairo.h>
 
@@ -26,19 +28,28 @@ inline void bubbleShow(Bubble& b, const std::string& key, const std::string& tex
 }
 inline void bubbleHide(Bubble& b) { b.key.clear(); }
 
-inline double bubbleSpring(double t) { return t <= 0 ? 0 : 1 - std::exp(-7.5 * t) * std::cos(15.0 * t); }
+inline double bubbleSpring(double t) {
+    if (t <= 0) return 0;
+    double x = 0, v = 0;
+    // Controlled tooltip boing (~6.3% overshoot, settles by t=0.70 without wobble).
+    rei::anim::springEval(0.0, 0.0, 1.0, t, rei::anim::kTau / 0.58, 0.66, x, v);
+    return x;
+}
 
 inline bool bubbleDraw(cairo_t* cr, const Bubble& b, BubbleColor bg, BubbleColor fg,
                        BubbleBounds* animationBounds = nullptr, double duration = 0.7, bool grow = true) {
     if (animationBounds) *animationBounds = {};
     if (b.key.empty()) return false;
-    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - b.since).count();
+    const bool animOn = rei::anim::g_config.enabled;
+    const double elapsed = animOn ? std::chrono::duration<double>(std::chrono::steady_clock::now() - b.since).count() * rei::anim::g_config.speed : duration;
     const double t = elapsed * (0.7 / duration);
     PangoLayout* layout = pango_cairo_create_layout(cr);
-    PangoFontDescription* f = pango_font_description_from_string("Sans Bold");
-    pango_font_description_set_absolute_size(f, 13 * PANGO_SCALE);
+    thread_local PangoFontDescription* f = [] {
+        PangoFontDescription* d = pango_font_description_from_string("Sans Bold");
+        pango_font_description_set_absolute_size(d, 13 * PANGO_SCALE);
+        return d;
+    }();
     pango_layout_set_font_description(layout, f);
-    pango_font_description_free(f);
     pango_layout_set_text(layout, b.text.c_str(), -1);
     int tw = 0, th = 0;
     pango_layout_get_pixel_size(layout, &tw, &th);
@@ -48,14 +59,11 @@ inline bool bubbleDraw(cairo_t* cr, const Bubble& b, BubbleColor bg, BubbleColor
     const double bx = std::clamp(tcx - bw / 2, 8.0, std::max(8.0, b.viewW - bw - 8));
     const double by = above ? b.ay - bh - tip - gap : b.ay + b.ah + tip + gap;
     const double tipY = above ? by + bh + tip : by - tip;
-    const double s = grow && t < 0.7 ? std::max(0.0, bubbleSpring(t)) : 1.0;
-    const double alpha = std::min(1.0, grow ? t / 0.09 : elapsed / duration);
+    const double s = animOn && grow && t < 0.7 ? std::max(0.0, bubbleSpring(t)) : 1.0;
+    const double alpha = animOn ? std::min(1.0, grow ? t / 0.09 : elapsed / duration) : 1.0;
 
     cairo_save(cr);
-    cairo_translate(cr, tcx, tipY);
-    cairo_scale(cr, s, s);
-    cairo_translate(cr, -tcx, -tipY);
-    // Keep the temporary Cairo group to the tooltip, even on a full-screen surface.
+    // Keep the temporary Cairo group to the unscaled tooltip so Pango/Cairo never builds a new scaled-font cache per frame.
     const double left = std::min(bx, tcx - tip) - 2;
     const double top = std::min(by, tipY) - 2;
     const double right = std::max(bx + bw + 1, tcx + tip) + 2;
@@ -95,9 +103,16 @@ inline bool bubbleDraw(cairo_t* cr, const Bubble& b, BubbleColor bg, BubbleColor
     cairo_set_source_rgb(cr, fg.r, fg.g, fg.b);
     cairo_move_to(cr, bx + 13, by + (bh - th) / 2.0);
     pango_cairo_show_layout(cr, layout);
-    cairo_pop_group_to_source(cr);
-    cairo_paint_with_alpha(cr, alpha);
+    cairo_pattern_t* group = cairo_pop_group(cr);
     cairo_restore(cr);
+    if (s > 0.001) {
+        cairo_matrix_t m;
+        cairo_matrix_init(&m, 1.0 / s, 0, 0, 1.0 / s, tcx * (1.0 - 1.0 / s), tipY * (1.0 - 1.0 / s));
+        cairo_pattern_set_matrix(group, &m);
+        cairo_set_source(cr, group);
+        cairo_paint_with_alpha(cr, alpha);
+    }
+    cairo_pattern_destroy(group);
     g_object_unref(layout);
-    return t < 0.7;
+    return animOn && t < 0.7;
 }

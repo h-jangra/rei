@@ -2036,6 +2036,24 @@ void onSeatCaps(void*, wl_seat* seat, uint32_t caps) {
 }
 const wl_seat_listener kSeatListener = {onSeatCaps, [](void*, wl_seat*, const char*) {}};
 
+void updateRefreshHz() {
+    int best = 0;
+    for (const auto& o : g.outputs) best = std::max(best, o->hz);
+    g.refreshHz = best;
+}
+const wl_output_listener kOutputListener = {
+    [](void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {},
+    [](void* data, wl_output*, uint32_t flags, int32_t, int32_t, int32_t refresh) {
+        if ((flags & WL_OUTPUT_MODE_CURRENT) && refresh > 0) {
+            static_cast<App::OutputInfo*>(data)->hz = (refresh + 500) / 1000;
+            updateRefreshHz();
+        }
+    },
+    [](void*, wl_output*) {},
+    [](void*, wl_output*, int32_t) {},
+    [](void*, wl_output*, const char*) {},
+    [](void*, wl_output*, const char*) {},
+};
 void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_t version) {
     if (!std::strcmp(iface, wl_compositor_interface.name)) g.compositor = static_cast<wl_compositor*>(wl_registry_bind(reg, name, &wl_compositor_interface, std::min(version, 4u)));
     else if (!std::strcmp(iface, wl_shm_interface.name)) g.shm = static_cast<wl_shm*>(wl_registry_bind(reg, name, &wl_shm_interface, 1));
@@ -2047,12 +2065,27 @@ void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_
     else if (!std::strcmp(iface, wl_seat_interface.name)) {
         g.seat = static_cast<wl_seat*>(wl_registry_bind(reg, name, &wl_seat_interface, std::min(version, 5u)));
         wl_seat_add_listener(g.seat, &kSeatListener, nullptr);
+    } else if (!std::strcmp(iface, wl_output_interface.name)) {
+        auto* out = static_cast<wl_output*>(wl_registry_bind(reg, name, &wl_output_interface, std::min(version, 4u)));
+        auto info = std::make_unique<App::OutputInfo>(App::OutputInfo{out, name, 0});
+        wl_output_add_listener(out, &kOutputListener, info.get());
+        g.outputs.push_back(std::move(info));
     } else if (!std::strcmp(iface, xdg_wm_base_interface.name)) {
         g.wm = static_cast<xdg_wm_base*>(wl_registry_bind(reg, name, &xdg_wm_base_interface, 1));
         xdg_wm_base_add_listener(g.wm, &kWmListener, nullptr);
     }
 }
-const wl_registry_listener kRegistryListener = {onGlobal, [](void*, wl_registry*, uint32_t) {}};
+void onGlobalRemove(void*, wl_registry*, uint32_t name) {
+    for (auto it = g.outputs.begin(); it != g.outputs.end(); ++it) {
+        if ((*it)->name == name) {
+            if ((*it)->output) wl_output_destroy((*it)->output);
+            g.outputs.erase(it);
+            updateRefreshHz();
+            return;
+        }
+    }
+}
+const wl_registry_listener kRegistryListener = {onGlobal, onGlobalRemove};
 
 bool connectWayland() {
     g.display = wl_display_connect(nullptr);
@@ -2229,7 +2262,7 @@ void tick() {
 
 int pollTimeoutBase() {
     if (pane().band.busy() || (g.split && g.panes[1 - g.activePane].band.busy()) ||
-        pane().lasso || g.animating || g.placeDrag) return 16;
+        pane().lasso || g.animating || g.placeDrag) return rei::anim::frameStepMs(g.refreshHz);
     for (const Pane& p : g.panes) if (p.reloadAt != Clock::time_point{}) return 33;
     if (g.pressedPlace >= 0) return 33;
     if (g.menuOpen && g.subPending != -2) return 33;
@@ -2250,6 +2283,8 @@ int pollTimeout() {
 }
 
 void teardown() {
+    for (auto& o : g.outputs) if (o->output) wl_output_destroy(o->output);
+    g.outputs.clear();
     if (g.dndReadFd >= 0) close(g.dndReadFd);
     for (const auto& [source, transfer] : g.dragTransfers) wl_data_source_destroy(source);
     if (g.dragIcon) wl_surface_destroy(g.dragIcon);
@@ -2303,6 +2338,9 @@ int run(int argc, char** argv) {
     std::string mat, style, scale;
     if (jsonValue(cfg, "iconScale", scale) && !scale.empty()) g_iconScale = std::clamp(std::atoi(scale.c_str()), 60, 150);
     if (jsonValue(cfg, "iconStyle", style) && !style.empty()) g_iconStyle = style == "line-duotone" ? "line-duotone" : "filled-color";
+    std::string animEn, animSp;
+    rei::anim::setConfig(!(jsonValue(cfg, "animEnabled", animEn) && animEn == "0"),
+                         jsonValue(cfg, "animSpeed", animSp) && !animSp.empty() ? std::atof(animSp.c_str()) : 100.0);
     applyShellFont(fontFamilyFromConfig(dataDir() + "/config.json"), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightText", 450), fontWeightFromConfig(dataDir() + "/config.json", "fontWeightTitle", 550));
     loadColors();
     if (g.pick.on && g.pick.title.empty()) g.pick.title = markdown ? ("Open Markdown file") : g.pick.save ? ("Save") : g.pick.dir ? ("Select") : ("Open");

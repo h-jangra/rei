@@ -40,13 +40,9 @@ cairo_surface_t* loadIconSurface(const std::string& path, int size) {
     }
     GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_size(path.c_str(), size, size, nullptr);
     if (!pb) return nullptr;
-    cairo_surface_t* img = surfaceFromPixbuf(pb);
     cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
-    cairo_t* cr = mkcr(surf);
-    cairo_set_source_surface(cr, img, (size - gdk_pixbuf_get_width(pb)) / 2.0, (size - gdk_pixbuf_get_height(pb)) / 2.0);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    cairo_surface_destroy(img);
+    if (!surfOk(surf)) { cairo_surface_destroy(surf); g_object_unref(pb); return nullptr; }
+    blitPixbufArgb32(surf, pb, (size - gdk_pixbuf_get_width(pb)) / 2, (size - gdk_pixbuf_get_height(pb)) / 2);
     g_object_unref(pb);
     return surf;
 }
@@ -698,29 +694,46 @@ cairo_surface_t* makeShadowMaskOf(double w, double h, const std::function<void(c
 
 // blurredLayer: kept for the callers that draw on a layer surface the compositor blurs; MangoWC's blur follows the window rules, not
 // every pixel, so the card keeps its shadow there.
+struct ShadowCacheEntry {
+    int w = 0, h = 0, rTenths = 0;
+    size_t bytes = 0;
+    cairo_surface_t* surf = nullptr;
+};
+std::vector<ShadowCacheEntry> g_shadowCache;
+size_t g_shadowCacheBytes = 0;
+
+void clearShadowMaskCache() {
+    for (auto& e : g_shadowCache)
+        if (e.surf) cairo_surface_destroy(e.surf);
+    g_shadowCache.clear();
+    g_shadowCacheBytes = 0;
+}
+
 cairo_surface_t* makeShadowMask(double w, double h, double radius, bool = true) {
-    struct Entry {
-        int w = 0, h = 0, rTenths = 0;
-        cairo_surface_t* surf = nullptr;
-    };
-    static std::vector<Entry> cache;
+    constexpr size_t kMaxEntries = 4;
+    constexpr size_t kMaxBytes = 1024 * 1024;
     const int wi = static_cast<int>(w), hi = static_cast<int>(h), rt = static_cast<int>(std::llround(radius * 10));
-    for (size_t i = 0; i < cache.size(); i++) {
-        if (cache[i].w == wi && cache[i].h == hi && cache[i].rTenths == rt) {
-            Entry e = cache[i];
+    for (size_t i = 0; i < g_shadowCache.size(); i++) {
+        if (g_shadowCache[i].w == wi && g_shadowCache[i].h == hi && g_shadowCache[i].rTenths == rt) {
+            ShadowCacheEntry e = g_shadowCache[i];
             if (i != 0) {
-                cache.erase(cache.begin() + static_cast<ptrdiff_t>(i));
-                cache.insert(cache.begin(), e);
+                g_shadowCache.erase(g_shadowCache.begin() + static_cast<ptrdiff_t>(i));
+                g_shadowCache.insert(g_shadowCache.begin(), e);
             }
             return cairo_surface_reference(e.surf);
         }
     }
     cairo_surface_t* surf = makeShadowMaskOf(w, h, [&](cairo_t* cr, double m) { roundedRect(cr, m, m, w, h, radius); });
-    if (cache.size() >= 8) {
-        cairo_surface_destroy(cache.back().surf);
-        cache.pop_back();
+    if (!surf) return nullptr;
+    const size_t bytes = static_cast<size_t>(cairo_image_surface_get_stride(surf)) * static_cast<size_t>(cairo_image_surface_get_height(surf));
+    if (bytes > kMaxBytes) return surf;
+    while (!g_shadowCache.empty() && (g_shadowCache.size() >= kMaxEntries || g_shadowCacheBytes + bytes > kMaxBytes)) {
+        g_shadowCacheBytes -= g_shadowCache.back().bytes;
+        cairo_surface_destroy(g_shadowCache.back().surf);
+        g_shadowCache.pop_back();
     }
-    cache.insert(cache.begin(), {wi, hi, rt, surf});
+    g_shadowCache.insert(g_shadowCache.begin(), {wi, hi, rt, bytes, surf});
+    g_shadowCacheBytes += bytes;
     return cairo_surface_reference(surf);
 }
 
@@ -1044,20 +1057,7 @@ void loadAvatar(App& app) {
     for (const std::string& c : {app.cfg.avatarPicture, pic, homeDir() + "/.face", homeDir() + "/.face.icon"}) {
         if (c.empty() || access(c.c_str(), R_OK) != 0) continue;
         const int size = picturePx(40);  // (painted scaled to its box: decoded at the screen's real pixels)
-        int iw = 0, ih = 0;
-        if (!gdk_pixbuf_get_file_info(c.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) continue;
-        const double sc = std::max(double(size) / iw, double(size) / ih);
-        GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(c.c_str(), std::max(size, int(iw * sc + 0.5)), std::max(size, int(ih * sc + 0.5)), FALSE, nullptr);
-        if (!pb) continue;
-        cairo_surface_t* img = surfaceFromPixbuf(pb);
-        app.avatar = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
-        cairo_t* cr = mkcr(app.avatar);
-        cairo_set_source_surface(cr, img, (size - gdk_pixbuf_get_width(pb)) / 2.0, (size - gdk_pixbuf_get_height(pb)) / 2.0);
-        cairo_paint(cr);
-        cairo_destroy(cr);
-        cairo_surface_destroy(img);
-        g_object_unref(pb);
-        return;
+        if (cairo_surface_t* s = ::loadCover(c, size, size)) { app.avatar = s; return; }
     }
 }
 
@@ -1544,16 +1544,17 @@ void sideM3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* lay
     const Color layer1 = app.color("surface_container_low");
     const Color inactive{onSurfVar.r * 0.45 + layer1.r * 0.55, onSurfVar.g * 0.45 + layer1.g * 0.55, onSurfVar.b * 0.45 + layer1.b * 0.55};
     const double pillX = cx - kM3WsPill / 2, pillY0 = top + (W - kM3WsPill) / 2;
-    cairo_push_group(cr);
-    for (int id = 1; id <= n; id++) {
-        if (!occupied(id)) continue;
-        const double upper = cellY(id) - (occupied(id - 1) ? W / 2 : 0), lower = cellY(id) + W + (occupied(id + 1) ? W / 2 : 0);
+    // Merge contiguous occupied slots so one fill per run gives uniform 0.6 alpha without a full-bar push_group.
+    setSource(cr, container, 0.6);
+    for (int id = 1; id <= n;) {
+        if (!occupied(id)) { id++; continue; }
+        int end = id;
+        while (end + 1 <= n && occupied(end + 1)) end++;
+        const double upper = cellY(id), lower = cellY(end) + W;
         roundedRect(cr, cx - W / 2, upper, W, lower - upper, W / 2);
-        setSource(cr, container);
         cairo_fill(cr);
+        id = end + 1;
     }
-    cairo_pop_group_to_source(cr);
-    cairo_paint_with_alpha(cr, 0.6);
     for (int id = 1; id <= n; id++) {
         if (hit != kHitWs + id) continue;
         roundedRect(cr, cx - kM3WsPill / 2, cellY(id) + (W - kM3WsPill) / 2, kM3WsPill, kM3WsPill, kM3WsPill / 2);
@@ -1572,7 +1573,7 @@ void sideM3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* lay
         setSource(cr, focus, 0.28);
         cairo_fill(cr);
     }
-    PangoFontDescription* nf = pango_font_description_from_string("Sans Bold 11");
+    const PangoFontDescription* nf = cachedFontDesc("Sans Bold 11");
     for (int id = 1; id <= n; id++) {
         if (cairo_surface_t* icon = wsAppIcon(app, wsIdOf(bar, id))) {
             drawWsAppIcon(cr, icon, cx, cellY(id) + W / 2.0, 18);
@@ -1596,7 +1597,6 @@ void sideM3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* lay
             cairo_restore(cr);
         }
     }
-    pango_font_description_free(nf);
 }
 
 constexpr double kMusicDisc = 34;
@@ -2107,6 +2107,7 @@ void drawSide(Bar& bar) {
         cairo_set_matrix(m, &swap);
         drawBarBackground(m, bar);
     });
+    if (bar.paceFrame && !bar.rendering.callback) bar.rendering.requestFrame(bar.surface);
     frameBuf.present(nullptr, bar.surface, buffer, bar.scale);
     refreshBarShadow(bar);
 }
@@ -2540,16 +2541,17 @@ void m3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout,
     const Color layer1 = app.color("surface_container_low");
     const Color inactive{onSurfVar.r * 0.45 + layer1.r * 0.55, onSurfVar.g * 0.45 + layer1.g * 0.55, onSurfVar.b * 0.45 + layer1.b * 0.55};
     const double pillTop = cy - W / 2;
-    cairo_push_group(cr);
-    for (int id = 1; id <= n; id++) {
-        if (!occupied(id)) continue;
-        const double left = cellX(id) - (occupied(id - 1) ? W / 2 : 0), right = cellX(id) + W + (occupied(id + 1) ? W / 2 : 0);
+    // Merge contiguous occupied slots so one fill per run gives uniform 0.6 alpha without a full-bar push_group.
+    setSource(cr, container, 0.6);
+    for (int id = 1; id <= n;) {
+        if (!occupied(id)) { id++; continue; }
+        int end = id;
+        while (end + 1 <= n && occupied(end + 1)) end++;
+        const double left = cellX(id), right = cellX(end) + W;
         roundedRect(cr, left, pillTop, right - left, W, W / 2);
-        setSource(cr, container);
         cairo_fill(cr);
+        id = end + 1;
     }
-    cairo_pop_group_to_source(cr);
-    cairo_paint_with_alpha(cr, 0.6);
     const double pillSlot = std::clamp(bar.wsPill, 1.0, static_cast<double>(std::max(1, wsShown(app))));
     const double pillX = cellX(1) + (pillSlot - 1) * W + (W - kM3WsPill) / 2, pillY = cy - kM3WsPill / 2;
     for (int id = 1; id <= n; id++) {
@@ -2569,7 +2571,7 @@ void m3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout,
         setSource(cr, focus, 0.28);
         cairo_fill(cr);
     }
-    PangoFontDescription* nf = pango_font_description_from_string("Sans Bold 11");
+    const PangoFontDescription* nf = cachedFontDesc("Sans Bold 11");
     for (int id = 1; id <= n; id++) {
         if (cairo_surface_t* icon = wsAppIcon(app, wsIdOf(bar, id))) {
             drawWsAppIcon(cr, icon, cellX(id) + W / 2.0, cy, 18);
@@ -2593,7 +2595,6 @@ void m3WsPaint(cairo_t* cr, const App& app, const Bar& bar, PangoLayout* layout,
             cairo_restore(cr);
         }
     }
-    pango_font_description_free(nf);
     pango_layout_set_font_description(layout, font);
 }
 
@@ -2622,7 +2623,7 @@ void draw(Bar& bar) {
     drawGroupCells(cr, bar);
 
     PangoLayout* layout = pango_cairo_create_layout(cr);
-    PangoFontDescription* font = pango_font_description_from_string("Sans Bold 13");
+    const PangoFontDescription* font = cachedFontDesc("Sans Bold 13");
     pango_layout_set_font_description(layout, font);
 
     int tw = 0, th = 0;
@@ -2630,7 +2631,7 @@ void draw(Bar& bar) {
     if (hasSlot(bar, "workspaces")) {
         const bool hov = app.hoverBar == &bar;
         const Hit hit = hov ? hitTest(bar, app.pointerX, app.pointerY) : HitNone;
-        PangoFontDescription* numFont = pango_font_description_from_string("Sans Bold 11");
+        const PangoFontDescription* numFont = cachedFontDesc("Sans Bold 11");
         const int wsCount = wsVisibleCount(bar);
         const double regularWidth = wsTotalW(app, bar);
         const WsPlacement placement = wsPlacement(bar, regularWidth, false);
@@ -2750,7 +2751,6 @@ void draw(Bar& bar) {
                 cairo_fill(cr);
             }
         }
-        pango_font_description_free(numFont);
         if (placement.showOverlay) {
             blurSpecialWorkspaceUnderlay(cr);
             cairo_restore(cr);
@@ -2820,8 +2820,8 @@ void draw(Bar& bar) {
         if (musicHasText(app)) {
             const std::string artistText = musicArtistShown(app), titleText = musicTitleShown(app);
             const double tx = mx + cov + kMusicGap;
-            PangoFontDescription* small = pango_font_description_from_string(kArtistFont);
-            PangoFontDescription* titleFont = pango_font_description_from_string(kTitleFont);
+            const PangoFontDescription* small = cachedFontDesc(kArtistFont);
+            const PangoFontDescription* titleFont = cachedFontDesc(kTitleFont);
             pango_layout_set_width(layout, musicTextColW(app) * PANGO_SCALE);
             pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_END);
             const Color titleInk = framed ? ink : app.color(app.musicStatus == "Playing" ? "on_surface" : "on_surface_variant");
@@ -2858,8 +2858,6 @@ void draw(Bar& bar) {
             pango_layout_set_width(layout, -1);
             pango_layout_set_ellipsize(layout, PANGO_ELLIPSIZE_NONE);
             pango_layout_set_font_description(layout, font);
-            pango_font_description_free(small);
-            pango_font_description_free(titleFont);
         }
 
         const double cx = mx + musicCtrlX(app);
@@ -3008,7 +3006,7 @@ void draw(Bar& bar) {
             const double inkL = iconInkInset(icon, static_cast<int>(kBatIcon), false), inkW = kBatIcon - inkL - iconInkInset(icon, static_cast<int>(kBatIcon), true);
             if (bs != "text") drawIcon(cr, icon, bx + (showPct ? kBatInkPad : (bw - inkW) / 2.0) - inkL, by + (bhgt - kBatIcon) / 2.0, kBatIcon, ink);
             if (showPct) {
-                PangoFontDescription* f = pango_font_description_from_string("Sans Bold 10");
+                const PangoFontDescription* f = cachedFontDesc("Sans Bold 10");
                 int tw = 0, th = 0;
                 pango_layout_set_font_description(layout, f);
                 pango_layout_set_text(layout, (std::to_string(pct) + "%").c_str(), -1);
@@ -3017,7 +3015,6 @@ void draw(Bar& bar) {
                 cairo_move_to(cr, bs == "text" ? bx + (bw - tw) / 2.0 : bx + kBatInkPad + inkW + kBatGap, by + (bhgt - th) / 2.0);
                 pango_cairo_show_layout(cr, layout);
                 pango_layout_set_font_description(layout, font);
-                pango_font_description_free(f);
             }
         }
     }
@@ -3053,7 +3050,7 @@ void draw(Bar& bar) {
                 cairo_fill(cr);
             }
         } else if (vs == "percent") {
-            PangoFontDescription* f = pango_font_description_from_string("Sans Bold 10");
+            const PangoFontDescription* f = cachedFontDesc("Sans Bold 10");
             int tw = 0, th = 0;
             pango_layout_set_font_description(layout, f);
             pango_layout_set_text(layout, (std::to_string(app.volume) + "%").c_str(), -1);
@@ -3062,7 +3059,6 @@ void draw(Bar& bar) {
             cairo_move_to(cr, vx + ve / 2 + 26 + (vw - 30 - ve - tw) / 2.0, vy + (vhgt - th) / 2.0);
             pango_cairo_show_layout(cr, layout);
             pango_layout_set_font_description(layout, font);
-            pango_font_description_free(f);
         }
     }
 
@@ -3076,7 +3072,7 @@ void draw(Bar& bar) {
             if (app.cfg.resValue && resLook != "bars") {
                 char vb[8];
                 std::snprintf(vb, sizeof vb, "%d", static_cast<int>(std::lround(std::clamp(ri.pct, 0.0, 1.0) * 100)));
-                PangoFontDescription* f = pango_font_description_from_string("Sans Bold 10");
+                const PangoFontDescription* f = cachedFontDesc("Sans Bold 10");
                 pango_layout_set_font_description(layout, f);
                 pango_layout_set_text(layout, vb, -1);
                 int vw = 0, vh = 0;
@@ -3086,7 +3082,6 @@ void draw(Bar& bar) {
                 cairo_move_to(cr, vx, (bar.height - vh) / 2.0);
                 pango_cairo_show_layout(cr, layout);
                 pango_layout_set_font_description(layout, font);
-                pango_font_description_free(f);
             }
             x += one + val + 6;
         }
@@ -3208,7 +3203,7 @@ void draw(Bar& bar) {
             if (any) {
                 char cnt[8];
                 std::snprintf(cnt, sizeof cnt, "%d", app.notifCount > 99 ? 99 : app.notifCount);
-                PangoFontDescription* bf = pango_font_description_from_string("Sans Bold 7");
+                const PangoFontDescription* bf = cachedFontDesc("Sans Bold 7");
                 pango_layout_set_font_description(layout, bf);
                 pango_layout_set_text(layout, cnt, -1);
                 pango_layout_get_pixel_size(layout, &tw, &th);
@@ -3222,7 +3217,6 @@ void draw(Bar& bar) {
                 cairo_move_to(cr, badgeX + (badgeW - tw) / 2.0, badgeY + (badgeH - th) / 2.0);
                 pango_cairo_show_layout(cr, layout);
                 pango_layout_set_font_description(layout, font);
-                pango_font_description_free(bf);
             }
         } else if (style == "count") {  // the bell, with the number on a small ball at the top corner
             if (nh) {
@@ -3234,7 +3228,7 @@ void draw(Bar& bar) {
             if (any) {
                 char cnt[8];
                 std::snprintf(cnt, sizeof cnt, "%d", app.notifCount > 99 ? 99 : app.notifCount);
-                PangoFontDescription* bf = pango_font_description_from_string("Sans Bold 7");
+                const PangoFontDescription* bf = cachedFontDesc("Sans Bold 7");
                 pango_layout_set_font_description(layout, bf);
                 pango_layout_set_text(layout, cnt, -1);
                 pango_layout_get_pixel_size(layout, &tw, &th);
@@ -3248,7 +3242,6 @@ void draw(Bar& bar) {
                 cairo_move_to(cr, badgeX + (badgeW - tw) / 2.0, badgeY + (badgeH - th) / 2.0);
                 pango_cairo_show_layout(cr, layout);
                 pango_layout_set_font_description(layout, font);
-                pango_font_description_free(bf);
             }
         } else if (style == "plain" || style == "dot") {
             if (nh) {
@@ -3312,7 +3305,6 @@ void draw(Bar& bar) {
         drawIcon(cr, isL ? "magnifer" : isT ? "ruler-pen" : "power", bx + (bw - 18) / 2.0, by + (box - 18) / 2.0, 18, ink, sh);
     }
 
-    pango_font_description_free(font);
     g_object_unref(layout);
     if (!app.cfg.barBackground) popWithShadow(cr, app);
     else cairo_restore(cr);
@@ -3324,6 +3316,7 @@ void draw(Bar& bar) {
     const std::string bsig = "bar:" + barShapeSig(bar, static_cast<int>(bar.width), totalH);
     updateBlurRegionCached(app, bar.surface, bar.blur, bsig, bar.width, totalH, [&](cairo_t* m) { drawBarBackground(m, bar); });
 
+    if (bar.paceFrame && !bar.rendering.callback) bar.rendering.requestFrame(bar.surface);
     frameBuf.present(nullptr, bar.surface, buffer, bar.scale);
     refreshBarShadow(bar);
 }

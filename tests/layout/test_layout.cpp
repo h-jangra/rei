@@ -110,6 +110,72 @@ int main() {
         CHECK(!popTick(p, t0 + std::chrono::milliseconds(270), moving));
         CHECK(p.phase == kPopGone && p.reveal == 0.0);
         CHECK(popTick(p, t0 + std::chrono::milliseconds(350), moving));
+        // Rapid reversal during boing overshoot settles smoothly back toward 1.0 without snapping.
+        popStart(p);
+        p.animStart = t0;
+        popTick(p, t0 + std::chrono::milliseconds(195), moving);
+        CHECK(p.phase == kPopIn && p.reveal > 1.05 && p.reveal < 1.09);
+        const double peakRev = p.reveal;
+        CHECK(popRetract(p, t0 + std::chrono::milliseconds(195)));
+        popTick(p, t0 + std::chrono::milliseconds(215), moving);
+        CHECK(p.phase == kPopOut && p.reveal < peakRev && p.reveal > 0.0);
+        const double dipRev = p.reveal;
+        popReverse(p, t0 + std::chrono::milliseconds(215));
+        CHECK(p.vel >= 0.0);
+        popTick(p, t0 + std::chrono::milliseconds(235), moving);
+        CHECK(std::isfinite(p.reveal) && std::fabs(p.reveal - 1.0) <= std::fabs(dipRev - 1.0) + 1e-6);
+        // Rapid reversal from mid-close (< 1.0) rises smoothly back toward 1.0.
+        p.phase = kPopOpen; p.reveal = 1.0; p.vel = 0.0;
+        CHECK(popRetract(p, t0));
+        popTick(p, t0 + std::chrono::milliseconds(110), moving);
+        CHECK(p.phase == kPopOut && p.reveal < 0.8 && p.reveal > 0.0);
+        const double lowRev = p.reveal;
+        popReverse(p, t0 + std::chrono::milliseconds(110));
+        popTick(p, t0 + std::chrono::milliseconds(130), moving);
+        CHECK(std::isfinite(p.reveal) && p.reveal > lowRev);
+        // Multi-frame popTick must match single-shot analytical evaluation at both 60 Hz and 144 Hz.
+        {
+            const auto sampleAt = [&](int hz, int targetMs) {
+                PopAnim s;
+                popStart(s);
+                s.animStart = t0;
+                const double stepUs = 1e6 / hz;
+                for (double us = stepUs; us < targetMs * 1000.0; us += stepUs)
+                    popTick(s, t0 + std::chrono::microseconds(static_cast<long>(us)), moving);
+                popTick(s, t0 + std::chrono::milliseconds(targetMs), moving);
+                return s.reveal;
+            };
+            PopAnim exact;
+            popStart(exact);
+            exact.animStart = t0;
+            popTick(exact, t0 + std::chrono::milliseconds(42), moving);
+            const double r60 = sampleAt(60, 42);
+            const double r144 = sampleAt(144, 42);
+            CHECK(std::fabs(r60 - exact.reveal) < 1e-12);
+            CHECK(std::fabs(r144 - exact.reveal) < 1e-12);
+            CHECK(exact.reveal > 0.24 && exact.reveal < 0.28);
+            // Mid-flight reversal keeps segment-start v0 immutable across frames.
+            PopAnim revA, revB;
+            popStart(revA); revA.animStart = t0;
+            popTick(revA, t0 + std::chrono::milliseconds(60), moving);
+            popReverse(revA, t0 + std::chrono::milliseconds(60));
+            CHECK(revA.v0 > 0.0 && revA.vel == revA.v0);
+            revB = revA;
+            for (int ms : {70, 80, 90, 100})
+                popTick(revA, t0 + std::chrono::milliseconds(ms), moving);
+            popTick(revB, t0 + std::chrono::milliseconds(100), moving);
+            CHECK(std::fabs(revA.reveal - revB.reveal) < 1e-12);
+        }
+        // Disabled animations settle immediately even at dt == 0 with no settle delay.
+        g_animEnabled = 0;
+        popStart(p);
+        p.animStart = t0;
+        popTick(p, t0, moving);
+        CHECK(p.phase == kPopOpen && p.reveal == 1.0 && p.vel == 0.0);
+        CHECK(popRetract(p, t0));
+        CHECK(popTick(p, t0, moving));
+        CHECK(p.phase == kPopGone && p.reveal == 0.0 && p.vel == 0.0);
+        g_animEnabled = 1;
     }
     // Island spring: underdamped for boing, critically damped otherwise, speed-scaled.
     {

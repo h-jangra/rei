@@ -1910,7 +1910,7 @@ std::chrono::steady_clock::time_point clockWake(const App& app) {
     const auto now = std::chrono::steady_clock::now();
     if (app.timer.running) when = std::min(when, app.timer.end);
     if (app.clockP.open()) {
-        if (app.clockP.ta.moving()) when = std::min(when, now + std::chrono::milliseconds(16));
+        if (app.clockP.ta.moving()) when = std::min(when, now + std::chrono::milliseconds(frameStepMs(app)));
         if (app.clockP.phase != kPopOpen) when = std::min(when, popWake(app.clockP.phase, app.clockP.settleAt, now, frameStepMs(app)));
         else if (app.clockP.kind == 1 && app.clockP.wxRefreshing) when = std::min(when, now + std::chrono::milliseconds(33));
         else if (app.clockP.kind == 0 && app.clockP.tab == 2 && app.timer.running) when = std::min(when, now + std::chrono::milliseconds(200));

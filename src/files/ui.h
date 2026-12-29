@@ -251,16 +251,12 @@ void drawCrumbs(cairo_t* cr, const Rect& r) {
 
 // The search button grows into its field and back (the same spring as the search in Settings).
 void stepSearchSpring(double dt) {
-    constexpr double kStiffness = 900, kDamping = 46, kStep = 1.0 / 240;
+    constexpr double kStiffness = 900, kDamping = 46;
     const double target = g.searchOpen ? 1.0 : 0.0;
+    if (!rei::anim::g_config.enabled) { g.searchT = target; g.searchV = 0; return; }
     if (g.searchT == target && g.searchV == 0) return;
-    for (double left = std::min(dt, 0.1); left > 0; left -= kStep) {
-        const double h = std::min(kStep, left);
-        g.searchV += (kStiffness * (target - g.searchT) - kDamping * g.searchV) * h;
-        g.searchT += g.searchV * h;
-    }
-    if (std::fabs(target - g.searchT) < 0.001 && std::fabs(g.searchV) < 0.02) { g.searchT = target; g.searchV = 0; }
-    else g.animating = true;
+    if (rei::anim::stepSpring(g.searchT, g.searchV, target, dt * rei::anim::g_config.speed, kStiffness, kDamping, 0.001, 0.02))
+        g.animating = true;
 }
 
 void drawHeader(cairo_t* cr, int W) {

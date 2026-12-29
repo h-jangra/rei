@@ -684,6 +684,7 @@ bool loadConfig(App& app) {
     g_animEnabled = next.animEnabled;
     g_animSpeed = next.animSpeed;
     g_animStyle = next.animStyle;
+    rei::anim::setConfig(g_animEnabled != 0, g_animSpeed);
     return changed;
 }
 
@@ -1372,6 +1373,7 @@ std::string setConfig(App& app, const std::string& key, const std::string& value
     g_animEnabled = app.cfg.animEnabled;
     g_animSpeed = app.cfg.animSpeed;
     g_animStyle = app.cfg.animStyle;
+    rei::anim::setConfig(g_animEnabled != 0, g_animSpeed);
     applyUiBackground(app);
     saveConfig(app);
     return "";
@@ -1421,43 +1423,18 @@ void setSource(cairo_t* cr, const Color& c, double a = 1.0) { cairo_set_source_r
 
 // gdk_cairo_set_source_pixbuf lives in GTK; convert RGB(A) -> premultiplied ARGB by hand.
 cairo_surface_t* surfaceFromPixbuf(const GdkPixbuf* pb) {
-    const int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb);
-    const int nch = gdk_pixbuf_get_n_channels(pb), prs = gdk_pixbuf_get_rowstride(pb);
-    const guchar* px = gdk_pixbuf_get_pixels(pb);
-    cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, pw, ph);
+    if (!pb) return nullptr;
+    cairo_surface_t* img = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, gdk_pixbuf_get_width(pb), gdk_pixbuf_get_height(pb));
     if (!surfOk(img)) { cairo_surface_destroy(img); return nullptr; }
-    unsigned char* dst = cairo_image_surface_get_data(img);
-    const int drs = cairo_image_surface_get_stride(img);
-    for (int y = 0; y < ph; y++) {
-        const guchar* sp = px + y * prs;
-        uint32_t* dp = reinterpret_cast<uint32_t*>(dst + y * drs);
-        for (int x = 0; x < pw; x++, sp += nch) {
-            const uint32_t a = nch == 4 ? sp[3] : 255;
-            dp[x] = (a << 24) | ((sp[0] * a / 255) << 16) | ((sp[1] * a / 255) << 8) | (sp[2] * a / 255);
-        }
-    }
-    cairo_surface_mark_dirty(img);
+    blitPixbufArgb32(img, pb, 0, 0);
     return img;
 }
 
 void loadCover(App& app, const std::string& path) {
     if (app.musicArt) { cairo_surface_destroy(app.musicArt); app.musicArt = nullptr; }
-    int iw = 0, ih = 0;
-    if (path.empty() || !gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) return;
+    if (path.empty()) return;
     const int art = picturePx(kMusicArt);  // (painted scaled to its box: decoded at the screen's real pixels)
-    const double scale = std::max(double(art) / iw, double(art) / ih);
-    GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(
-        path.c_str(), std::max(art, int(iw * scale + 0.5)), std::max(art, int(ih * scale + 0.5)), FALSE, nullptr);
-    if (!pb) return;
-    cairo_surface_t* img = surfaceFromPixbuf(pb);
-    if (!img) { g_object_unref(pb); return; }
-    app.musicArt = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, art, art);
-    cairo_t* cr = mkcr(app.musicArt);
-    cairo_set_source_surface(cr, img, (art - gdk_pixbuf_get_width(pb)) / 2.0, (art - gdk_pixbuf_get_height(pb)) / 2.0);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    cairo_surface_destroy(img);
-    g_object_unref(pb);
+    app.musicArt = ::loadCover(path, art, art);
 }
 
 void shapePath(cairo_t* cr, const std::string& name, double x, double y, double size);
@@ -1490,6 +1467,17 @@ void paintWallpaperCover(cairo_t* cr, const std::string& path, int w, int h) {
     const double scale = std::max(double(pw) / iw, double(ph) / ih);
     GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(pw, int(iw * scale + 0.5)), std::max(ph, int(ih * scale + 0.5)), FALSE, nullptr);
     if (!pb) return;
+    cairo_surface_t* target = cairo_get_target(cr);
+    cairo_matrix_t mat;
+    cairo_get_matrix(cr, &mat);
+    const bool identity = mat.xx == 1 && mat.yy == 1 && mat.xy == 0 && mat.yx == 0 && mat.x0 == 0 && mat.y0 == 0;
+    if (identity && !gdk_pixbuf_get_has_alpha(pb) && cairo_surface_get_type(target) == CAIRO_SURFACE_TYPE_IMAGE &&
+        cairo_image_surface_get_format(target) == CAIRO_FORMAT_ARGB32 &&
+        cairo_image_surface_get_width(target) == pw && cairo_image_surface_get_height(target) == ph) {
+        blitPixbufArgb32(target, pb, (pw - gdk_pixbuf_get_width(pb)) / 2, (ph - gdk_pixbuf_get_height(pb)) / 2);
+        g_object_unref(pb);
+        return;
+    }
     cairo_surface_t* img = surfaceFromPixbuf(pb);
     if (!img) { g_object_unref(pb); return; }
     cairo_surface_set_device_scale(img, ds, ds);

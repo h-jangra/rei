@@ -162,25 +162,10 @@ wl_buffer* popupFrameBuffer(App& app, PopupFrame& f) {
 void popupFramePresent(wl_surface* surface, wl_buffer* buffer, PopupFrame& f) { f.buffer.present(f.rendering, surface, buffer, *f.scale); }
 
 void popupCardPaint(App& app, cairo_t* cr, int cardW, int cardH, double radius) {
-    struct CachedShadow { int w = 0, h = 0; double r = -1; cairo_surface_t* surf = nullptr; };
-    static CachedShadow cache[4];
-    static int nextEvict = 0;
-    cairo_surface_t* shadow = nullptr;
-    for (auto& c : cache) {
-        if (c.surf && c.w == cardW && c.h == cardH && c.r == radius) { shadow = c.surf; break; }
-    }
-    if (!shadow) {
-        shadow = makeShadowMask(cardW, cardH, radius);
-        if (shadow) {
-            auto& slot = cache[nextEvict];
-            nextEvict = (nextEvict + 1) % 4;
-            if (slot.surf) cairo_surface_destroy(slot.surf);
-            slot = {cardW, cardH, radius, shadow};
-        }
-    }
-    if (shadow) {
+    if (cairo_surface_t* shadow = makeShadowMask(cardW, cardH, radius)) {
         setSource(cr, app.color("shadow"), 0.3);
         cairo_mask_surface(cr, shadow, -kLaunShadow, -kLaunShadow + 2);
+        cairo_surface_destroy(shadow);
     }
     cairo_save(cr);
     roundedRect(cr, 0, 0, cardW, cardH, radius);
@@ -510,19 +495,19 @@ void dmStepSprings() {
     const auto now = std::chrono::steady_clock::now();
     const double dt = g_dmSpringLast == std::chrono::steady_clock::time_point{} ? 0.016 : std::min(0.1, std::chrono::duration<double>(now - g_dmSpringLast).count());
     g_dmSpringLast = now;
-    constexpr double kStiffness = 900, kDamping = 46, kSubStep = 1.0 / 240;
     g_dmSpringsMoving = false;
+    if (!g_animEnabled) {
+        for (auto& [id, a] : g_dmSprings) { a.x = a.target; a.v = 0; }
+        return;
+    }
+    const double speed = g_animSpeed / 100.0;
+    const double k = 900 * speed * speed, c = 46 * speed;
     for (auto& [id, a] : g_dmSprings) {
-        if (std::fabs(a.target - a.x) < 0.0008 && std::fabs(a.v) < 0.01) { a.x = a.target; a.v = 0; continue; }
-        for (double left = dt; left > 1e-9; left -= kSubStep) {
-            const double h = std::min(kSubStep, left);
-            a.v += (kStiffness * (a.target - a.x) - kDamping * a.v) * h;
-            a.x += a.v * h;
-        }
-        g_dmSpringsMoving = true;
+        if (rei::anim::stepSpring(a.x, a.v, a.target, dt, k, c, 0.0008, 0.01)) g_dmSpringsMoving = true;
     }
 }
 double dmSpring(int id, double target) {
+    if (!g_animEnabled) { g_dmSprings[id] = {target, 0, target}; return target; }
     auto it = g_dmSprings.find(id);
     if (it == g_dmSprings.end()) { g_dmSprings[id] = {target, 0, target}; return target; }
     if (it->second.target != target) { it->second.target = target; g_dmSpringsMoving = true; }
@@ -981,7 +966,7 @@ std::chrono::steady_clock::time_point desktopMenuWake(const App& app) {
     if (!D.open() || !D.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
     const auto wake = popWake(D.anim.phase, D.anim.settleAt, now, frameStepMs(app));
-    if (D.carMoving || D.animating || (D.subShown && D.subAnim.phase == kPopIn)) return std::min(wake, now + std::chrono::milliseconds(16));
+    if (D.carMoving || D.animating || (D.subShown && D.subAnim.phase == kPopIn)) return std::min(wake, now + std::chrono::milliseconds(frameStepMs(app)));
     return wake;
 }
 

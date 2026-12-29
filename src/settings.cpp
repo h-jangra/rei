@@ -5,6 +5,7 @@
 #include "hotcorners.h"
 #include "uimetric.h"
 #include "oled.h"
+#include "anim.h"
 #include "bubble.h"
 #include "elastic.h"
 #include "tabanim.h"
@@ -867,6 +868,7 @@ void loadConfig() {
         g.iconStyle = st == "line-duotone" ? "line-duotone" : "filled-color";
     }
     loadColors();
+    rei::anim::setConfig(g.val["animEnabled"] != "0", std::atof(g.val["animSpeed"].c_str()));
     if (g_profPic != (g.val.count("avatarPicture") ? g.val["avatarPicture"] : "") || g_profName != (g.val.count("displayName") ? g.val["displayName"] : "")) loadProfile();
 }
 
@@ -1656,6 +1658,8 @@ void sendSet(const std::string& key, const std::string& value) {
     if (isMangoKey(key)) { mangoSend(key, value); g.dirty = true; return; }
     g.val[key] = value;
     ipc("set " + key + " " + (value.empty() ? "-" : value));
+    if (key == "animEnabled" || key == "animSpeed")
+        rei::anim::setConfig(g.val["animEnabled"] != "0", std::atof(g.val["animSpeed"].c_str()));
 
     if ((key == "dynamicIsland" || key == "barStyle") && edCenterLocked()) g.lay[1].clear();
     if (key == "fontFamily" || key == "fontWeightText" || key == "fontWeightTitle") {  // live: this window changes at once, the shell gets the same setting
@@ -2191,25 +2195,23 @@ struct SpringAnim { double x = 0, v = 0, target = 0; };
 std::map<std::string, SpringAnim> g_springs;
 bool g_springsMoving = false;
 double springValue(const std::string& key, double target) {
+    if (!rei::anim::g_config.enabled) { g_springs[key] = {target, 0, target}; return target; }
     auto it = g_springs.find(key);
     if (it == g_springs.end()) { g_springs[key] = {target, 0, target}; return target; }
     if (it->second.target != target) { it->second.target = target; g_springsMoving = true; }
     return it->second.x;
 }
 bool stepSprings(double dt) {
+    if (!rei::anim::g_config.enabled) {
+        for (auto& [key, a] : g_springs) { a.x = a.target; a.v = 0; }
+        g_springsMoving = false;
+        return false;
+    }
     constexpr double kStiffness = 900, kDamping = 46;
-    dt = std::min(dt, 1.0 / 30);
-    // Large Euler steps can make the highlight oscillate instead of settling.
-    const int steps = std::max(1, static_cast<int>(std::ceil(dt * 120)));
-    const double step = dt / steps;
+    const double sdt = dt * rei::anim::g_config.speed;
     bool moving = false;
     for (auto& [key, a] : g_springs) {
-        if (std::fabs(a.target - a.x) < 0.0008 && std::fabs(a.v) < 0.01) { a.x = a.target; a.v = 0; continue; }
-        for (int i = 0; i < steps; ++i) {
-            a.v += (kStiffness * (a.target - a.x) - kDamping * a.v) * step;
-            a.x += a.v * step;
-        }
-        moving = true;
+        if (rei::anim::stepSpring(a.x, a.v, a.target, sdt, kStiffness, kDamping, 0.0008, 0.01)) moving = true;
     }
     g_springsMoving = moving;
     return moving;
@@ -6113,8 +6115,11 @@ int main() {
         }
         static Clock::time_point lastPill = before;
         if (g.pillA != g.pillTarget) {
-            const double step = std::min(0.1, std::chrono::duration<double>(before - lastPill).count()) / 0.2;
-            g.pillA = g.pillA < g.pillTarget ? std::min(g.pillTarget, g.pillA + step) : std::max(g.pillTarget, g.pillA - step);
+            if (!rei::anim::g_config.enabled) g.pillA = g.pillTarget;
+            else {
+                const double step = std::min(0.1, std::chrono::duration<double>(before - lastPill).count()) * rei::anim::g_config.speed / 0.2;
+                g.pillA = g.pillA < g.pillTarget ? std::min(g.pillTarget, g.pillA + step) : std::max(g.pillTarget, g.pillA - step);
+            }
             g.dirty = true;
         }
         lastPill = before;
@@ -6130,11 +6135,11 @@ int main() {
         }
         lastSpring = before;  // (also while idle: the first step of the next spring starts from a real frame, not a stale one)
         if (!g_splitOpen.empty() && g_splitT < 1) {
-            g_splitT = std::min(1.0, std::chrono::duration<double>(now - g_splitStart).count() / 0.14);
+            g_splitT = rei::anim::g_config.enabled ? std::min(1.0, std::chrono::duration<double>(now - g_splitStart).count() * rei::anim::g_config.speed / 0.14) : 1.0;
             g.dirty = true;
         }
         if (g.animT < 1) {
-            g.animT = std::min(1.0, std::chrono::duration<double>(now - g.animStart).count() / 0.20);
+            g.animT = rei::anim::g_config.enabled ? std::min(1.0, std::chrono::duration<double>(now - g.animStart).count() * rei::anim::g_config.speed / 0.20) : 1.0;
             g.dirty = true;
             if (g.animT >= 1) motion();
         }

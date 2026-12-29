@@ -78,8 +78,5 @@ void morphPath(cairo_t* cr, const std::string& a, const std::string& b, double e
 constexpr double kMorphSeconds = 0.32;
 // A spring: it goes past the target a little and settles (the same overshoot as the tab menu of the Tools window).
 double morphEase(double t) {
-    t = std::clamp(t, 0.0, 1.0);
-    constexpr double c1 = 3.6, c3 = c1 + 1;
-    const double u = t - 1;
-    return 1 + c3 * u * u * u + c1 * u * u;
+    return rei::anim::easeOutBack(t, 1.45);
 }

@@ -352,6 +352,11 @@ void closeNotifPanel(App& app) {
     wl_surface_destroy(P.surface);
     if (P.shadow) cairo_surface_destroy(P.shadow);
     P = NotifPanel{};
+    if (!app.np.open()) {
+        for (auto& [k, surf] : app.np.icons)
+            if (surf) cairo_surface_destroy(surf);
+        app.np.icons.clear();
+    }
     app.onPanel = false;
     app.repeatKey = 0;
     updateCursor(app);
@@ -446,7 +451,7 @@ std::chrono::steady_clock::time_point notifPanelWake(const App& app) {
     const NotifPanel& P = app.panel;
     if (!P.open() || !P.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now(), wake = popWake(P.anim.phase, P.anim.settleAt, now, frameStepMs(app));
-    return P.band.busy() ? std::min(wake, now + std::chrono::milliseconds(16)) : wake;
+    return P.band.busy() ? std::min(wake, now + std::chrono::milliseconds(frameStepMs(app))) : wake;
 }
 
 void alarmStop();  // (14u_timers.inc)

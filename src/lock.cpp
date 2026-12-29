@@ -1,4 +1,5 @@
 #include <cairo.h>
+#include "anim.h"
 #include "identity.h"
 #include "oled.h"
 #include "shapes.h"
@@ -1062,16 +1063,11 @@ void paintFrame(cairo_t* cr, int W, int H, const std::string& connector = {}) {
 }
 
 // ---- how the lock screen comes in and goes out (cfg lockAnimation) ----------------------------------------------------------------
-double easeOutCubic(double t) {
-    t = std::clamp(t, 0.0, 1.0);
-    return 1 - (1 - t) * (1 - t) * (1 - t);
-}
+double easeOutCubic(double t) { return rei::anim::easeOutCubic(t); }
 
 // Zoom comes in with a short rebound and settles back.
 double easeOutBack(double t) {
-    const double c1 = g.classicAnimation ? 1.0 : 0.75, c3 = c1 + 1;
-    t = std::clamp(t, 0.0, 1.0) - 1;
-    return 1 + c3 * t * t * t + c1 * t * t;
+    return rei::anim::easeOutBack(t, g.classicAnimation ? 1.0 : 0.75);
 }
 
 double entryOpen(double t) {

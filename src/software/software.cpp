@@ -1,6 +1,7 @@
 // Software: the software store of the shell. A window of its own (a separate program, like Player, Files, Text, Images and Videos): apps from Flathub,
 // the apps of Flatpak and the packages of the Void Linux (xbps) repositories, found in one place, with their updates. No toolkit.
 //   rei-software     the window; the sources are chosen in its own Settings tab
+#include "../anim.h"
 #include "../wheel.h"
 #include <cairo.h>
 #include <fcntl.h>
@@ -110,6 +111,9 @@ struct App {
     hidpi::SurfaceScale scale;
     Buffer buffers[3];
     int width = kDefaultW, height = kDefaultH;
+    int refreshHz = 0;
+    struct OutputInfo { wl_output* output = nullptr; uint32_t name = 0; int hz = 0; };
+    std::vector<std::unique_ptr<OutputInfo>> outputs;
     bool configured = false, running = true, dirty = true;
 
     xkb_context* xkbCtx = nullptr;

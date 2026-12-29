@@ -3,7 +3,7 @@ constexpr double kAmW = 360, kAmPad = 16, kAmRadius = uimetric::kWindow, kAmGap 
 constexpr double kAmHeadBlockH = 48, kAmHeadGap = 14, kAmTabH = 44, kAmLabelH = 32, kAmNoteH = 56;
 constexpr double kAmCardTopH = 72, kAmSliderRowH = 44, kAmCardBottom = 6, kAmCardGap = 8, kAmCardRadius = uimetric::kControl;
 constexpr double kAmMuteBox = 36, kAmPctW = 52, kAmSliderInset = 6, kAmScrollStep = 48, kAmScreenMargin = 160, kAmMaxH = 640;
-constexpr double kAmSpringK = 180, kAmSpringC = 14, kAmSubStep = 1.0 / 240, kAmSlide = 14;
+constexpr double kAmSpringK = 180, kAmSpringC = 16, kAmSlide = 14;
 
 enum AmAlign { kAmLeft, kAmRight, kAmCenter };
 
@@ -426,19 +426,18 @@ double amShownH(const AudioMenu& A) {
 }
 
 void amStep(AudioMenu& A, std::chrono::steady_clock::time_point now) {
+    if (!g_animEnabled) {
+        A.viewH = A.cardH;
+        A.viewV = 0;
+        A.ta.snap(A.ta.tab);
+        A.prevItems.clear();
+        A.layoutMoving = false;
+        A.stepLast = now;
+        return;
+    }
     const double dt = A.layoutMoving ? std::min(0.1, std::chrono::duration<double>(now - A.stepLast).count()) : 0.016;
     A.stepLast = now;
-    bool moving = false;
-    auto spring = [&](double& x, double& v, double target, double eps, double epsV) {
-        if (std::fabs(target - x) < eps && std::fabs(v) < epsV) { x = target; v = 0; return; }
-        for (double left = dt; left > 1e-9; left -= kAmSubStep) {
-            const double h = std::min(kAmSubStep, left);
-            v += (kAmSpringK * (target - x) - kAmSpringC * v) * h;
-            x += v * h;
-        }
-        moving = true;
-    };
-    spring(A.viewH, A.viewV, A.cardH, 0.3, 2.0);
+    bool moving = rei::anim::stepSpring(A.viewH, A.viewV, A.cardH, dt, kAmSpringK, kAmSpringC, 0.3, 2.0);
     const bool wasFading = A.ta.fading;
     if (A.ta.step(dt)) moving = true;
     if (wasFading && !A.ta.fading) A.prevItems.clear();
@@ -674,7 +673,7 @@ void tickAudioMenu(App& app, std::chrono::steady_clock::time_point now) {
     if (!A.open() || !A.configured) return;
     bool moving = false;
     if (popTick(A.anim, now, moving)) { closeAudioMenu(app); return; }
-    if (A.band.step() || moving || (A.layoutMoving && now - A.stepLast >= std::chrono::milliseconds(8))) drawAudioMenu(app);
+    if (A.band.step() || moving || (A.layoutMoving && now - A.stepLast >= std::chrono::milliseconds(std::max(1, frameStepMs(app) - 1)))) drawAudioMenu(app);
 }
 
 std::chrono::steady_clock::time_point audioWake(const App& app) {
@@ -682,7 +681,7 @@ std::chrono::steady_clock::time_point audioWake(const App& app) {
     if (!A.open() || !A.configured) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
     const auto wake = popWake(A.anim.phase, A.anim.settleAt, now, frameStepMs(app));
-    return A.layoutMoving || A.band.over != 0 ? std::min(wake, now + std::chrono::milliseconds(16)) : wake;
+    return A.layoutMoving || A.band.over != 0 ? std::min(wake, now + std::chrono::milliseconds(frameStepMs(app))) : wake;
 }
 
 void amRefresh(App& app) {

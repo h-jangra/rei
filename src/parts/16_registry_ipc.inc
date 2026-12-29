@@ -15,7 +15,12 @@ const wl_output_listener kOutputListener = {
     [](void* d, wl_output*, uint32_t flags, int32_t, int32_t height, int32_t refresh) {
         auto* info = static_cast<OutInfo*>(d);
         if ((flags & WL_OUTPUT_MODE_CURRENT) && height > info->app->screenH) info->app->screenH = height;
-        if ((flags & WL_OUTPUT_MODE_CURRENT) && refresh > 0) info->app->refreshHz = std::max(info->app->refreshHz, (refresh + 500) / 1000);
+        if ((flags & WL_OUTPUT_MODE_CURRENT) && refresh > 0) {
+            info->hz = (refresh + 500) / 1000;
+            int best = 0;
+            for (const auto& o : info->app->outputs) best = std::max(best, o->hz);
+            info->app->refreshHz = best;
+        }
     },
     [](void*, wl_output*) {},
     [](void*, wl_output*, int32_t) {},

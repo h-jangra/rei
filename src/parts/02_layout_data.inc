@@ -236,18 +236,13 @@ std::string recElapsed() {
     else std::snprintf(b, sizeof b, "%02ld:%02ld", s / 60, s % 60);
     return b;
 }
-double islandSmooth(double a, double b, double x) { x = std::clamp((x - a) / (b - a), 0.0, 1.0); return x * x * (3 - 2 * x); }
+double islandSmooth(double a, double b, double x) { return rei::anim::smoothstep(a, b, x); }
 void islandSpring(double& x, double& v, double target, double dt, double zeta = -1.0) {
     if (!g_animEnabled) { x = target; v = 0; return; }
-    const double speed = g_animSpeed / 100.0, w = 21 * speed;
+    const double speed = g_animSpeed / 100.0, w = (zeta == 1.0 ? 28.0 : 21.0) * speed;
     // negative zeta: keep the global style (boing overshoots; the workspace pill must not)
     const double z = zeta < 0 ? (g_animStyle == "boing" ? 0.62 : 1.0) : zeta;
-    for (int i = 0; i < 4; i++) {
-        const double h = dt / 4;
-        v += (w * w * (target - x) - 2 * z * w * v) * h;
-        x += v * h;
-    }
-    if (std::fabs(target - x) < 0.0008 && std::fabs(v) < 0.01) { x = target; v = 0; }
+    rei::anim::stepSpring(x, v, target, dt, w * w, 2 * z * w, 0.0008, 0.01);
 }
 constexpr double kIslandRecDot = 12, kIslandRecTextW = 30, kIslandRecTimeW = 60;
 double islandW(const App& app) {

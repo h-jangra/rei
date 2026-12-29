@@ -71,8 +71,11 @@ void awinTitleTick(App& app, std::chrono::steady_clock::time_point now) {
 bool refreshWsApps(App& app) {
     const bool wanted = app.cfg.workspaceApps && inBarLayout(app, "workspaces");
     if (!wanted) {
-        const bool had = !app.wsMainClass.empty();
+        const bool had = !app.wsMainClass.empty() || !app.wsIcons.empty();
         app.wsMainClass.clear();
+        for (auto& [cls, surf] : app.wsIcons)
+            if (surf) cairo_surface_destroy(surf);
+        app.wsIcons.clear();
         return had;
     }
     const std::string out = wmWorkspaceAppsTsv();

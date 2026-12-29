@@ -290,6 +290,13 @@ void userLoadLine(DeskWidget& d, const std::string& line) {
     if (line.rfind("image\t", 0) == 0) static_cast<UserW&>(d).customImage = line.substr(6);
 }
 
+void userWToggled(App& app, bool open) {
+    if (open) return;
+    UserW& X = app.userW;
+    if (X.hero) { cairo_surface_destroy(X.hero); X.hero = nullptr; X.heroPath.clear(); }
+    if (X.face) { cairo_surface_destroy(X.face); X.face = nullptr; X.facePath.clear(); }
+}
+
 void userWInit(UserW& X) {
     X.DeskWidget::name = "usercard";
     X.minW = 300; X.maxW = 640;
@@ -301,4 +308,5 @@ void userWInit(UserW& X) {
     X.DeskWidget::cursor = userCursor;
     X.saveExtra = userSaveExtra;
     X.loadLine = userLoadLine;
+    X.onToggle = userWToggled;
 }

@@ -215,7 +215,7 @@ std::chrono::steady_clock::time_point drivesWake(const App& app) {
     auto when = std::chrono::steady_clock::time_point::max();
     if (drivesShown(app)) when = std::min(when, app.drives.nextPoll);
     if (app.drives.nextRead != std::chrono::steady_clock::time_point{}) when = std::min(when, app.drives.nextRead);
-    if (app.drivesMenu.open() && app.drivesMenu.marquee) when = std::min(when, std::chrono::steady_clock::now() + std::chrono::milliseconds(16));
+    if (app.drivesMenu.open() && app.drivesMenu.marquee) when = std::min(when, std::chrono::steady_clock::now() + std::chrono::milliseconds(frameStepMs(app)));
     if (app.drivesMenu.open() && app.drivesMenu.configured) when = std::min(when, popWake(app.drivesMenu.anim.phase, app.drivesMenu.anim.settleAt, std::chrono::steady_clock::now(), frameStepMs(app)));
     return when;
 }

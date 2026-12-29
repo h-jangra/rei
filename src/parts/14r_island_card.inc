@@ -369,14 +369,9 @@ void icPowerStep(App& app, std::chrono::steady_clock::time_point now) {
     if (target >= 0 && g_icPLit < 0.02) { g_icPPos = target; g_icPVel = 0; }
     if (!g_animEnabled) { g_icPLit = litTarget; if (target >= 0) { g_icPPos = target; g_icPVel = 0; } }
     else {
-        const double speed = g_animSpeed / 100.0, k = 380 * speed * speed, zeta = g_animStyle == "boing" ? 0.42 : 1.0, c = 2 * zeta * std::sqrt(k);
-        if (target >= 0)
-            for (int step = 0; step < 4; step++) {
-                const double h = dt / 4;
-                g_icPVel += (k * (target - g_icPPos) - c * g_icPVel) * h;
-                g_icPPos += g_icPVel * h;
-            }
-        g_icPLit += std::clamp(litTarget - g_icPLit, -1.0, 1.0) * std::min(1.0, dt * 14 * speed);
+        const double speed = g_animSpeed / 100.0, k = 380 * speed * speed, zeta = g_animStyle == "boing" ? 0.62 : 1.0, c = 2 * zeta * std::sqrt(k);
+        if (target >= 0) rei::anim::stepSpring(g_icPPos, g_icPVel, target, dt, k, c, 0.002, 0.01);
+        g_icPLit = rei::anim::damp(g_icPLit, litTarget, 14 * speed, dt);
         if (std::fabs(litTarget - g_icPLit) < 0.01) g_icPLit = litTarget;
     }
     g_icPMoving = std::fabs(litTarget - g_icPLit) > 0.001 || (target >= 0 && (std::fabs(target - g_icPPos) > 0.002 || std::fabs(g_icPVel) > 0.01));
@@ -635,7 +630,7 @@ void drawIslandCard(App& app) {
         const auto nowT = std::chrono::steady_clock::now();
         const double dt = g_icSizeLast.time_since_epoch().count() == 0 ? 0.016 : std::min(0.05, std::chrono::duration<double>(nowT - g_icSizeLast).count());
         g_icSizeLast = nowT;
-        const double k = g_animEnabled ? 1 - std::exp(-dt * 17 * g_animSpeed / 100.0) : 1.0;
+        const double k = g_animEnabled ? rei::anim::dampFactor(17 * g_animSpeed / 100.0, dt) : 1.0;
         double nw = C.exp.w + (tw - C.exp.w) * k, nh = C.exp.h + (th - C.exp.h) * k;
         if (std::fabs(tw - nw) < 0.4) nw = tw;
         if (std::fabs(th - nh) < 0.4) nh = th;
@@ -686,12 +681,9 @@ void drawIslandCard(App& app) {
     if (inA > 0.01) {
         cairo_save(cr);
         cairo_translate(cr, C.exp.x, C.exp.y);
+        double zoomS = 1.0;
         if (g_animStyle == "slide") cairo_translate(cr, 0, (C.flip ? -1 : 1) * -14 * (1 - inA));
-        else if (g_animStyle == "zoom") {
-            const double s = 0.9 + 0.1 * inA;
-            cairo_translate(cr, C.exp.w / 2 * (1 - s), C.exp.h / 2 * (1 - s));
-            cairo_scale(cr, s, s);
-        }
+        else if (g_animStyle == "zoom") zoomS = 0.9 + 0.1 * inA;
         cairo_push_group(cr);
         if (g_icPowerMode) islandPowerPaint(app, cr);
         else if (islandNotifShown(app)) islandNotifPaint(app, cr);
@@ -718,6 +710,12 @@ void drawIslandCard(App& app) {
             if (sw >= 1.0) g_icSwitching = false;
         } else icPaintBase(app, cr, islandBaseMode(app));
         cairo_pop_group_to_source(cr);
+        if (zoomS != 1.0) {
+            const double cx = C.exp.w / 2.0, cy = C.exp.h / 2.0;
+            cairo_matrix_t m;
+            cairo_matrix_init(&m, 1.0 / zoomS, 0, 0, 1.0 / zoomS, cx * (1.0 - 1.0 / zoomS), cy * (1.0 - 1.0 / zoomS));
+            cairo_pattern_set_matrix(cairo_get_source(cr), &m);
+        }
         cairo_paint_with_alpha(cr, inA);
         cairo_restore(cr);
     }
@@ -897,7 +895,8 @@ std::chrono::steady_clock::time_point islandCardWake(const App& app) {
     const IslandCard& C = app.ic;
     if (!C.open()) return std::chrono::steady_clock::time_point::max();
     const auto now = std::chrono::steady_clock::now();
-    auto when = now + std::chrono::milliseconds(g_icSizeMoving || g_icSwitching ? 16 : g_icPowerMode ? (g_icPMoving ? 16 : 100) : app.musicStatus == "Playing" || g_icTicking ? 33 : 100);
+    const int stepMs = frameStepMs(app);
+    auto when = now + std::chrono::milliseconds(g_icSizeMoving || g_icSwitching ? stepMs : g_icPowerMode ? (g_icPMoving ? stepMs : 100) : app.musicStatus == "Playing" || g_icTicking ? 33 : 100);
     if (C.configured) when = std::min(when, popWake(C.anim.phase, C.anim.settleAt, now, frameStepMs(app)));
     return when;
 }

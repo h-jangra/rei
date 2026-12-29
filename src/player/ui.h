@@ -140,7 +140,7 @@ void drawNowPlaying(cairo_t* cr, const Rect& card) {
             g.coverShapedFor = g.cover;
         }
         const std::string& now = g.saved.coverShape;
-        const double t = g.morphing ? std::chrono::duration<double>(Clock::now() - g.morphStart).count() / kMorphSeconds : 1.0;
+        const double t = g.morphing && rei::anim::g_config.enabled ? std::chrono::duration<double>(Clock::now() - g.morphStart).count() * rei::anim::g_config.speed / kMorphSeconds : 1.0;
         if (g.morphing && t >= 1) g.morphing = false;
         cairo_save(cr);
         if (g.morphing) morphPath(cr, g.morphFrom, now, morphEase(t), coverX, coverY, coverSize);
@@ -610,11 +610,20 @@ void drawTabs(cairo_t* cr, double W, double minX, double maxX, double y, double 
     for (int k = 0; k < kTabs; k++) { xs[k] = x; x += widths[k]; }
     int on = 0;
     for (int k = 0; k < kTabs; k++) if (order[k] == g.tab) on = k;
-    if (g.tabHw <= 0) { g.tabHx = xs[on]; g.tabHw = widths[on]; }
-    g.tabBusy = std::abs(g.tabHx - xs[on]) > 0.4 || std::abs(g.tabHw - widths[on]) > 0.4;
-    g.tabHx += (xs[on] - g.tabHx) * 0.3;
-    g.tabHw += (widths[on] - g.tabHw) * 0.3;
-    if (!g.tabBusy) { g.tabHx = xs[on]; g.tabHw = widths[on]; }
+    if (g.tabHw <= 0 || !rei::anim::g_config.enabled) { g.tabHx = xs[on]; g.tabHw = widths[on]; g.tabBusy = false; }
+    else {
+        static Clock::time_point lastTabStep{};
+        const auto tabNow = Clock::now();
+        const double tabDt = lastTabStep == Clock::time_point{}
+            ? rei::anim::frameStepMs(g.refreshHz) / 1000.0
+            : std::min(0.05, std::max(0.0, std::chrono::duration<double>(tabNow - lastTabStep).count()));
+        const double k = rei::anim::dampFactor(21.0 * rei::anim::g_config.speed, tabDt);
+        g.tabHx += (xs[on] - g.tabHx) * k;
+        g.tabHw += (widths[on] - g.tabHw) * k;
+        g.tabBusy = std::abs(g.tabHx - xs[on]) > 0.4 || std::abs(g.tabHw - widths[on]) > 0.4;
+        lastTabStep = g.tabBusy ? tabNow : Clock::time_point{};
+        if (!g.tabBusy) { g.tabHx = xs[on]; g.tabHw = widths[on]; }
+    }
     rrect(cr, g.tabHx, by, g.tabHw, btnH, uimetric::kControl);
     src(cr, color("primary"));
     cairo_fill(cr);
@@ -637,7 +646,7 @@ void drawShapeMenu(cairo_t* cr, int W, int H) {
     const int rows = (kCoverShapeCount + cols - 1) / cols;
     const double w = cols * tile + (cols - 1) * gap + 2 * pad, h = rows * tile + (rows - 1) * gap + 2 * pad;
     const double x = std::clamp(g.shapeMenuX, 8.0, W - w - 8.0), y = std::clamp(g.shapeMenuY, 8.0, H - h - 8.0);
-    const double t = std::clamp(std::chrono::duration<double>(Clock::now() - g.shapeMenuOpened).count() / 0.12, 0.0, 1.0);
+    const double t = rei::anim::g_config.enabled ? std::clamp(std::chrono::duration<double>(Clock::now() - g.shapeMenuOpened).count() * rei::anim::g_config.speed / 0.12, 0.0, 1.0) : 1.0;
     g.shapeMenuBusy = t < 1;
     cairo_save(cr);
     cairo_translate(cr, x, y);
@@ -671,7 +680,7 @@ void drawSongMenu(cairo_t* cr, int W, int H) {
     const double h = std::min(2 * pad + titleH + std::min(content, kMenuRows * rowH), H - 16.0), listH = h - 2 * pad - titleH;
     const double x = std::clamp(g.songMenuX, 8.0, W - w - 8.0), y = std::clamp(g.songMenuY, 8.0, H - h - 8.0);
     g.songMenuScroll = std::clamp(g.songMenuScroll, 0.0, std::max(0.0, content - listH));
-    const double t = std::clamp(std::chrono::duration<double>(Clock::now() - g.songMenuOpened).count() / 0.12, 0.0, 1.0);
+    const double t = rei::anim::g_config.enabled ? std::clamp(std::chrono::duration<double>(Clock::now() - g.songMenuOpened).count() * rei::anim::g_config.speed / 0.12, 0.0, 1.0) : 1.0;
     const double sinceScroll = std::chrono::duration<double>(Clock::now() - g.songMenuScrolled).count();
     const double markAlpha = std::clamp(1 - (sinceScroll - 0.7) / 0.4, 0.0, 1.0);  // the scroll mark shows while the wheel moves, then fades
     g.songMenuBusy = t < 1 || (content > listH && markAlpha > 0);

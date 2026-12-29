@@ -1,6 +1,7 @@
 #include <random>
 #include <utility>
 #include <cairo.h>
+#include "anim.h"
 #include "bubble.h"
 #include "freeform.h"
 #include "tools_tabs.h"
@@ -244,6 +245,9 @@ struct App {
     bool solo = false;  // `rei-tools tasks`: the window of the Task Manager alone (no tabs)
     bool fullscreen = false;  // the compositor made the window fullscreen: no top bar, the page takes the window
     bool running = true, configured = false, dirty = true;
+    int refreshHz = 0;
+    struct OutputInfo { wl_output* output = nullptr; uint32_t name = 0; int hz = 0; };
+    std::vector<std::unique_ptr<OutputInfo>> outputs;
     bool hidden = false;  // the window is unmapped: the app runs on in the background (Phone Share while sharing)
     int width = kWinW, height = kWinH;
 
@@ -338,6 +342,9 @@ void loadConfig() {
     g.toolsTabOrder = tools_tabs::parseOrder(order);
     std::string style;
     g.iconStyle = jsonValue(t, "iconStyle", style) && style == "line-duotone" ? "line-duotone" : "filled-color";
+    std::string animEn, animSp;
+    rei::anim::setConfig(!(jsonValue(t, "animEnabled", animEn) && animEn == "0"),
+                         jsonValue(t, "animSpeed", animSp) && !animSp.empty() ? std::atof(animSp.c_str()) : 100.0);
     std::string mat;
     loadColors();
 }
@@ -354,7 +361,7 @@ void rrect(cairo_t* cr, double x, double y, double w, double h, double r) {
 void src(cairo_t* cr, const Color& c, double a = 1) { cairo_set_source_rgba(cr, c.r, c.g, c.b, a); }
 Color mix(const Color& a, const Color& b, double p) { return {a.r * p + b.r * (1 - p), a.g * p + b.g * (1 - p), a.b * p + b.b * (1 - p)}; }
 double lerp(double a, double b, double t) { return a + (b - a) * t; }
-double easeOut(double t) { return 1 - std::pow(1 - t, 3); }
+double easeOut(double t) { return rei::anim::easeOutCubic(t); }
 
 void setFont(PangoLayout* l, double px, bool bold) {
     PangoFontDescription* d = pango_font_description_from_string(bold ? "Sans Bold" : "Sans");
@@ -819,15 +826,21 @@ void drawTabGear(cairo_t* cr) {
 
 // The menu grows out of the gear: it scales up from the gear's corner with a little overshoot while it fades in, and shrinks and fades when it closes.
 double easeOutBack(double t) {
-    constexpr double c1 = 1.6, c3 = c1 + 1;
-    const double u = t - 1;
-    return 1 + c3 * u * u * u + c1 * u * u;
+    return rei::anim::easeOutBack(t, 1.6);
 }
 void stepMenuAnimation(Clock::time_point now) {
     if (g.menuStamp == Clock::time_point{}) return;
-    const double dt = std::chrono::duration<double>(now - g.menuStamp).count();
+    const double target = g.tabMenu ? 1 : 0;
+    if (!rei::anim::g_config.enabled) {
+        g.menuT = target;
+        g.menuStamp = Clock::time_point{};
+        g.menuBackdrop.reset();
+        g.dirty = true;
+        return;
+    }
+    const double dt = std::min(0.05, std::chrono::duration<double>(now - g.menuStamp).count());
     g.menuStamp = now;
-    const double target = g.tabMenu ? 1 : 0, speed = g.tabMenu ? 1 / 0.26 : 1 / 0.15;
+    const double speed = (g.tabMenu ? 1 / 0.26 : 1 / 0.15) * rei::anim::g_config.speed;
     g.menuT = target > g.menuT ? std::min(target, g.menuT + dt * speed) : std::max(target, g.menuT - dt * speed);
     g.dirty = true;
     if (g.menuT == target) {
@@ -1169,7 +1182,7 @@ void switchTo(int index) {
     cur().ensureInitialized();
     rememberPage();
     clearSwitchImages();
-    g.switchT = 0;
+    g.switchT = rei::anim::g_config.enabled ? 0 : 1;
     g.switchStart = {};
     g.dirty = true;
 }
@@ -1481,6 +1494,24 @@ void onSeatCaps(void*, wl_seat* seat, uint32_t caps) {
 void onSeatName(void*, wl_seat*, const char*) {}
 const wl_seat_listener kSeatListener = {onSeatCaps, onSeatName};
 
+void updateRefreshHz() {
+    int best = 0;
+    for (const auto& o : g.outputs) best = std::max(best, o->hz);
+    g.refreshHz = best;
+}
+const wl_output_listener kOutputListener = {
+    [](void*, wl_output*, int32_t, int32_t, int32_t, int32_t, int32_t, const char*, const char*, int32_t) {},
+    [](void* data, wl_output*, uint32_t flags, int32_t, int32_t, int32_t refresh) {
+        if ((flags & WL_OUTPUT_MODE_CURRENT) && refresh > 0) {
+            static_cast<App::OutputInfo*>(data)->hz = (refresh + 500) / 1000;
+            updateRefreshHz();
+        }
+    },
+    [](void*, wl_output*) {},
+    [](void*, wl_output*, int32_t) {},
+    [](void*, wl_output*, const char*) {},
+    [](void*, wl_output*, const char*) {},
+};
 void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_t version) {
     if (!std::strcmp(iface, wl_compositor_interface.name)) g.compositor = static_cast<wl_compositor*>(wl_registry_bind(reg, name, &wl_compositor_interface, std::min(version, 4u)));
     else if (!std::strcmp(iface, wl_shm_interface.name)) g.shm = static_cast<wl_shm*>(wl_registry_bind(reg, name, &wl_shm_interface, 1));
@@ -1491,6 +1522,11 @@ void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_
     else if (!std::strcmp(iface, wl_seat_interface.name)) {
         g.seat = static_cast<wl_seat*>(wl_registry_bind(reg, name, &wl_seat_interface, std::min(version, 5u)));
         wl_seat_add_listener(g.seat, &kSeatListener, nullptr);
+    } else if (!std::strcmp(iface, wl_output_interface.name)) {
+        auto* out = static_cast<wl_output*>(wl_registry_bind(reg, name, &wl_output_interface, std::min(version, 4u)));
+        auto info = std::make_unique<App::OutputInfo>(App::OutputInfo{out, name, 0});
+        wl_output_add_listener(out, &kOutputListener, info.get());
+        g.outputs.push_back(std::move(info));
     } else if (!std::strcmp(iface, zwp_text_input_manager_v3_interface.name)) {
         g.imeManager = static_cast<zwp_text_input_manager_v3*>(wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, 1));
     } else if (!std::strcmp(iface, xdg_wm_base_interface.name)) {
@@ -1499,7 +1535,16 @@ void onGlobal(void*, wl_registry* reg, uint32_t name, const char* iface, uint32_
     } else if (!std::strcmp(iface, wp_cursor_shape_manager_v1_interface.name))
         g.cursorMgr = static_cast<wp_cursor_shape_manager_v1*>(wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1));
 }
-void onGlobalRemove(void*, wl_registry*, uint32_t) {}
+void onGlobalRemove(void*, wl_registry*, uint32_t name) {
+    for (auto it = g.outputs.begin(); it != g.outputs.end(); ++it) {
+        if ((*it)->name == name) {
+            if ((*it)->output) wl_output_destroy((*it)->output);
+            g.outputs.erase(it);
+            updateRefreshHz();
+            return;
+        }
+    }
+}
 const wl_registry_listener kRegistryListener = {onGlobal, onGlobalRemove};
 
 bool connectWayland() {
@@ -1529,7 +1574,7 @@ bool connectWayland() {
 int pollTimeoutMs() {
     int timeout = 500;
     if (!g.hidden && !g.animationFrame && (g.switchT < 1 || g.menuStamp != Clock::time_point{} ||
-            (g.tabDragFrom < 0 && cur().animating()))) timeout = 16;
+            (g.tabDragFrom < 0 && cur().animating()))) timeout = rei::anim::frameStepMs(g.refreshHz);
     if (g.repeatKey) {
         const long left = std::chrono::duration_cast<std::chrono::milliseconds>(g.repeatAt - Clock::now()).count();
         timeout = static_cast<int>(std::min<long>(timeout, std::max<long>(1, left)));
@@ -1541,7 +1586,7 @@ void tickAll() {
     const auto now = Clock::now();
     if (!g.animationFrame) stepMenuAnimation(now);
     if (g.switchT < 1 && !g.animationFrame && g.switchStart != Clock::time_point{}) {
-        g.switchT = std::min(1.0, std::chrono::duration<double>(now - g.switchStart).count() / 0.26);
+        g.switchT = rei::anim::g_config.enabled ? std::min(1.0, std::chrono::duration<double>(now - g.switchStart).count() * rei::anim::g_config.speed / 0.26) : 1.0;
         g.dirty = true;
         if (g.switchT >= 1) { clearSwitchImages(); motion(); }
     }
@@ -1569,6 +1614,8 @@ void tickAll() {
 }
 
 void teardown() {
+    for (auto& o : g.outputs) if (o->output) wl_output_destroy(o->output);
+    g.outputs.clear();
     if (g.animationFrame) wl_callback_destroy(g.animationFrame);
     clearSwitchImages();
     if (g.cursorDev) wp_cursor_shape_device_v1_destroy(g.cursorDev);

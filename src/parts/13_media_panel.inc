@@ -79,20 +79,7 @@ std::string mediaCoverPath(const App& app) {
 }
 
 cairo_surface_t* loadSquare(const std::string& path, int size) {
-    int iw = 0, ih = 0;
-    if (path.empty() || !gdk_pixbuf_get_file_info(path.c_str(), &iw, &ih) || iw <= 0 || ih <= 0) return nullptr;
-    const double scale = std::max(double(size) / iw, double(size) / ih);
-    GdkPixbuf* pb = gdk_pixbuf_new_from_file_at_scale(path.c_str(), std::max(size, int(iw * scale + 0.5)), std::max(size, int(ih * scale + 0.5)), FALSE, nullptr);
-    if (!pb) return nullptr;
-    cairo_surface_t* img = surfaceFromPixbuf(pb);
-    cairo_surface_t* out = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size);
-    cairo_t* cr = mkcr(out);
-    cairo_set_source_surface(cr, img, (size - gdk_pixbuf_get_width(pb)) / 2.0, (size - gdk_pixbuf_get_height(pb)) / 2.0);
-    cairo_paint(cr);
-    cairo_destroy(cr);
-    cairo_surface_destroy(img);
-    g_object_unref(pb);
-    return out;
+    return ::loadCover(path, size, size);
 }
 
 Color averageColor(cairo_surface_t* img) {
