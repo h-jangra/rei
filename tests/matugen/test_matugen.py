@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The palette pipeline: matugen/apply.sh, named_scheme.py and schemes.py.
+"""The palette pipeline: native `rei scheme` / `rei named-scheme`.
 
-Runs the real scripts against real images in a throwaway XDG sandbox, so the machine's
+Runs the real commands against real images in a throwaway XDG sandbox, so the machine's
 own settings and palette are never touched.
 """
 import hashlib
@@ -16,9 +16,7 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-APPLY = ROOT / "matugen" / "apply.sh"
-NAMED = ROOT / "matugen" / "named_scheme.py"
-SCHEMES = ROOT / "matugen" / "schemes.py"
+REI_BIN = Path(os.environ.get("REI_BIN", ROOT / "build" / "rei"))
 HEX = set("0123456789abcdefABCDEF")
 
 
@@ -71,11 +69,11 @@ class Sandbox:
 
     def apply(self, wallpaper, mode="dark", scheme="scheme-tonal-spot", accent="", theme="", picks=("", "", ""),
               source=None, action="palette-only", check=True):
-        cmd = ["bash", str(APPLY), str(wallpaper), mode, scheme, accent, theme, *picks,
+        cmd = [str(REI_BIN), "scheme", "apply", str(wallpaper), mode, scheme, accent, theme, *picks,
                str(wallpaper if source is None else source), action]
         p = subprocess.run(cmd, env=self.env, capture_output=True, text=True, timeout=90)
         if check and p.returncode != 0:
-            raise AssertionError(f"apply.sh failed ({p.returncode}): {p.stderr}\n{p.stdout}")
+            raise AssertionError(f"rei scheme apply failed ({p.returncode}): {p.stderr}\n{p.stdout}")
         return p
 
     def palette_colors(self):
@@ -111,7 +109,7 @@ def test_named_theme_still_applies(sb):
 def test_named_scheme_is_validated(sb):
     out = sb.root / "named.json"
     env = dict(sb.env, REI_COLORS_OUT=str(out))
-    p = subprocess.run([sys.executable, "-I", str(NAMED), "--apply", "catppuccin", "dark"], env=env, capture_output=True, text=True)
+    p = subprocess.run([str(REI_BIN), "named-scheme", "--apply", "catppuccin", "dark"], env=env, capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     data = json.loads(out.read_text())
     assert data["surface"].lower() == "#1e1e2e"
@@ -123,7 +121,7 @@ def test_named_scheme_is_validated(sb):
     bad["name"] = "Broken"
     bad["dark"]["accents"]["yellow"] = "not-a-color"
     (themes / "broken.json").write_text(json.dumps(bad))
-    p = subprocess.run([sys.executable, "-I", str(NAMED), "--apply", "broken", "dark"], env=env, capture_output=True, text=True)
+    p = subprocess.run([str(REI_BIN), "named-scheme", "--apply", "broken", "dark"], env=env, capture_output=True, text=True)
     assert p.returncode != 0
     assert json.loads(out.read_text())["surface"].lower() == "#1e1e2e", "a failed theme overwrote the palette"
 
@@ -155,17 +153,15 @@ def test_unknown_theme_does_not_silently_fall_back(sb):
 
 
 def test_scheme_previews_follow_the_wallpaper_content(sb):
-    if shutil.which("matugen") is None:
-        return
     sb.wallpaper_txt.write_text(str(sb.red) + "\n")
     cache = sb.cache / "rei" / "schemes.txt"
-    p = subprocess.run([sys.executable, str(SCHEMES), "dark"], env=sb.env, capture_output=True, text=True, timeout=120)
+    p = subprocess.run([str(REI_BIN), "scheme", "previews", "dark"], env=sb.env, capture_output=True, text=True, timeout=120)
     assert p.returncode == 0, p.stderr
     first = cache.read_text().splitlines()
     assert len(first) > 1, f"no scheme preview was generated: {p.stderr}"
     # Same path, new picture: the cache key must notice, or the previews stay wrong.
     png(sb.red, (20, 200, 120))
-    p = subprocess.run([sys.executable, str(SCHEMES), "dark"], env=sb.env, capture_output=True, text=True, timeout=120)
+    p = subprocess.run([str(REI_BIN), "scheme", "previews", "dark"], env=sb.env, capture_output=True, text=True, timeout=120)
     assert p.returncode == 0, p.stderr
     second = cache.read_text().splitlines()
     assert second[0] != first[0], "the preview cache did not follow the wallpaper's content"
@@ -173,8 +169,8 @@ def test_scheme_previews_follow_the_wallpaper_content(sb):
 
 
 def main():
-    if shutil.which("matugen") is None:
-        print("matugen is not installed: skipping")
+    if not REI_BIN.is_file():
+        print(f"{REI_BIN} is not built: skipping")
         return 0
     sb = Sandbox()
     try:

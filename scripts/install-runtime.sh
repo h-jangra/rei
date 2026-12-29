@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copies the files Rei needs at runtime (assets, scripts, matugen) out of the source tree:
+# Copies the files Rei needs at runtime (assets, scripts, schemes) out of the source tree:
 #   install-runtime.sh [SOURCE] [DEST]
 # DEST defaults to $XDG_DATA_HOME/rei/runtime. The user's settings (config.json, themes,
 # autostart.tsv, notes...) live one level up in $XDG_DATA_HOME/rei and are never touched.
@@ -21,12 +21,12 @@ install_file() { # mode, path relative to the source tree
     install -m"$1" "$root/$2" "$dest/$2"
 }
 
-rm -rf -- "$dest/assets" "$dest/scripts" "$dest/matugen" "$dest/schemes"
+rm -rf -- "$dest/assets" "$dest/scripts" "$dest/schemes"
 mkdir -p -- "$dest"
 cp -a "$root/assets" "$dest/assets"
-cp -a "$root/schemes" "$dest/schemes"  # the built-in themes (named_scheme.py reads them next to matugen/)
+cp -a "$root/schemes" "$dest/schemes"  # the built-in named themes
 
-# The scripts the shell and its windows call at runtime.
+# The scripts the shell and its windows still call at runtime.
 for f in \
     scripts/audio_devices.py \
     scripts/autostart.sh \
@@ -36,27 +36,17 @@ for f in \
     scripts/mangoconf.py \
     scripts/netbt.sh \
     scripts/peripherals.sh \
-    scripts/pickaccent.sh \
     scripts/presets.py \
-    scripts/privacy_watch.py \
     scripts/restart.sh \
-    scripts/screenshot.sh \
     scripts/system_appearance.py \
     scripts/system_session.py \
     scripts/templates.py \
-    scripts/translate.sh \
     scripts/update.sh \
     scripts/updates.sh \
-    scripts/wallpaper_online.py \
-    scripts/watchdog.sh \
-    scripts/webapp.sh \
-    scripts/wipeclipboard.sh \
-    matugen/apply.sh \
-    matugen/named_scheme.py \
-    matugen/schemes.py; do
+    scripts/watchdog.sh; do
     install_file 755 "$f"
 done
-for f in scripts/cava/raw_output_config.txt matugen/colors.json.tpl; do
+for f in scripts/cava/raw_output_config.txt; do
     install_file 644 "$f"
 done
 

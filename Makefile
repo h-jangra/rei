@@ -42,9 +42,9 @@ help:
 
 compile:
 	@if [ -d "$(BUILD)/meson-private" ]; then \
-		meson setup --reconfigure "$(BUILD)" --prefix="$(PREFIX)" -Dbuildtype=release -Db_lto=true $(APPS_OPT) >/dev/null; \
+		meson setup --reconfigure "$(BUILD)" --prefix="$(PREFIX)" -Dbuildtype=release -Doptimization=2 -Dstrip=true -Db_lto=true $(APPS_OPT) >/dev/null; \
 	else \
-		meson setup "$(BUILD)" --prefix="$(PREFIX)" -Dbuildtype=release -Db_lto=true $(APPS_OPT); \
+		meson setup "$(BUILD)" --prefix="$(PREFIX)" -Dbuildtype=release -Doptimization=2 -Dstrip=true -Db_lto=true $(APPS_OPT); \
 	fi
 	ninja -C "$(BUILD)" $(if $(JOBS),-j$(JOBS))
 

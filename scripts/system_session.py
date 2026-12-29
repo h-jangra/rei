@@ -5,7 +5,7 @@ Usage:
   system_session.py --apps-get                 kind=desktop-file lines
   system_session.py --apps-list KIND           "desktop-file|Name" lines of the apps that can open that kind
   system_session.py --apps-set KIND DESKTOP
-  system_session.py --chooser on|off|status    Files as the Open / Save dialog of other programs (scripts/files-chooser.sh)
+  system_session.py --chooser on|off|status    Files as the Open / Save dialog of other programs
   system_session.py --audio-get                sink=ID, source=ID, micmute=0|1
   system_session.py --audio-list sinks|sources "ID|Name" lines
   system_session.py --audio-set ID | --mic-mute 0|1
@@ -316,7 +316,7 @@ def chooser_sync(enabled=None):
 
 
 def chooser_command(action):
-    """--chooser on | off | status: the same thing the Default Apps setting does, by hand (scripts/files-chooser.sh)."""
+    """--chooser on | off | status: the same thing the Default Apps setting does, by hand."""
     if action == "status":
         installed = os.path.exists(os.path.join(DATA, "xdg-desktop-portal", "portals", CHOOSER_NAME + ".portal"))
         print("on" if installed else "off")

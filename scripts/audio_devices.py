@@ -35,7 +35,6 @@ import subprocess
 import sys
 import time
 
-AUDIO_UUIDS = {"0000110b": "sink", "00001108": "sink", "0000111e": "sink", "0000110a": "source"}  # A2DP sink, headset, handsfree, A2DP source
 WAIT_SECONDS = 6.0
 WAIT_STEP = 0.2
 
@@ -63,7 +62,7 @@ def clean(text):
 
 
 def is_monitor(dev):
-    return dev.get("name", "").endswith(".monitor") or dev.get("properties", {}).get("device.class") == "monitor"
+    return dev.get("name", "").endswith(".monitor") or (dev.get("properties") or {}).get("device.class") == "monitor"
 
 
 class Live:
@@ -99,9 +98,9 @@ class Live:
 
     def act(self, *args):
         try:
-            subprocess.run(args, capture_output=True, text=True, timeout=30)
+            return subprocess.run(args, capture_output=True, text=True, timeout=30).returncode == 0
         except (OSError, subprocess.SubprocessError):
-            pass
+            return False
 
     def seen(self):
         try:
@@ -150,6 +149,7 @@ class Fixture:
 
     def act(self, *args):
         self.calls.append(list(args))
+        return True
 
     def seen(self):
         return set(self.seen_keys)
@@ -207,7 +207,7 @@ def row(kind, action, target, extra, title, sub, icon, tags, is_default, volume=
             str(volume), "1" if muted else "0", "1" if active else "0"]
 
 
-def device_rows(backend, kind, default_name):
+def device_rows(backend, kind, default_name, bt_cache):
     rows = []
     for dev in usable_devices(backend, kind):
         props = dev.get("properties", {})
@@ -225,7 +225,7 @@ def device_rows(backend, kind, default_name):
             tags.append("virtual")
         address = props.get("api.bluez5.address", "")
         if address:
-            battery = battery_of(backend, address)
+            battery = battery_of(backend, address, bt_cache)
             if battery is not None:
                 tags.append(f"battery={battery}")
         volume, muted = volume_of(dev), bool(dev.get("mute"))
@@ -242,8 +242,14 @@ def device_rows(backend, kind, default_name):
     return rows
 
 
-def battery_of(backend, address):
-    match = re.search(r"Battery Percentage:\s*0x[0-9a-fA-F]+\s*\((\d+)\)", backend.bt("info", address))
+def bt_info(backend, address, cache):
+    if address not in cache:
+        cache[address] = backend.bt("info", address)
+    return cache[address]
+
+
+def battery_of(backend, address, cache):
+    match = re.search(r"Battery Percentage:\s*0x[0-9a-fA-F]+\s*\((\d+)\)", bt_info(backend, address, cache))
     return int(match.group(1)) if match else None
 
 
@@ -268,7 +274,7 @@ def profile_rows(backend, kind):
     return rows
 
 
-def paired_audio_rows(backend, kind, shown_addresses):
+def paired_audio_rows(backend, kind, shown_addresses, bt_cache):
     """Paired Bluetooth devices that are not connected and have an audio profile of this kind: offered to connect."""
     rows = []
     for line in backend.bt("devices", "Paired").splitlines():
@@ -278,7 +284,7 @@ def paired_audio_rows(backend, kind, shown_addresses):
         mac, name = match.group(1), clean(match.group(2))
         if mac.upper() in shown_addresses:
             continue
-        info = backend.bt("info", mac)
+        info = bt_info(backend, mac, bt_cache)
         if "Connected: yes" in info:
             continue
         uuids = {m.group(1)[:8] for m in re.finditer(r"UUID:[^(]*\(([0-9a-fA-F-]{8})", info)}
@@ -303,13 +309,12 @@ def input_line(backend):
 
 def list_rows(backend):
     rows = []
+    shown = {addr.upper() for addr in connected_bt_addresses(backend) if addr}
+    bt_cache = {}
     for kind in ("sink", "source"):
-        default_name = backend.default(kind)
-        devices = device_rows(backend, kind, default_name)
-        rows += devices
-        rows += profile_rows(backend, kind)
-        shown = {addr.upper() for addr in connected_bt_addresses(backend) if addr}
-        rows += paired_audio_rows(backend, kind, shown)
+        rows.extend(device_rows(backend, kind, backend.default(kind), bt_cache))
+        rows.extend(profile_rows(backend, kind))
+        rows.extend(paired_audio_rows(backend, kind, shown, bt_cache))
     return rows
 
 
@@ -328,7 +333,8 @@ def app_lines(backend):
         media = clean(props.get("media.name"))
         if media.lower() in ("playback", "audio stream", "playback stream", name.lower()):
             media = ""
-        lines.append("\t".join(["app", str(stream.get("index", 0)), name, icon, str(volume_of(stream) if volume_of(stream) >= 0 else 100),
+        volume = volume_of(stream)
+        lines.append("\t".join(["app", str(stream.get("index", 0)), name, icon, str(volume if volume >= 0 else 100),
                                 "1" if stream.get("mute") else "0", "1" if stream.get("corked") else "0", media]))
     return lines
 
@@ -358,23 +364,30 @@ def wait_for_new(backend, kind, before):
 
 def move_streams(backend, kind, name):
     if kind == "sink":
-        for stream in backend.lists("sink-inputs"):
-            backend.act("pactl", "move-sink-input", str(stream["index"]), name)
-        return
-    monitors = {str(dev["index"]): is_monitor(dev) for dev in backend.lists("sources")}
-    for stream in backend.lists("source-outputs"):
-        if monitors.get(str(stream.get("source"))) is False:
-            backend.act("pactl", "move-source-output", str(stream["index"]), name)
+        streams = backend.lists("sink-inputs")
+        command = "move-sink-input"
+        targets = [(stream.get("index"), name) for stream in streams]
+    else:
+        monitors = {str(dev.get("index")): is_monitor(dev) for dev in backend.lists("sources")}
+        streams = backend.lists("source-outputs")
+        command = "move-source-output"
+        targets = [(stream.get("index"), name) for stream in streams
+                   if monitors.get(str(stream.get("source"))) is False]
+    success = True
+    for index, target in targets:
+        if index is not None and not backend.act("pactl", command, str(index), target):
+            success = False
+    return success
 
 
 def set_default(backend, kind, name, port=""):
     if name not in device_names(backend, kind):
         return 1
-    if port:
-        backend.act("pactl", f"set-{kind}-port", name, port)
-    backend.act("pactl", f"set-default-{kind}", name)
-    move_streams(backend, kind, name)
-    return 0
+    if port and not backend.act("pactl", f"set-{kind}-port", name, port):
+        return 1
+    if not backend.act("pactl", f"set-default-{kind}", name):
+        return 1
+    return 0 if move_streams(backend, kind, name) else 1
 
 
 def is_personal_audio(dev):
@@ -404,26 +417,33 @@ def cap_volume(backend, limit, force=False):
         return 0
     devices = {personal_key(dev): dev for dev in backend.lists("sinks") if not is_monitor(dev) and is_personal_audio(dev)}
     seen = backend.seen()
+    handled = set(seen)
     for key, dev in devices.items():
-        if (force or key not in seen) and volume_of(dev) > limit:
-            backend.act("pactl", "set-sink-volume", dev.get("name", ""), f"{limit}%")
-    backend.remember(seen | set(devices))
+        if not force and key in seen:
+            continue
+        if volume_of(dev) > limit and not backend.act("pactl", "set-sink-volume", dev.get("name", ""), f"{limit}%"):
+            handled.discard(key)
+            continue
+        handled.add(key)
+    backend.remember(handled)
     return 0
 
 
 def run_action(backend, argv):
-    if len(argv) >= 3 and argv[0] == "set" and argv[1] in ("sink", "source"):
+    if len(argv) in (3, 4) and argv[0] == "set" and argv[1] in ("sink", "source"):
         return set_default(backend, argv[1], argv[2], argv[3] if len(argv) > 3 else "")
     if len(argv) == 4 and argv[0] == "profile" and argv[1] in ("sink", "source"):
         kind = argv[1]
         before = device_names(backend, kind)
-        backend.act("pactl", "set-card-profile", argv[2], argv[3])
+        if not backend.act("pactl", "set-card-profile", argv[2], argv[3]):
+            return 1
         new = wait_for_new(backend, kind, before)
         return set_default(backend, kind, new) if new else 1
     if len(argv) == 3 and argv[0] == "connect" and argv[1] in ("sink", "source"):
         kind = argv[1]
         before = device_names(backend, kind)
-        backend.act("bluetoothctl", "connect", argv[2])
+        if not backend.act("bluetoothctl", "connect", argv[2]):
+            return 1
         new = wait_for_new(backend, kind, before)
         return set_default(backend, kind, new) if new else 1
     return 2
@@ -439,9 +459,9 @@ def main(argv, backend=None):
         return 0
     if argv[:1] in (["set"], ["profile"], ["connect"]):
         return run_action(backend, argv)
-    if argv[:1] == ["cap"] and len(argv) >= 2:
+    if argv[:1] == ["cap"] and len(argv) in (2, 3) and (len(argv) == 2 or argv[2] == "force"):
         try:
-            return cap_volume(backend, int(argv[1]), force=len(argv) > 2 and argv[2] == "force")
+            return cap_volume(backend, int(argv[1]), force=len(argv) == 3)
         except ValueError:
             return 2
     print(__doc__)

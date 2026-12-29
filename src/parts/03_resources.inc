@@ -276,65 +276,47 @@ bool updateClock(App& app) {
     app.clockTime = t;
     app.clockDate = d;
     app.clockAmPm = ap;
-    cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
-    cairo_t* cr = mkcr(surf);
-    PangoLayout* layout = pango_cairo_create_layout(cr);
+    PangoLayout* layout = measureLayout();
     app.clockW = static_cast<int>(std::ceil(clockBarPaint(nullptr, app, layout, 0, kBarHeight, false)));
     {
-        PangoFontDescription* fd = pango_font_description_from_string(kClockTimeFont);
-        pango_layout_set_font_description(layout, fd);
+        pango_layout_set_font_description(layout, cachedFontDesc(kClockTimeFont));
         pango_layout_set_text(layout, app.clockTime.c_str(), -1);
         int iw = 0, ih = 0;
         pango_layout_get_pixel_size(layout, &iw, &ih);
         app.islandTimeW = iw;
-        pango_font_description_free(fd);
     }
-    g_object_unref(layout);
-    cairo_destroy(cr);
-    cairo_surface_destroy(surf);
     return true;
 }
 
 void measureMusic(App& app) {
-    cairo_surface_t* surf = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
-    cairo_t* cr = mkcr(surf);
-    PangoLayout* layout = pango_cairo_create_layout(cr);
+    PangoLayout* layout = measureLayout();
     int widest = 0, titleW = 0;
     const std::string artistText = musicArtistShown(app), titleText = musicTitleShown(app);
     const std::pair<const char*, const std::string*> lines[2] = {{kArtistFont, &artistText}, {kTitleFont, &titleText}};
     for (const auto& [fontName, text] : lines) {
-        PangoFontDescription* fd = pango_font_description_from_string(fontName);
-        pango_layout_set_font_description(layout, fd);
+        pango_layout_set_font_description(layout, cachedFontDesc(fontName));
         pango_layout_set_text(layout, text->c_str(), -1);
         int w = 0, h = 0;
         pango_layout_get_pixel_size(layout, &w, &h);
         widest = std::max(widest, w);
         if (text == &titleText) titleW = w;
-        pango_font_description_free(fd);
     }
     int m3Widest = 0;
     for (const auto& [fontName, text] : {std::pair<const char*, const std::string*>{"Sans 9", &artistText}, {"Sans 9.75", &titleText}}) {
-        PangoFontDescription* fd = pango_font_description_from_string(fontName);
-        pango_layout_set_font_description(layout, fd);
+        pango_layout_set_font_description(layout, cachedFontDesc(fontName));
         pango_layout_set_text(layout, text->c_str(), -1);
         int w = 0, h = 0;
         pango_layout_get_pixel_size(layout, &w, &h);
         m3Widest = std::max(m3Widest, w);
-        pango_font_description_free(fd);
     }
     app.musicM3TextW = std::min(m3Widest + 2, static_cast<int>(kMediaTextMax));
     {
-        PangoFontDescription* fd = pango_font_description_from_string(kProgFont);
-        pango_layout_set_font_description(layout, fd);
+        pango_layout_set_font_description(layout, cachedFontDesc(kProgFont));
         pango_layout_set_text(layout, musicLineShown(app).c_str(), -1);
         int w = 0, h = 0;
         pango_layout_get_pixel_size(layout, &w, &h);
         app.musicLineW = std::clamp(w + 2, kMusicTextMin, kProgLineMax);
-        pango_font_description_free(fd);
     }
-    g_object_unref(layout);
-    cairo_destroy(cr);
-    cairo_surface_destroy(surf);
     app.musicTextW = std::clamp(widest + 2, kMusicTextMin, kMusicTextMax);  // +2: antialiasing slack
     app.musicTitleW = std::clamp(titleW + 2, kMusicTextMin, kMusicTextMax);
 }

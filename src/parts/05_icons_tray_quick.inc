@@ -83,7 +83,7 @@ cairo_surface_t* iconMaskPx(const std::string& name, bool filled, int size, int 
     else if (px != size) cairo_surface_set_device_scale(mask, double(px) / size, double(px) / size);
     (panel ? *panel : cache)[key] = mask;
     if (!panel) {  // the global cache must not grow for weeks by one entry per size/scale/style ever seen
-        while (cache.size() > 512) {
+        while (cache.size() > 128) {
             auto it = cache.begin();
             if (it->second) cairo_surface_destroy(it->second);
             cache.erase(it);
@@ -121,6 +121,7 @@ double iconInkInset(const std::string& name, int size, bool right) {
                     if ((argb ? px[y * stride + x * 4 + 3] : px[y * stride + x]) > 48) { if (first < 0) first = x; last = x; break; }
             if (first >= 0) { left = first; rightInset = w - 1 - last; }
         }
+        while (cache.size() >= 128) cache.erase(cache.begin());
         hit = cache.emplace(key, std::make_pair(left, rightInset)).first;
     }
     return right ? hit->second.second : hit->second.first;
@@ -915,12 +916,18 @@ void stopRecording(App& app) {
     if (app.recording && app.recPid > 0) kill(app.recPid, SIGINT);
 }
 
+std::string selfReiExe() {
+    char exe[4096];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    return n > 0 ? std::string(exe, static_cast<size_t>(n)) : "rei";
+}
+
 void runScreenshot(const App& app, const char* mode) {
     const Color c = app.color("primary");
     char hex[16];
     std::snprintf(hex, sizeof hex, "#%02x%02x%02x", int(c.r * 255 + 0.5), int(c.g * 255 + 0.5), int(c.b * 255 + 0.5));
-    const std::string script = assetsDir() + "/../scripts/screenshot.sh";
-    runDetached({script.c_str(), mode, hex, app.cfg.screenshotDir.empty() ? "-" : app.cfg.screenshotDir.c_str(), app.cfg.screenshotCopy ? "1" : "0"});
+    const std::string exe = selfReiExe();
+    runDetached({exe.c_str(), "screenshot-run", mode, hex, app.cfg.screenshotDir.empty() ? "-" : app.cfg.screenshotDir.c_str(), app.cfg.screenshotCopy ? "1" : "0"});
 }
 
 const std::string& wallpaperPaletteSource(const App& app, const std::string& shared) {
@@ -946,8 +953,8 @@ void runPalette(App& app, const std::string& wallpaper, bool recordWallpaper = f
         app.paletteClearSource = source;
         app.paletteClearAt = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     }
-    const std::string script = assetsDir() + "/../matugen/apply.sh";
-    runDetached({script.c_str(), shown.c_str(), app.cfg.colorMode.c_str(), app.cfg.colorScheme.c_str(),
+    const std::string exe = selfReiExe();
+    runDetached({exe.c_str(), "scheme", "apply", shown.c_str(), app.cfg.colorMode.c_str(), app.cfg.colorScheme.c_str(),
                  accent.c_str(), theme.c_str(), primary.c_str(), secondary.c_str(),
                  tertiary.c_str(), source.c_str(), recordWallpaper ? "record" : "palette-only"});
 }
@@ -984,9 +991,9 @@ void applyBorders(const App& app, bool force = false) {
 }
 
 void pickAccent(bool asPatternBackground = false) {
-    const std::string script = assetsDir() + "/../scripts/pickaccent.sh";
-    if (asPatternBackground) runDetached({script.c_str(), "--pattern"});
-    else runDetached({script.c_str()});
+    const std::string exe = selfReiExe();
+    if (asPatternBackground) runDetached({exe.c_str(), "scheme", "pickaccent", "--pattern"});
+    else runDetached({exe.c_str(), "scheme", "pickaccent"});
 }
 
 std::string readPerfProfile() {

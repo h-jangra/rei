@@ -3,6 +3,10 @@ project('rei', ['c', 'cpp'], default_options: ['cpp_std=c++20', 'warning_level=2
 
 fs = import('fs')
 add_project_arguments('-DREI_VERSION="' + fs.read('VERSION').strip() + '"', language: ['c', 'cpp'])  # shown by `rei --version`; the label of the installed version
+if get_option('buildtype') in ['release', 'minsize', 'debugoptimized']
+  add_project_arguments('-ffunction-sections', '-fdata-sections', language: ['c', 'cpp'])
+  add_project_link_arguments('-Wl,--gc-sections', language: ['c', 'cpp'])
+endif
 cc = meson.get_compiler('c')
 wayland_client = dependency('wayland-client')
 pangocairo = dependency('pangocairo')
@@ -67,9 +71,61 @@ else
   wallpaper_egl_deps = []
 endif
 
-executable('rei', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', wallpaper_egl_sources,
+# Vendored Google Material Color Utilities (Apache-2.0, absl stripped to C++20 stdlib).
+mcu_inc = include_directories('src/third_party/material_color_utilities')
+mcu_sources = files(
+  'src/third_party/material_color_utilities/cpp/blend/blend.cc',
+  'src/third_party/material_color_utilities/cpp/cam/cam.cc',
+  'src/third_party/material_color_utilities/cpp/cam/hct.cc',
+  'src/third_party/material_color_utilities/cpp/cam/hct_solver.cc',
+  'src/third_party/material_color_utilities/cpp/cam/viewing_conditions.cc',
+  'src/third_party/material_color_utilities/cpp/contrast/contrast.cc',
+  'src/third_party/material_color_utilities/cpp/dislike/dislike.cc',
+  'src/third_party/material_color_utilities/cpp/dynamiccolor/dynamic_color.cc',
+  'src/third_party/material_color_utilities/cpp/dynamiccolor/dynamic_scheme.cc',
+  'src/third_party/material_color_utilities/cpp/dynamiccolor/material_dynamic_colors.cc',
+  'src/third_party/material_color_utilities/cpp/palettes/tones.cc',
+  'src/third_party/material_color_utilities/cpp/quantize/celebi.cc',
+  'src/third_party/material_color_utilities/cpp/quantize/lab.cc',
+  'src/third_party/material_color_utilities/cpp/quantize/wsmeans.cc',
+  'src/third_party/material_color_utilities/cpp/quantize/wu.cc',
+  'src/third_party/material_color_utilities/cpp/scheme/scheme_content.cc',
+  'src/third_party/material_color_utilities/cpp/scheme/scheme_expressive.cc',
+  'src/third_party/material_color_utilities/cpp/scheme/scheme_fidelity.cc',
+  'src/third_party/material_color_utilities/cpp/scheme/scheme_fruit_salad.cc',
+  'src/third_party/material_color_utilities/cpp/scheme/scheme_monochrome.cc',
+  'src/third_party/material_color_utilities/cpp/scheme/scheme_neutral.cc',
+  'src/third_party/material_color_utilities/cpp/scheme/scheme_rainbow.cc',
+  'src/third_party/material_color_utilities/cpp/scheme/scheme_tonal_spot.cc',
+  'src/third_party/material_color_utilities/cpp/scheme/scheme_vibrant.cc',
+  'src/third_party/material_color_utilities/cpp/score/score.cc',
+  'src/third_party/material_color_utilities/cpp/temperature/temperature_cache.cc',
+  'src/third_party/material_color_utilities/cpp/utils/utils.cc',
+)
+mcu = static_library('mcu', mcu_sources, include_directories: mcu_inc, cpp_args: ['-w'])
+mcu_dep = declare_dependency(link_with: mcu, include_directories: mcu_inc)
+
+rei_core_sources = files(
+  'src/core/config.cpp',
+  'src/core/filesystem.cpp',
+  'src/core/http.cpp',
+  'src/core/json.cpp',
+  'src/core/process.cpp',
+)
+rei_cmd_sources = files(
+  'src/commands/named_scheme.cpp',
+  'src/commands/privacy.cpp',
+  'src/commands/scheme.cpp',
+  'src/commands/screenshot.cpp',
+  'src/commands/wallpaper.cpp',
+  'src/commands/webapp.cpp',
+)
+
+executable('rei', 'src/main.cpp', 'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c',
+  rei_core_sources, rei_cmd_sources, wallpaper_egl_sources,
+  include_directories: include_directories('src'),
   cpp_args: wallpaper_egl_args + capture_png_args + (udev.found() ? ['-DREI_HAVE_UDEV'] : []),
-  dependencies: [wlproto_dep, common_deps, sdbus, threads, udev, capture_png, qrcodegen_dep] + wallpaper_egl_deps,
+  dependencies: [wlproto_dep, common_deps, sdbus, threads, udev, capture_png, qrcodegen_dep, mcu_dep] + wallpaper_egl_deps,
   install: true)
 
 executable('rei-settings', 'src/settings.cpp',
@@ -159,6 +215,13 @@ endif
 # cacheDir, configPath, jsonValue, wipeStr.
 test('fileutil', executable('fileutil-test', 'tests/fileutil/test_fileutil.cpp', install: false))
 
+# Native core utilities, named schemes, and Material Color Utilities generation.
+test('commands', executable('commands-test', 'tests/commands/test_commands.cpp',
+  rei_core_sources, rei_cmd_sources,
+  include_directories: include_directories('src'),
+  dependencies: [gdkpixbuf, mcu_dep, threads],
+  install: false))
+
 # The list parsing of the autostart script (scripts/autostart.sh): `meson test -C build`.
 test('autostart', find_program('sh'), args: files('tests/autostart/test_autostart.sh'), timeout: 30)
 
@@ -179,23 +242,26 @@ endif
 
 # Headless media integration: real shell code with a temporary fake playerctl.
 test('media', executable('media-test', 'tests/media/test_media.cpp',
-  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c',
+  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', rei_core_sources, rei_cmd_sources,
+  include_directories: include_directories('src'),
   cpp_args: ['-O0', '-g0'],
-  dependencies: [wlproto_dep, common_deps, sdbus, threads, qrcodegen_dep],
+  dependencies: [wlproto_dep, common_deps, sdbus, threads, qrcodegen_dep, mcu_dep],
   install: false))
 
 # Application lifecycle, session D-Bus discovery, SNI tray watcher and window restoration.
 test('lifecycle', executable('lifecycle-test', 'tests/lifecycle/test_lifecycle.cpp',
-  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c',
+  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', rei_core_sources, rei_cmd_sources,
+  include_directories: include_directories('src'),
   cpp_args: ['-O0', '-g0'],
-  dependencies: [wlproto_dep, common_deps, sdbus, threads, qrcodegen_dep],
+  dependencies: [wlproto_dep, common_deps, sdbus, threads, qrcodegen_dep, mcu_dep],
   install: false), timeout: 60)
 
 # The bar layout cache (src/parts/02_layout_data.inc): a layout is reused while its inputs are equal.
 test('layout', executable('layout-test', 'tests/layout/test_layout.cpp',
-  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c',
+  'src/notify_dbus.c', 'src/tray_dbus.c', 'src/polkit_dbus.c', rei_core_sources, rei_cmd_sources,
+  include_directories: include_directories('src'),
   cpp_args: ['-O0', '-g0'],
-  dependencies: [wlproto_dep, common_deps, sdbus, threads, qrcodegen_dep],
+  dependencies: [wlproto_dep, common_deps, sdbus, threads, qrcodegen_dep, mcu_dep],
   install: false), timeout: 60)
 
 # The separate programs of the shell are optional (meson_options.txt): `apps` says which ones are built.

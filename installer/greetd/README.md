@@ -19,7 +19,7 @@ ninja -C build rei-greet
 ./build/rei-greet --sync        # publish colours/wallpaper to /var/lib/rei-greet/look (after install)
 ```
 
-`matugen/apply.sh` calls `--sync` after every wallpaper/theme change, so the login screen
+`rei scheme apply` calls `--sync` after every wallpaper/theme change, so the login screen
 follows the desktop. The greeter itself only reads `/var/lib/rei-greet/look/`
 (`look.json` + the copied wallpaper; `REI_GREET_LOOK` overrides the directory).
 

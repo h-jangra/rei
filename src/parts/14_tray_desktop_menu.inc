@@ -1121,11 +1121,11 @@ void dmenuClick(App& app) {
             app.cfg.colorMode = id == 100 ? "dark" : "light";
             app.sel.modeTarget = id == 100 ? 1 : 0;
             saveConfig(app);
-            applyTheme(app, app.wallpaper);
+            runPalette(app, app.wallpaper, true);
         } else if (id >= 200 && id < 200 + static_cast<int>(kSchemes.size())) {
             app.cfg.colorScheme = kSchemes[id - 200];
             saveConfig(app);
-            applyTheme(app, app.wallpaper);
+            runPalette(app, app.wallpaper, true);
         } else if (id >= 300 && id <= 308) {
             app.cfg.wallpaperTransition = id == 308 ? "random" : kWallpaperTransitions[id - 300];
             saveConfig(app);

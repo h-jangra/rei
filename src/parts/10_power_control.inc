@@ -640,44 +640,6 @@ void ccUpdateBlur(App& app, double rev, double gox, double goy) {
     });
 }
 
-#ifdef REI_HAVE_WALLPAPER_EGL
-bool ccPresentGpu(App& app, double scale, double rev, double gox, double goy) {
-    ControlCenter& C = app.cc;
-    const int W = kCcSurfW, H = kCcSurfH;
-    if (!C.animatedContent || C.animatedScale != scale) {
-        C.gpu.reset();
-        if (C.animatedContent) cairo_surface_destroy(C.animatedContent);
-        C.animatedContent = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, hidpi::bufferExtent(W, scale), hidpi::bufferExtent(H, scale));
-        cairo_surface_set_device_scale(C.animatedContent, scale, scale);
-        C.animatedScale = scale;
-        C.contentDirty = true;
-    }
-    if (C.contentDirty) ccPaintContent(app, C.animatedContent);
-    if (!C.gpu) {
-        if (!app.wallpaperEgl) app.wallpaperEgl = std::make_unique<wallpaper::EglRenderer>(app.display);
-        const float noAccent[3]{1, 1, 1};  // (the panel has no accent effect)
-        C.gpu = app.wallpaperEgl->begin(C.surface, C.animatedContent, nullptr, "panel", W, H, noAccent);
-        if (!C.gpu) return false;
-    } else if (C.contentDirty && !C.gpu->uploadPanel(C.animatedContent)) return false;
-
-    const auto matrix = popSourceMatrix(std::max(0.001, rev), gox, goy, W / 2.0, H / 2.0);
-    double opacity = C.anim.phase == kPopOut ? 1.0 : std::min(1.0, rev * 8);
-    if (g_animStyle != "boing") opacity *= std::min(1.0, rev);
-    if (rev <= 0.001) opacity = 0;
-    ccUpdateBlur(app, rev, gox, goy);
-    if (C.scale.viewport) wp_viewport_set_destination(C.scale.viewport, W, H);
-    C.frameCallback = wl_surface_frame(C.surface);
-    if (C.frameCallback) wl_callback_add_listener(C.frameCallback, &kCcFrameListener, &C);
-    if (!C.gpu->paintPanel(matrix.xx, matrix.yy, matrix.x0 / W, matrix.y0 / H, opacity)) {
-        if (C.frameCallback) wl_callback_destroy(C.frameCallback);
-        C.frameCallback = nullptr;
-        return false;
-    }
-    C.contentDirty = C.redrawPending = false;
-    return true;
-}
-#endif
-
 void ccPresent(App& app) {
     ControlCenter& C = app.cc;
     if (!C.configured || !C.redrawPending || C.frameCallback) return;
@@ -687,14 +649,6 @@ void ccPresent(App& app) {
     const double rev = std::max(0.0, C.anim.reveal);
     double gox = 0, goy = 0;
     popGrowOrigin(app, C.cardX, C.cardY, kCcW, kCcH, C.along, gox, goy);
-#ifdef REI_HAVE_WALLPAPER_EGL
-    if (app.cfg.renderOptimizations && !C.gpuFailed) {
-        if (ccPresentGpu(app, scale, rev, gox, goy)) return;
-        C.gpu.reset();
-        C.gpuFailed = true;
-        std::fprintf(stderr, "rei: Control Center EGL composition unavailable, using shared memory\n");
-    }
-#endif
     hidpi::Frame temporary;
     const bool reuse = app.cfg.renderOptimizations;
     auto* slot = reuse ? hidpi::acquire(C.frames, app.shm, W, H, scale, "rei-control") : nullptr;
@@ -740,11 +694,6 @@ void drawControlCenter(App& app) {
     if (!C.open() || !C.configured) return;
     C.signature = ccSignature(app);
     C.contentDirty = C.redrawPending = true;
-#ifdef REI_HAVE_WALLPAPER_EGL
-    // EGL may dispatch Wayland internally. Swap from the tick after the main
-    // loop has completed or cancelled its prepared read.
-    if (app.cfg.renderOptimizations && !C.gpuFailed) return;
-#endif
     ccPresent(app);
 }
 
@@ -752,9 +701,6 @@ void closeControlCenter(App& app) {
     ControlCenter& C = app.cc;
     if (!C.open()) return;
     if (C.frameCallback) wl_callback_destroy(C.frameCallback);
-#ifdef REI_HAVE_WALLPAPER_EGL
-    C.gpu.reset();
-#endif
     for (auto& slot : C.frames) slot.clear();
     if (C.animatedContent) cairo_surface_destroy(C.animatedContent);
     if (C.layer) zwlr_layer_surface_v1_destroy(C.layer);

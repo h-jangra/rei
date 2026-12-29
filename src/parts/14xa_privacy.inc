@@ -37,7 +37,7 @@ void privacyStop(PrivacyBar& P) {
     if (P.pid > 0) kill(P.pid, SIGTERM);
     P.fd = -1;
     P.pid = -1;
-    P.pending.clear();
+    P.monitor.reset();
     P.observed = {};
 }
 
@@ -45,14 +45,15 @@ void privacyStart(PrivacyBar& P) {
     int pipe[2];
     if (pipe2(pipe, O_CLOEXEC) < 0) return;
     if (fcntl(pipe[0], F_SETFL, O_NONBLOCK) < 0) { close(pipe[0]); close(pipe[1]); return; }
-    const std::string script = assetsDir() + "/../scripts/privacy_watch.py";
     const pid_t parent = getpid();
     P.pid = fork();
     if (P.pid == 0) {
         childSignalReset();
         if (prctl(PR_SET_PDEATHSIG, SIGTERM) < 0 || getppid() != parent) _exit(1);
         dup2(pipe[1], STDOUT_FILENO);
-        execlp("python3", "python3", script.c_str(), nullptr);
+        const int nul = open("/dev/null", O_WRONLY);
+        if (nul >= 0) { dup2(nul, STDERR_FILENO); if (nul > 2) close(nul); }
+        execlp("pw-dump", "pw-dump", "--monitor", "--no-colors", static_cast<char*>(nullptr));
         _exit(127);
     }
     close(pipe[1]);
@@ -62,21 +63,22 @@ void privacyStart(PrivacyBar& P) {
 
 void privacyRead(App& app) {
     PrivacyBar& P = app.privacy;
-    char buf[4096];
+    char buf[16384];
     ssize_t len;
-    while ((len = read(P.fd, buf, sizeof buf)) > 0) P.pending.append(buf, len);
+    std::string latest;
+    bool gotRow = false;
+    while ((len = read(P.fd, buf, sizeof buf)) > 0) {
+        if (P.monitor.feed(buf, static_cast<size_t>(len), latest)) gotRow = true;
+    }
     if (len == 0 || (len < 0 && errno != EAGAIN && errno != EINTR)) {
         // The child may already have exited and its PID may have been recycled.
         P.pid = -1;
         privacyStop(P);
         P.retry = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-    } else if (const auto end = P.pending.rfind('\n'); end != std::string::npos) {
-        const auto previous = end == 0 ? std::string::npos : P.pending.rfind('\n', end - 1);
-        const size_t start = previous == std::string::npos ? 0 : previous + 1;
-        std::istringstream row(P.pending.substr(start, end - start));
+    } else if (gotRow) {
+        std::istringstream row(latest);
         P.observed = {};
         for (auto& value : P.observed) std::getline(row, value, '\t');
-        P.pending.erase(0, end + 1);
     }
     privacyApply(app);
 }

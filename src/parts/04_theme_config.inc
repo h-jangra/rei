@@ -45,7 +45,7 @@ bool deskVizChanged(const Config& a, const Config& b) {
 }
 std::string generatedDir() { return stateDir() + "/generated"; }
 
-// What the applied palette was made from (matugen/apply.sh writes it next to colors.json on success).
+// What the applied palette was made from (rei scheme apply writes it next to colors.json on success).
 std::string paletteJsonField(const char* key) {
     std::ifstream f(generatedDir() + "/palette.json");
     if (!f) return "";
@@ -124,8 +124,12 @@ void migrateConfig() {
             const std::string dir = expandHome("~/Pictures/Wallpapers"), dst = dir + "/rei-default.jpg";
             fs2::create_directories(dir, e);
             if (!fs2::exists(dst, e)) fs2::copy_file(pic, dst, e);
-            const std::string apply = assetsDir() + "/../matugen/apply.sh";
-            runDetached({"bash", apply.c_str(), dst.c_str(), "dark", "scheme-neutral"});
+            char exe[4096];
+            const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+            if (n > 0) {
+                exe[n] = '\0';
+                runDetached({exe, "scheme", "apply", dst.c_str(), "dark", "scheme-neutral"});
+            }
         }
         bool seedDefaults = false;
     } seed;
@@ -525,7 +529,7 @@ bool loadConfig(App& app) {
         readIntKey(t, "wallpaperTransitionMs", next.wallpaperTransitionMs);
         readIntKey(t, "wallpaperGpuFade", next.renderOptimizations);
         readIntKey(t, "wallpaperGpuTransitions", next.renderOptimizations);
-        next.renderOptimizations = 1;
+        next.renderOptimizations = next.renderOptimizations != 0;
         readIntKey(t, "perMonitorWallpapers", next.perMonitorWallpapers);
         readStringKey(t, "wallpaperPrimaryMonitor", next.wallpaperPrimaryMonitor);
         readIntKey(t, "wallpaperAuto", next.wallpaperAuto);

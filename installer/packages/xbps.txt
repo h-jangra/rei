@@ -15,6 +15,7 @@ cairo-devel
 pango-devel
 gdk-pixbuf-devel
 librsvg-devel
+libcurl-devel
 libxkbcommon-devel
 pam-devel
 elogind-devel
@@ -41,7 +42,7 @@ noto-fonts-ttf
 noto-fonts-emoji
 
 # --- theming and scripts
-matugen
+# matugen is optional (only needed for user ~/.config/matugen/config.toml templates; built-in palettes use vendored Material Color Utilities)
 python3
 
 # --- screenshots, clipboard, notifications (core shell features)

@@ -326,6 +326,20 @@ const wl_callback_listener kDeskVizFrame = {deskVizFrameDone};
 void deskVizDraw(App& app) {
     DeskViz& V = app.dv;
     if (!deskVizWanted(app) || V.W <= 0 || V.H <= 0) return;
+    const bool playing = app.musicStatus == "Playing" && app.media.cavaPid > 0;
+    const bool keepIdleSurface = app.cfg.deskVizStyle == "ring" && !app.cfg.widgetsLocked;
+    if (!playing && !keepIdleSurface) {
+        // Nothing plays: unmap the buffer and release the SHM pair until playback resumes.
+        if (V.buf[0] || V.buf[1] || V.mem) {
+            wl_surface_attach(V.surface, nullptr, 0, 0);
+            wl_surface_commit(V.surface);
+            freeDeskVizBuffers(V);
+        }
+        if (V.art) { cairo_surface_destroy(V.art); V.art = nullptr; V.artKey.clear(); }
+        V.dirty = false;
+        V.idleDrawn = true;
+        return;
+    }
     if (V.framePending) { V.dirty = true; return; }
     if (!allocDeskVizBuffers(app)) return;
     int idx = V.lastBuf == 0 ? 1 : 0;
@@ -336,7 +350,7 @@ void deskVizDraw(App& app) {
     cairo_set_source_rgba(cr, 0, 0, 0, 0);
     cairo_paint(cr);
     cairo_set_operator(cr, CAIRO_OPERATOR_OVER);
-    deskVizPaint(app, cr, app.musicStatus == "Playing" && app.media.cavaPid > 0);
+    deskVizPaint(app, cr, playing);
     cairo_destroy(cr);
     V.lastBuf = idx;
     V.busy[idx] = true;

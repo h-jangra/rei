@@ -31,7 +31,7 @@ When you press Ctrl+O in Geany, save a download in Firefox or attach a file in a
 
 **Defaults set from Files** (Open With → Set as default) are listed in *Settings > System > File Defaults*, where they can be changed or reset. That reset only touches those new associations, never the browser, mail, file manager and other defaults above.
 
-**By hand, with a script:** `scripts/files-chooser.sh on`, `off` or `status`. It needs the shell built (`ninja -C build`), no root, and touches only your home folder:
+**By hand:** `python3 scripts/system_session.py --chooser on`, `off` or `status` (from the installed runtime or repo). It needs the shell built (`ninja -C build`), no root, and touches only your home folder:
 
 | What | Where |
 |---|---|

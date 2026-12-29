@@ -379,7 +379,6 @@ void onlinePost(OnlineEvent ev) {
     }
     if (g_onlineWrite >= 0) { const ssize_t r = write(g_onlineWrite, "x\n", 2); (void)r; }
 }
-std::string onlineScript() { return assetsDir() + "/../scripts/wallpaper_online.py"; }
 std::string onlineThumbDir() {
     const char* c = std::getenv("XDG_CACHE_HOME");
     return (c ? std::string(c) : homeDir() + "/.cache") + "/rei/online-thumbs";
@@ -398,11 +397,11 @@ void onlineFetch(App& app, int page, bool append) {
     sel.onlineError.clear();
     const int gen = ++sel.onlineGen;
     const int width = kOnlineResWidths[std::clamp(sel.onlineRes, 0, 2)];
-    const std::string provider = sel.onlineProvider, query = sel.query, dir = onlineThumbDir(), script = onlineScript();
+    const std::string provider = sel.onlineProvider, query = sel.query, dir = onlineThumbDir(), exe = selfReiExe();
     const std::string sort = sel.onlineSort, seed = page > 1 ? sel.onlineSeed : "";
     sel.onlineQuery = query;
     std::thread([=] {
-        const std::string out = captureArgv({"python3", "-I", script, "--search", provider, query, std::to_string(page), std::to_string(width), dir, sort, seed});
+        const std::string out = captureArgv({exe, "wallpaper-online", "--search", provider, query, std::to_string(page), std::to_string(width), dir, sort, seed});
         onlinePost({"search", provider, out, "", gen, append});
     }).detach();
 }
@@ -443,7 +442,7 @@ void onlineDownload(App& app, const OnlineItem& it, bool apply, WallpaperDestina
     if (!sel.downloading.insert(tag).second) return;
     sel.onlineError.clear();
     sel.onlineNote.clear();
-    const std::string provider = sel.onlineProvider, script = onlineScript(), dest = expandHome(app.cfg.wallpaperDir) + "/" + provider + "_" + it.id;
+    const std::string provider = sel.onlineProvider, exe = selfReiExe(), dest = expandHome(app.cfg.wallpaperDir) + "/" + provider + "_" + it.id;
     // Already downloaded (the script saves it as dest + .png, .webp or .jpg): use that file, do not fetch it again.
     for (const char* ext : {".png", ".webp", ".jpg"}) {
         const std::string have = dest + ext;
@@ -456,7 +455,7 @@ void onlineDownload(App& app, const OnlineItem& it, bool apply, WallpaperDestina
     }
     const OnlineItem item = it;
     std::thread([=] {
-        const std::string out = captureArgv({"python3", "-I", script, "--download", provider, item.id, item.full, dest}, "", 4 * 1024 * 1024, 60000);
+        const std::string out = captureArgv({exe, "wallpaper-online", "--download", provider, item.id, item.full, dest}, "", 4 * 1024 * 1024, 60000);
         onlinePost({"download", provider, firstLine(out), item.id, 0, false, apply, destination});
     }).detach();
 }
@@ -2099,7 +2098,7 @@ void selectorClick(App& app) {
             app.cfg.colorMode = want;
             sel.modeTarget = sel.hoverMode;
             saveConfig(app);
-            applyTheme(app, app.wallpaper);
+            runPalette(app, app.wallpaper, true);
         }
     } else if (sel.hoverNav >= 0) {
         selectCategory(app, sel.hoverNav);

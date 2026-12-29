@@ -245,7 +245,8 @@ bool stepWallpaperAnim(App& app, Bar& bar, std::chrono::steady_clock::time_point
 
 std::string wallpaperTransitionKind(const App& app) {
     if (app.cfg.wallpaperTransition != "random") return app.cfg.wallpaperTransition;
-    const size_t n = sizeof(kWallpaperTransitions) / sizeof(kWallpaperTransitions[0]);
+    size_t n = sizeof(kWallpaperTransitions) / sizeof(kWallpaperTransitions[0]);
+    if (!app.cfg.renderOptimizations) n = std::min<size_t>(n, 8);
     return kWallpaperTransitions[1 + std::rand() % (n - 1)];
 }
 
@@ -405,9 +406,10 @@ const zwlr_layer_surface_v1_listener kLayerSurfaceListener = {onConfigure, onClo
 void drawStrip(Strip& st, App& app) {
     if (!st.surface || st.w == 0 || st.h == 0) return;
     const int stride = st.w * 4, size = stride * st.h;
-    int fd = memfd_create("rei-frame", 0);
-    if (fd < 0 || ftruncate(fd, size) < 0) return;
+    int fd = memfd_create("rei-frame", MFD_CLOEXEC);
+    if (fd < 0 || ftruncate(fd, size) < 0) { if (fd >= 0) close(fd); return; }
     void* data = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (data == MAP_FAILED) { close(fd); return; }
     std::memset(data, 0, size);
     uint32_t* px = static_cast<uint32_t*>(data);
     const Color fc = frameColorOf(app);
@@ -775,9 +777,7 @@ void applyConfig(App& app) {
         if (app.launcher.open()) app.launcher.contentDirty = app.launcher.redrawPending = true;
         if (app.cc.open()) app.cc.contentDirty = app.cc.redrawPending = true;
 #ifdef REI_HAVE_WALLPAPER_EGL
-        app.cc.gpuFailed = false;
         if (!app.renderingOptimized) {
-            app.cc.gpu.reset();
             for (auto& bar : app.bars) bar->wpTransition.reset();
             app.wallpaperEgl.reset();
         }

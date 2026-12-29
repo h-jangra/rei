@@ -1,6 +1,12 @@
 #include <condition_variable>
 #include "icontheme.h"
 #include "fileutil.h"
+#include "commands/named_scheme.h"
+#include "commands/privacy.h"
+#include "commands/scheme.h"
+#include "commands/screenshot.h"
+#include "commands/wallpaper.h"
+#include "commands/webapp.h"
 #include <cairo/cairo.h>
 #include <future>
 #include <iomanip>
@@ -259,6 +265,12 @@ void printUsage() {
         "  quick <n>                        run quick action n         identify [NAME=N ...]  show each screen's number\n"
         "  workspace | music | recording | notifs | shapes             what the shell knows (for scripts)\n"
         "\n"
+        "  rei scheme list|validate|import|accents|apply|previews|pickaccent   native Material/named theme tools\n"
+        "  rei webapp create|list|remove|open   manage Chromium webapps\n"
+        "  rei privacy monitor [--stdin]        monitor PipeWire mic/cam/screen capture\n"
+        "  rei wallpaper-online search|download online wallpaper client\n"
+        "  rei screenshot-run region|screen|window|edit [accent] [dir] [copy]   direct screenshot runner\n"
+        "\n"
         "Debug: network <kind>, notifications <n>, periph <pct> <state> <kind> [name] | periph off (fake states until the next real one).\n"
         "Settings -> General has the key binds.");
 }
@@ -302,6 +314,14 @@ int main(int argc, char** argv) {
         const std::string first = argv[1];
         if (first == "--version" || first == "-v" || first == "version") { std::puts("rei " REI_VERSION); return 0; }
         if (first == "update" || first == "--update") return runUpdate(argc - 2, argv + 2);
+        if (first == "scheme") return rei::commands::scheme::runCli(argc - 2, argv + 2);
+        if (first == "named-scheme") return rei::commands::named_scheme::runCli(argc - 2, argv + 2);
+        if (first == "webapp") return rei::commands::webapp::runCli(argc - 2, argv + 2);
+        if (first == "screenshot-run") return rei::commands::screenshot::runCli(argc - 2, argv + 2);
+        if (first == "wallpaper-online") return rei::commands::wallpaper::runOnlineCli(argc - 2, argv + 2);
+        if (first == "privacy" && argc > 2 && std::string(argv[2]) == "monitor") {
+            return rei::commands::privacy::runCli(argc - 2, argv + 2);
+        }
         if (first == "selector" && argc > 2) {
             const std::string action = argv[2];
             if (argc == 3 && (action == "toggle" || action == "open" || action == "close" || action == "--all"))
@@ -650,7 +670,7 @@ int main(int argc, char** argv) {
         }
 #ifdef REI_HAVE_WALLPAPER_EGL
         static std::chrono::steady_clock::time_point eglIdleSince{};
-        if (app.wallpaperEgl && !app.cc.open() &&
+        if (app.wallpaperEgl &&
             std::none_of(app.bars.begin(), app.bars.end(), [](const auto& bar) { return bar->wpTransition != nullptr; })) {
             if (eglIdleSince == std::chrono::steady_clock::time_point{}) eglIdleSince = before;
             const auto releaseAt = eglIdleSince + std::chrono::seconds(15);
@@ -666,13 +686,23 @@ int main(int argc, char** argv) {
             if (before >= app.conflictCheckAt) { app.conflictCheckAt = {}; conflictsStartupCheck(app); }
             else wakeIn(app.conflictCheckAt);
         }
-        {   // Polkit agent: retry registration if polkitd/session wasn't ready at startup.
+        {   // Polkit agent: retry registration with backoff if polkitd/session wasn't ready at startup.
             static auto nextPkRetry = std::chrono::steady_clock::time_point{};
+            static int pkBackoffSecs = 5;
             if (!app.pkBus) {
-                if (nextPkRetry == std::chrono::steady_clock::time_point{}) nextPkRetry = before + std::chrono::seconds(5);
-                if (before >= nextPkRetry) { startPolkit(app); nextPkRetry = before + std::chrono::seconds(10); }
-                else wakeIn(nextPkRetry);
+                if (nextPkRetry == std::chrono::steady_clock::time_point{}) nextPkRetry = before + std::chrono::seconds(pkBackoffSecs);
+                if (before >= nextPkRetry) {
+                    startPolkit(app);
+                    if (app.pkBus) {
+                        pkBackoffSecs = 5;
+                        nextPkRetry = {};
+                    } else {
+                        pkBackoffSecs = std::min(300, pkBackoffSecs * 3);
+                        nextPkRetry = before + std::chrono::seconds(pkBackoffSecs);
+                    }
+                } else wakeIn(nextPkRetry);
             } else {
+                pkBackoffSecs = 5;
                 nextPkRetry = {};
             }
         }
@@ -1183,7 +1213,9 @@ int main(int argc, char** argv) {
                     }
                     app.paletteClearPending = false;
                 }
-                loadColors(app); redrawFrames(app); applyBorders(app); redrawWallpapers(app); drawAll(app); drawSelector(app); deskRedrawAll(app);
+                loadColors(app); redrawFrames(app); applyBorders(app);
+                if (patternParams(app).on) redrawWallpapers(app);
+                drawAll(app); drawSelector(app); deskRedrawAll(app);
                 if (app.dmenu.open()) drawDesktopMenu(app);
                 if (app.media.open()) drawMediaPanel(app);
                 if (app.launcher.open()) drawLauncher(app);

@@ -714,7 +714,7 @@ plan_verify() {
   local p
   for p in "${critical[@]}"; do pkg_installed "$p" && pass "package $p" || fail "package $p is not installed"; done
   local t
-  for t in mango foot tmux pipewire wireplumber wpctl pactl bluetoothctl nmcli pkaction loginctl dbus-daemon dbus-run-session sv jq grim slurp wl-copy wl-paste cliphist playerctl brightnessctl matugen python3; do
+  for t in mango foot tmux pipewire wireplumber wpctl pactl bluetoothctl nmcli pkaction loginctl dbus-daemon dbus-run-session sv jq grim slurp wl-copy wl-paste cliphist playerctl brightnessctl python3; do
     command -v "$t" >/dev/null 2>&1 && pass "program $t" || fail "program missing: $t"
   done
 

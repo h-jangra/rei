@@ -312,7 +312,7 @@ void runLauncherAction(App& app, const std::string& name, const std::string& arg
         app.cfg.colorMode = name;
         app.sel.modeTarget = name == "dark" ? 1 : 0;
         saveConfig(app);
-        applyTheme(app, app.wallpaper);
+        runPalette(app, app.wallpaper, true);
     } else if (name == "wallpaper") {
         closeLauncher(app);
         openSelector(app);
@@ -342,8 +342,18 @@ void runLauncherAction(App& app, const std::string& name, const std::string& arg
         openClearCacheConfirm(app);
     } else if (name == "wipeclipboard") {
         closeLauncher(app);
-        const std::string script = assetsDir() + "/../scripts/wipeclipboard.sh";
-        runDetached({"bash", script.c_str()});
+        const char* x = std::getenv("XDG_CACHE_HOME");
+        const std::string db = (x && *x ? std::string(x) : homeDir() + "/.cache") + "/cliphist/db";
+        struct stat st{};
+        const long long bytes = (stat(db.c_str(), &st) == 0) ? static_cast<long long>(st.st_size) : 0;
+        runDetached({"wl-copy", "--clear"});
+        runDetached({"cliphist", "wipe"});
+        unlink(db.c_str());
+        char msg[64];
+        if (bytes >= 1048576) std::snprintf(msg, sizeof msg, "History emptied (%.1f MiB freed).", bytes / 1048576.0);
+        else if (bytes >= 1024) std::snprintf(msg, sizeof msg, "History emptied (%.1f KiB freed).", bytes / 1024.0);
+        else std::snprintf(msg, sizeof msg, "History emptied (%lld B freed).", bytes);
+        runDetached({"notify-send", "-a", "rei", "-i", "edit-clear-all", "Clipboard wiped", msg});
     } else {
         const std::string dir = configDir() + "/actions";
         if (DIR* d = opendir(dir.c_str())) {
@@ -562,7 +572,6 @@ void requestTranslate(App& app, const std::string& phrase) {
     L.mathBuf.clear();
     int p[2];
     if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0) return;
-    const std::string script = assetsDir() + "/../scripts/translate.sh";
     std::string a = "en", b = "es";
     {
         std::ifstream in(configDir() + "/tools/translator-state.json");
@@ -575,13 +584,20 @@ void requestTranslate(App& app, const std::string& phrase) {
         if (!x.empty()) a = x;
         if (!y.empty()) b = y;
     }
+    const char* sh =
+        "text=\"$1\"; [ -z \"$text\" ] && exit 1; a=\"${2:-en}\"; b=\"${3:-es}\"; [ -z \"$b\" ] || [ \"$b\" = auto ] && b=es; "
+        "det=$(trans -id -- \"$text\" 2>/dev/null | sed 's/\\x1b\\[[0-9;]*m//g' | awk '$1 == \"Code\" { print $2; exit }'); "
+        "if [ \"$a\" = auto ]; then src=\"${det:-auto}\"; tgt=\"$b\"; if [ \"$det\" = \"$b\" ]; then [ \"$b\" = en ] && tgt=es || tgt=en; fi; "
+        "elif [ \"$det\" = \"$b\" ]; then src=\"$b\"; tgt=\"$a\"; else src=\"$a\"; tgt=\"$b\"; fi; "
+        "out=$(trans -b -s \"$src\" -t \"$tgt\" -- \"$text\" 2>/dev/null); [ -z \"$out\" ] && exit 2; "
+        "printf '%s\\t%s\\t%s\\n' \"$src\" \"$tgt\" \"$out\"";
     const pid_t pid = fork();
     if (pid == 0) {
         childSignalReset();
         dup2(p[1], STDOUT_FILENO);
         int nul = open("/dev/null", O_RDWR);
         dup2(nul, STDERR_FILENO);
-        execlp("bash", "bash", script.c_str(), phrase.c_str(), a.c_str(), b.c_str(), nullptr);
+        execlp("bash", "bash", "-c", sh, "bash", phrase.c_str(), a.c_str(), b.c_str(), nullptr);
         _exit(127);
     }
     close(p[1]);
@@ -979,38 +995,14 @@ const AppEntry* appEntryForClass(const App& app, const std::string& key) {
     return nullptr;
 }
 
-bool hasBinaryInPath(const char* name) {
-    const char* path = std::getenv("PATH");
-    if (!path || !*path || !name || !*name) return false;
-    std::stringstream ss(path);
-    std::string dir;
-    while (std::getline(ss, dir, ':')) {
-        if (dir.empty()) continue;
-        const std::string full = dir + "/" + name;
-        if (access(full.c_str(), X_OK) == 0) return true;
-    }
-    return false;
-}
-
 void launchAppEntry(const App& app, const AppEntry& e) {
     noteAppLaunch(e.id);
     const char* cwd = e.workDir.empty() ? nullptr : e.workDir.c_str();
-    if (e.terminal) {
-        const std::string cmd = stripFieldCodes(e.exec);
+    const std::string cmd = stripFieldCodes(e.exec);
+    if (e.terminal)
         runDetachedInDir({app.cfg.terminal.c_str(), "-e", "sh", "-c", cmd.c_str()}, cwd);
-        return;
-    }
-    static const bool haveGio = hasBinaryInPath("gio");
-    static const bool haveGtkLaunch = hasBinaryInPath("gtk-launch");
-    if (!e.desktopPath.empty() && haveGio) {
-        runDetachedInDir({"gio", "launch", e.desktopPath.c_str()}, cwd);
-    } else if (haveGtkLaunch) {
-        const std::string desktopFile = e.id + ".desktop";
-        runDetachedInDir({"gtk-launch", desktopFile.c_str()}, cwd);
-    } else {
-        const std::string cmd = stripFieldCodes(e.exec);
+    else
         runDetachedInDir({"sh", "-c", cmd.c_str()}, cwd);
-    }
 }
 
 void launcherActivate(App& app, int index) {

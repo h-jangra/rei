@@ -1452,6 +1452,17 @@ std::string presetSchemeName(std::string s) {
 }
 std::string themesDir() { return configDir() + "/themes"; }
 std::string g_accFor;
+std::string reiBin() {
+    char exe[4096];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    if (n > 0) {
+        const std::string dir = std::string(exe, static_cast<size_t>(n));
+        const std::string sib = dir.substr(0, dir.rfind('/')) + "/rei";
+        if (access(sib.c_str(), X_OK) == 0) return sib;
+    }
+    return "rei";
+}
+
 void loadThemes(bool force = false) {
     const std::string mode = g.val.count("colorMode") && g.val["colorMode"] == "light" ? "light" : "dark";
     const time_t stamp = mtimeOf(themesDir());
@@ -1462,7 +1473,7 @@ void loadThemes(bool force = false) {
     g_themesMode = mode;
     g_themesStamp = stamp;
     g_themes.clear();
-    for (const std::string& l : linesOf(runCapture(sysCmd("../matugen/named_scheme.py", "--list " + g_themesMode)))) {
+    for (const std::string& l : linesOf(runCapture(shq(reiBin()) + " scheme list " + g_themesMode + " 2>/dev/null"))) {
         const auto f = splitOn(l, '\t');
         if (f.size() < 10) continue;
         ThemeInfo t;
@@ -1488,7 +1499,7 @@ void loadThemeAccents() {
     g_accFor = id;
     std::vector<std::pair<std::string, std::string>> opts;
     if (!id.empty()) {
-        for (const std::string& l : linesOf(runCapture(sysCmd("../matugen/named_scheme.py", "--accents " + shq(id) + " " + g_themesMode)))) {
+        for (const std::string& l : linesOf(runCapture(shq(reiBin()) + " scheme accents " + shq(id) + " " + g_themesMode + " 2>/dev/null"))) {
             const auto f = splitOn(l, '\t');
             if (f.size() == 4 && f[0] == "@defaults") { for (int k = 0; k < 3; k++) g_themeDef[k] = f[1 + k]; }
             else if (f.size() == 2) {
@@ -1504,10 +1515,10 @@ void loadThemeAccents() {
     g.dirty = true;
 }
 void importTheme() {
-    const std::string script = scriptPath("../matugen/named_scheme.py"), files = filesProgram();
+    const std::string bin = reiBin(), files = filesProgram();
     if (files.empty()) return;
-    const std::string cmd = "p=$('" + files + "' --pick --title='Choose a theme (.json)' --filter='*.json') && [ -n \"$p\" ] && { out=$(python3 -I " + shq(script) +
-                            " --import \"$p\") || notify-send -a rei 'Theme not added' \"$out\"; }";
+    const std::string cmd = "p=$('" + files + "' --pick --title='Choose a theme (.json)' --filter='*.json') && [ -n \"$p\" ] && { out=$(" + shq(bin) +
+                            " scheme import \"$p\") || notify-send -a rei 'Theme not added' \"$out\"; }";
     spawn({"bash", "-c", cmd});
 }
 void mangoImport() {
@@ -2230,7 +2241,7 @@ void ensureSchemes(const std::string& mode, const std::string& accent) {
     const std::string key = mode + "|" + accent;
     if (key == last) return;
     last = key;
-    spawn({"python3", projectDir() + "/matugen/schemes.py", mode, accent});
+    spawn({reiBin(), "scheme", "previews", mode, accent});
 }
 std::string updatesPath() { return cachePath() + "/updates.json"; }
 std::string scriptPath(const char* name) { return assetsDir() + "/../scripts/" + name; }
@@ -2309,7 +2320,7 @@ pid_t spawn(const std::vector<std::string>& args, const std::string& out) {
 
 void loadWebapps() {
     std::vector<WebappItem> items;
-    if (FILE* f = popen(("bash " + shq(scriptPath("webapp.sh")) + " list 2>/dev/null").c_str(), "r")) {
+    if (FILE* f = popen((shq(reiBin()) + " webapp list 2>/dev/null").c_str(), "r")) {
         std::string out;
         char buf[4096];
         size_t n;
@@ -2346,7 +2357,7 @@ void createWebapp(const std::string& raw) {
     const std::string log = cachePath() + "/webapp.log";
     unlink(log.c_str());
     g.val.erase("webappStatus");
-    g.createPid = spawn({"bash", scriptPath("webapp.sh"), "create", url}, log);
+    g.createPid = spawn({reiBin(), "webapp", "create", url}, log);
     if (g.createPid > 0) g.webPids.insert(g.createPid);
     else g.createPid = 0;
 }
@@ -5670,8 +5681,8 @@ void click() {
     } else if (h.kind == Webapp) {
         const WebappItem* w = nullptr;
         for (const auto& it : g.webapps) if (it.id == r.key) w = &it;
-        if (w && h.opt == 0) spawn({"bash", scriptPath("webapp.sh"), "open", w->id});
-        else if (w) { const pid_t p = spawn({"bash", scriptPath("webapp.sh"), "remove", w->id}); if (p > 0) g.webPids.insert(p); }
+        if (w && h.opt == 0) spawn({reiBin(), "webapp", "open", w->id});
+        else if (w) { const pid_t p = spawn({reiBin(), "webapp", "remove", w->id}); if (p > 0) g.webPids.insert(p); }
     } else if (h.kind == Text) {
         const bool fresh = g.focusRow != h.row;
         if (fresh && g.focusRow >= 0) commitText();

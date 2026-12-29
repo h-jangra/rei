@@ -712,10 +712,6 @@ struct ControlCenter {
     hidpi::FrameSlot frames[3];
     cairo_surface_t* animatedContent = nullptr;
     double animatedScale = 0;
-#ifdef REI_HAVE_WALLPAPER_EGL
-    std::unique_ptr<wallpaper::EglTransition> gpu;
-    bool gpuFailed = false;
-#endif
     bool redrawPending = false, contentDirty = true;
     int hover = 0;
     int drag = 0;
@@ -1085,7 +1081,7 @@ struct PrivacyBar {
     std::string mic, cam, screen;  // the apps using each (empty: none)
     bool test = false;             // a preview made by hand (rei privacy test)
     std::array<std::string, 3> observed;
-    std::string pending;
+    rei::commands::privacy::Monitor monitor;
     int fd = -1;
     pid_t pid = -1;
     std::chrono::steady_clock::time_point retry{};
